@@ -1,0 +1,10 @@
+/*!
+ * \file algebraical.hpp
+ * \brief AlgebraicAL's one include: every layer of exact and algebraic computation over the shared core.
+ */
+#ifndef ALGEBRAICAL_ALGEBRAICAL_HPP
+#define ALGEBRAICAL_ALGEBRAICAL_HPP
+
+#include "core/core.hpp"
+
+#endif // ALGEBRAICAL_ALGEBRAICAL_HPP

@@ -1,0 +1,12 @@
+.venv/
+build/
+__pycache__/
+*.so
+*.pyd
+*.egg-info/
+dist/
+*.profraw
+*.profdata
+.DS_Store
+.idea/
+.cache/

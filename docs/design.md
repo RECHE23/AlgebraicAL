@@ -1,0 +1,152 @@
+# AlgebraicAL — design
+
+AlgebraicAL (*Algebraic Algorithmic Library*) is the SciForge ecosystem's library for **exact and algebraic
+computation**: arbitrary-precision integers and rationals, number theory, modular arithmetic and finite fields,
+correctly rounded multiprecision reals with rigorous error bounds, polynomials, and exact linear algebra. It is a
+leaf, like NumericAL and LogicAL: a header-only C++20 library that depends on nothing but the C++ standard library.
+Its abi3 Python binding (`scilang-algebraic` on PyPI, module `algebraical`) is built on SciForge's binding substrate.
+
+NumericAL computes approximately, in floating point. LogicAL decides and searches. AlgebraicAL computes **exactly**,
+or, for the reals, with an error bound it can prove. All three work on concrete structures: an integer, a polynomial
+given by its coefficients, a matrix over a field. AlgebraicAL knows nothing of expressions, symbols or rewriting.
+Those belong to SciLang, which reaches the library through narrow seams:
+
+- `factor`, `integrate`, `limit` and `series` in SciLang turn an expression into the polynomial they need, call
+  AlgebraicAL, and turn the answer back into an expression;
+- the numeric tower of SciLang (Integer ⊆ Rational) holds AlgebraicAL's `integer` and `rational`;
+- GeometricAL, when it exists, will take its exact predicates (orientation, in-sphere) from here.
+
+## Ambition and competitors
+
+AlgebraicAL measures itself against the established libraries, by speed and by answers:
+
+| Domain | Competitors | Oracle in the fuzz campaigns |
+| --- | --- | --- |
+| integers | GMP (`mpz`), Boost.Multiprecision `cpp_int` (header-only), FLINT `fmpz` | CPython `int`, gmpy2 |
+| number theory | PARI/GP, FLINT, GMP-ECM | SymPy, PARI (cypari2) |
+| rationals | GMP (`mpq`), FLINT `fmpq` | `fractions.Fraction` |
+| modular and finite fields | FLINT, NTL | python-flint, Galois |
+| multiprecision reals and balls | MPFR, Arb (now in FLINT) | mpmath, python-flint `arb` |
+| polynomials | FLINT, NTL, Singular, PARI | SymPy, python-flint |
+| exact linear algebra | FLINT, LinBox, PARI | SymPy, python-flint |
+
+What none of them offers, and AlgebraicAL does: the whole stack, header-only, with no dependency, under the MIT
+license, and **usable during compilation**. A factorisation, a resultant or a Gröbner basis computed in a
+`static_assert` is checked by the compiler and costs nothing at run time.
+
+## Layers
+
+```
+        matrix          poly                 exact linear algebra; polynomials, their GCD, factorisation, roots
+           │              │
+           └──── field ───┤                  Z/nZ, GF(p), GF(p^k); the ring and field concepts
+                  │       │
+              rational   real                canonical fractions; correctly rounded floats, balls
+                  │       │
+                  └ ntheory                  primality, factorisation, modular roots, CRT, sieves
+                     │
+                  integer                    natural-number kernels on limb spans; the signed `integer`
+                     │
+                    core                     limbs and wide words, splitmix64, freeze
+```
+
+| Layer | Namespace | Inspired by | Oracle (fuzz) |
+| --- | --- | --- | --- |
+| `core` | `algebraical` | GMP's `longlong.h`, Möller–Granlund | exhaustive tests, `unsigned __int128` |
+| `integer` | `algebraical`, `algebraical::natural` | GMP's `mpn` and `mpz` | CPython `int` |
+| `ntheory` | `algebraical::ntheory` | PARI, FLINT | SymPy, CPython |
+| `rational` | `algebraical` | GMP's `mpq` | `fractions.Fraction` |
+| `real` | `algebraical::real` | MPFR, Arb | mpmath at higher precision |
+| `field` | `algebraical::field` | FLINT, NTL | python-flint, brute force for small fields |
+| `poly` | `algebraical::poly` | FLINT, NTL | SymPy, python-flint |
+| `matrix` | `algebraical::matrix` | FLINT, LinBox | SymPy |
+
+A layer includes only layers below it. Each layer has one umbrella header, `include/algebraical/<layer>/<layer>.hpp`;
+`<algebraical/algebraical.hpp>` includes them all.
+
+### `integer`
+
+Two levels, as in GMP:
+
+- `algebraical::natural`: kernels on **spans of limbs** (little-endian `std::uint64_t` words), with no allocation of
+  their own unless they say so. These are add and subtract with carry, multiplication by a limb, schoolbook
+  multiplication and squaring, Karatsuba, Knuth's division with a Möller–Granlund reciprocal, shifts and comparison.
+  The upper layers (polynomials over Z, modular arithmetic) use them directly.
+- `algebraical::integer`: a signed value type over a normalised magnitude, with the operators of a built-in integer.
+  `/` and `%` truncate, as in C++. `div_rem` also rounds by floor, by ceiling or by the Euclidean rule. `>>` floors,
+  and the bitwise operators act on the infinite two's complement, as in Python. Beside them come powers, modular
+  powers, GCD (Lehmer) with Bézout coefficients, integer roots, factorial, binomial, and conversion to and from text
+  in bases 2 to 36 and to `double`, correctly rounded.
+
+The algorithms grow as the benchmarks demand: Toom–Cook and FFT multiplication, Newton and divide-and-conquer
+division, half-GCD and subquadratic radix conversion are planned, each behind a size threshold that a benchmark sets.
+
+### Later layers, in order
+
+1. `rational`: canonical fractions over `integer`; continued fractions, best rational approximation.
+2. `ntheory`: deterministic Miller–Rabin below 2⁶⁴ and BPSW above, Pollard–Brent rho, ECM, then the quadratic sieve;
+   Jacobi symbol, modular square roots (Tonelli–Shanks, Cipolla), CRT, segmented sieves, the arithmetic functions.
+3. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
+   extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
+4. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then
+   division and pseudo-division, subresultant and modular GCD, square-free decomposition, factorisation over GF(p)
+   (Cantor–Zassenhaus) and over Z (Hensel lifting, then van Hoeij with LLL), resultants, real root isolation
+   (Descartes, VCA). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
+5. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
+   inverse, Hermite and Smith normal forms, LLL, characteristic polynomial.
+6. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
+   elementary functions, and midpoint-radius balls that carry a proven error bound.
+
+## The constexpr contract
+
+Every algorithm is meant to run **during compilation** as well as at run time, from the same code:
+
+- Every function and member function is `constexpr` (or a `constexpr` template). `consteval` only for helpers that
+  exist only at compile time (`freeze`).
+- Storage is `std::vector`, `std::array`, `std::string`/`std::string_view`, `std::optional`, `std::span` and
+  `std::pair`. **Not** `std::map`, `std::set`, `std::unordered_*`, `std::deque`, `std::list`, `std::function`,
+  `std::shared_ptr`, `std::unique_ptr`, iostreams, `<random>`, `<chrono>` or threads in the algorithms. None of them is
+  usable in a C++20 constant expression.
+- No `static` or `thread_local` variables, no `reinterpret_cast`, no `goto`, no virtual dispatch in the algorithms, and
+  no uninitialised locals (C++20 constant evaluation refuses them).
+- **Wide arithmetic.** The double-limb product and quotient use `unsigned __int128` where the compiler has it (GCC
+  and Clang on 64-bit targets), which is usable in constant expressions. Elsewhere (MSVC), a portable form on 32-bit
+  halves serves both contexts. A run-time-only fast path (an intrinsic, a carry chain) may be chosen behind
+  `std::is_constant_evaluated()`, and its result must be identical to the portable form's. The tests check both
+  forms against each other.
+- Randomness (probabilistic primality tests, random bases, Pollard's walks) comes from `algebraical::splitmix64` with an
+  explicit seed. Every result is a pure function of the input and the seed, on every platform.
+- Errors are exceptions thrown from `constexpr` code: `std::domain_error` for a division by zero or a negative
+  square root, `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit a target
+  type, `std::length_error` for a size past what a `std::vector` can hold. An exception reached during compilation is
+  a compile error that carries the message.
+- A value that must survive into the program is frozen with `algebraical::freeze<[] { … }>()` into a `std::array` of
+  limbs, from which an `integer` can be rebuilt at run time.
+- Each layer's tests hold `static_assert`s that compute a non-trivial result at compile time, beside its run-time
+  tests. For `integer`: 100!, a Miller–Rabin round on 2⁸⁹ − 1, a GCD of Fibonacci numbers, a radix
+  round trip. Each fits the compilers' default limits of constant evaluation (Clang's 2²⁰ steps), with a margin.
+
+## Conventions
+
+SciForge's `CONVENTIONS.md` applies: include guards named from the path (`ALGEBRAICAL_INTEGER_INTEGER_HPP`),
+`lower_snake_case` everywhere, `CamelCase` template parameters, macros rare and `ALGEBRAICAL_`-prefixed, Doxygen on every
+public entity (`\brief`, `\param`, `\return`, `\throws`; a `\file` paragraph per header), comments that state
+constraints rather than history, and no process codes in delivered files.
+
+Limbs are `algebraical::limb` (`std::uint64_t`); sizes and bit counts are `std::size_t`; exponents are `std::uint64_t`.
+
+## Quality bar
+
+- **Tests:** SciForge's harness (`<sciforge/test/framework.hpp>`), one `tests/test_<layer>_<topic>.cpp` per topic,
+  100 % coverage on every dimension (lines, functions, regions, branches), under Clang and GCC, ASan and UBSan.
+- **Comparative fuzzing:** each layer has a driver, `fuzz/<layer>_driver.cpp`, that reads operations on standard
+  input in a plain text format and writes the results on standard output. Each also has a Python campaign,
+  `fuzz/<layer>.py`, that generates random and adversarial operands, runs the driver and the oracle, and compares
+  them. The adversarial operands are sizes on either side of every algorithm threshold, limbs of all ones, powers of
+  two plus or minus one, and divisors that force the quotient correction. A disagreement prints the seed and the
+  shrunk instance. A campaign skips with a message, never a false green, when its oracle is absent. Answers that have
+  certificates are checked against them: `g` divides both operands and `s·a + t·b = g`, `q·b + r = a` with
+  `|r| < |b|`, and a factorisation multiplies back to its input into primes.
+- **Benchmarks:** `benchmarks/bench_<layer>.cpp` through `<sciforge/bench.hpp>`, reported by `sciforge.bench`. The
+  native head-to-head runs against GMP, Boost.Multiprecision and FLINT where they are installed. Benchmarks inform;
+  they never gate.
