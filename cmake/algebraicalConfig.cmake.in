@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+
+# AlgebraicAL is header-only and depends on nothing but the C++ standard library: no dependency to find first.
+include("${CMAKE_CURRENT_LIST_DIR}/algebraicalTargets.cmake")
+
+check_required_components(algebraical)

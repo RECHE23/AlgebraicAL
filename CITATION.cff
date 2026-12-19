@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use AlgebraicAL, please cite it using this metadata."
+title: "AlgebraicAL — an Algebraic Algorithmic Library"
+abstract: "A header-only C++20 library for exact and algebraic computation (arbitrary-precision integers, with rationals, number theory, finite fields, polynomials and exact linear algebra to come) whose every algorithm also runs during compilation."
+authors:
+  - given-names: René
+    family-names: Chenard
+    email: rene.chenard.1@ulaval.ca
+repository-code: "https://github.com/RECHE23/AlgebraicAL"
+license: MIT

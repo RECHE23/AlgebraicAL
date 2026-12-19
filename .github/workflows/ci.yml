@@ -1,0 +1,94 @@
+name: CI
+
+# Every push to main and every pull request: format and MISRA, the suite under GCC 14 and Clang (with ASan and UBSan),
+# CMake's build, install and find_package smoke on Linux x86-64, Windows/MSVC and Linux arm64, the compile-time
+# computations and the coverage gate under Clang 21, and a short comparative fuzzing against CPython's int. Doc-only
+# pushes are skipped.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Authorship: no commit credits an AI tool or carries an agent's identity (tools/check_commits.sh).
+  commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: sh tools/check_commits.sh
+
+  # Format (Uncrustify) and MISRA (clang-tidy) through SciForge's reusable lint spine, against its shared lint/.
+  # AlgebraicAL is a leaf: no dependency siblings.
+  lint:
+    uses: RECHE23/sciforge/.github/workflows/lint-cpp.yml@v2026.10.7
+    with:
+      deps: '[]'
+      sciforge-ref: v2026.10.7
+      runner-mode: hosted
+
+  # The Makefile under g++-14 and clang++ with the sanitizers, and CMake's configure, build, test, install and
+  # find_package smoke (cmake/smoke) on Linux x86-64, Windows/MSVC and native arm64. MSVC takes the portable forms of
+  # the word arithmetic, which the other compilers only test.
+  build:
+    uses: RECHE23/sciforge/.github/workflows/build-cpp.yml@v2026.10.7
+    with:
+      deps: '[]'
+      sciforge-ref: v2026.10.7
+      runner-mode: hosted
+      enable-windows-msvc: true
+      enable-arm: true
+
+  # Clang 21 beside GCC 14: the static_asserts of every test file under both at -O0 (within each compiler's default
+  # limits of constant evaluation), each header alone, the suite, and LLVM's coverage at 100 % on every dimension
+  # (SciForge's coverage-gate).
+  clang-21:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: AlgebraicAL
+      - uses: actions/checkout@v6
+        with:
+          repository: RECHE23/sciforge
+          ref: v2026.10.7
+          path: sciforge
+      - name: Install Clang 21 (apt.llvm.org) and GCC 14
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++-14 lsb-release wget software-properties-common gnupg
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 21
+      - name: The compile-time computations under Clang 21 and GCC 14
+        run: make -C AlgebraicAL constexpr-check CONSTEXPR_CXX="clang++-21 g++-14"
+      - name: Each header alone
+        run: make -C AlgebraicAL headers-alone HEADERS_ALONE_CXX="clang++-21 g++-14"
+      - name: The suite
+        run: make -C AlgebraicAL test CXX=clang++-21
+      - name: The suite on a 1 MiB stack (a Windows thread's)
+        run: make -C AlgebraicAL test-small-stack CXX=clang++-21
+      - name: Coverage at 100 % on every dimension
+        run: make -C AlgebraicAL coverage-gate COV_CXX=clang++-21 PROFDATA=llvm-profdata-21 LLVM_COV=llvm-cov-21
+
+  # Each layer's driver (sanitized) against its oracle, a fixed seed's few hundred cases per layer; the integer
+  # layer's oracle is CPython's int.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: The comparative fuzzing
+        run: make fuzz PYTHON=python CXX=g++-14

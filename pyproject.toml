@@ -1,0 +1,35 @@
+# Python distribution for AlgebraicAL. The version below is the project's single source: CMakeLists.txt and the
+# package's __init__.py derive or repeat it, and `make release` bumps it. The abi3 binding is not built yet; the C++
+# library is header-only and needs none of this (see the Makefile and CMakeLists.txt for the C++ workflows).
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scilang-algebraic"
+version = "2026.12.0"
+description = "AlgebraicAL — a header-only, constexpr C++20 library for exact and algebraic computation: arbitrary-precision integers and rationals, number theory, finite fields, polynomials, exact linear algebra"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "René Chenard", email = "rene.chenard.1@ulaval.ca" }]
+keywords = ["bignum", "arbitrary-precision", "number-theory", "polynomial", "computer-algebra", "constexpr"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: C++",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Software Development :: Libraries",
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+"Release notes" = "https://github.com/RECHE23/AlgebraicAL/blob/main/CHANGELOG.md"
+Repository = "https://github.com/RECHE23/AlgebraicAL"
+Issues = "https://github.com/RECHE23/AlgebraicAL/issues"
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+packages = ["algebraical"]
