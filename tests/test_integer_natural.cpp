@@ -1,6 +1,6 @@
 // The natural-number kernels: carries through runs of all-ones limbs, the products by a limb, the shifts, Karatsuba
-// against the schoolbook product on either side of every threshold, and the divisions by their certificates, with
-// operands that force the quotient correction.
+// and Toom-3 against the schoolbook product on either side of every threshold, and the divisions (Knuth's and by
+// halves) by their certificates, with operands that force the quotient corrections.
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -217,6 +217,44 @@ TEST(integer_natural_karatsuba_against_schoolbook)
   EXPECT(product(ones, ones) == reference_product(ones, ones));
 }
 
+TEST(integer_natural_toom3_against_schoolbook)
+{
+  algebraical::splitmix64 g {16};
+  // Balanced and nearly balanced shapes past toom3_threshold, a short top third among them, and shapes that fall
+  // back to Karatsuba (the shorter factor not reaching two thirds).
+  const std::size_t shapes[][2] {{128, 128}, {129, 128}, {130, 129}, {200, 140}, {300, 201}, {300, 200},
+    {385, 300}, {500, 499}, {700, 470}};
+  for (const auto& shape : shapes) {
+    const limb_vector a {random_limbs(g, shape[0])};
+    const limb_vector b {random_limbs(g, shape[1])};
+    EXPECT(product(a, b) == reference_product(a, b));
+  }
+  // The value at −1 of either sign for either factor, and all ones carrying through every evaluation.
+  for (int k {0}; k < 40; ++k) {
+    const std::size_t n {128 + g.below(200)};
+    limb_vector       a {random_limbs(g, n)};
+    limb_vector       b {random_limbs(g, n - g.below(n / 4))};
+    if (k % 2 == 0) {
+      // A large middle third makes a0 − a1 + a2 negative.
+      for (std::size_t i {(n + 2) / 3}; i < 2 * ((n + 2) / 3); ++i) {
+        a[i] = limb_max;
+      }
+    }
+    EXPECT(product(a, b) == reference_product(a, b));
+  }
+  const limb_vector ones(400, limb_max);
+  EXPECT(product(ones, ones) == reference_product(ones, ones));
+  for (const std::size_t n : {std::size_t {160}, std::size_t {161}, std::size_t {162}, std::size_t {400}}) {
+    const limb_vector a {random_limbs(g, n)};
+    limb_vector       s(2 * n, 0);
+    natural::sqr(s, a);
+    EXPECT(s == reference_product(a, a));
+  }
+  limb_vector s(800, 0);
+  natural::sqr(s, ones);
+  EXPECT(s == reference_product(ones, ones));
+}
+
 TEST(integer_natural_squares)
 {
   algebraical::splitmix64 g {13};
@@ -274,6 +312,57 @@ TEST(integer_natural_division_by_a_span)
   // A dividend shorter than twice the divisor and one equal to it.
   EXPECT(division_certified(b, b));
   EXPECT(division_certified(limb_vector {0, 0, 1}, limb_vector {limb_max, 1}));
+}
+
+// Division by halves: divisors and quotients past dc_division_threshold, normalised or not, quotients of every
+// length modulo the divisor's (the first block shorter or full), and dividends whose top limbs repeat the
+// divisor's, which drive the estimates to their largest value and through every correction.
+TEST(integer_natural_division_by_halves)
+{
+  algebraical::splitmix64 g {17};
+  for (int k {0}; k < 120; ++k) {
+    const std::size_t nb {32 + g.below(150)};
+    const std::size_t na {nb + 32 + g.below(3 * nb)};
+    limb_vector       b  {random_limbs(g, nb)};
+    if (b.back() == 0) {
+      b.back() = 1 + g.below(1000);
+    }
+    if (k % 3 == 0) {
+      b.back() |= top_bit;
+    }
+    limb_vector a {random_limbs(g, na)};
+    if (k % 2 == 0) {
+      for (std::size_t i {0}; i < nb; ++i) {
+        a[na - nb + i] = b[i];
+      }
+      for (std::size_t i {0}; i < na - nb; ++i) {
+        a[i] = k % 4 == 0 ? limb_max : a[i];
+      }
+    }
+    EXPECT(division_certified(a, b));
+  }
+  // A long divisor with a short quotient (Knuth's algorithm D), and a quotient whose length is a multiple of the
+  // divisor's, and all ones by all ones but the top.
+  EXPECT(division_certified(random_limbs(g, 120), random_limbs(g, 100)));
+  const limb_vector b(64, limb_max);
+  EXPECT(division_certified(limb_vector(191, limb_max), b));
+  limb_vector c(80, limb_max);
+  c.back() = top_bit;
+  EXPECT(division_certified(limb_vector(400, limb_max), c));
+  // b · B^k − 1 by b: every block's remainder is b − 1, so the top halves of the running remainders repeat the
+  // divisor's, and each estimate reaches its largest value before its correction.
+  for (int k {0}; k < 24; ++k) {
+    const std::size_t nb      {32 + g.below(120)};
+    limb_vector       divisor {random_limbs(g, nb)};
+    divisor[0]     |= 1U;
+    divisor.back() |= k % 2 == 0 ? top_bit : limb {1} << g.below(63);
+    limb_vector dividend(nb + 32 + g.below(2 * nb), 0);
+    for (std::size_t i {0}; i < nb; ++i) {
+      dividend[dividend.size() - nb + i] = divisor[i];
+    }
+    (void)natural::sub_1(dividend, dividend, 1);
+    EXPECT(division_certified(dividend, divisor));
+  }
 }
 
 TEST(integer_natural_compile_time)

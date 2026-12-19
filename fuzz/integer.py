@@ -1,9 +1,10 @@
 """Comparative fuzzing of AlgebraicAL's integer layer against CPython's int.
 
 Each case is one line of fuzz/integer_driver.cpp's format (see the comment at the top of that file). The operands are
-random and adversarial: sizes on either side of the Karatsuba thresholds (32 limbs for products, 48 for squares),
-limbs of all ones and of zeros, powers of two and their neighbours, divisors whose top limbs force the quotient
-correction of the long division, consecutive Fibonacci numbers for the GCD, and every sign. Answers that have
+random and adversarial: sizes on either side of the Karatsuba thresholds (32 limbs for products, 48 for squares), of
+Toom-3's (128 and 160) and of division by halves (32), limbs of all ones and of zeros, powers of two and their
+neighbours, divisors whose top limbs force the quotient correction of the long division, dividends b · B^k − 1 whose
+every block's remainder nears the divisor, consecutive Fibonacci numbers for the GCD, and every sign. Answers that have
 certificates are also checked against them: Bézout's identity and bounds for gcdext, the root's bounds for isqrt
 and iroot.
 
@@ -41,7 +42,7 @@ def in_base(x, base):
 # Operands
 # ---------------------------------------------------------------------------------------------------------------------
 
-SIZES = [0, 1, 1, 2, 2, 3, 4, 5, 8, 16, 31, 32, 33, 47, 48, 49, 63, 64, 65, 97, 130]
+SIZES = [0, 1, 1, 2, 2, 3, 4, 5, 8, 16, 31, 32, 33, 47, 48, 49, 63, 64, 65, 97, 127, 128, 130, 159, 160, 200, 300]
 
 
 def limbs_value(rng, n):
@@ -144,9 +145,14 @@ def make_case(rng):
         a = signed(rng)
         return f"sqr {hx(a)}", hx(a * a)
     if op == "div":
-        if rng.randrange(3) == 0:
+        kind = rng.randrange(4)
+        if kind == 0:
             b = hard_divisor(rng) * rng.choice([1, -1])
             a = b * signed(rng, 4) + rng.choice([-1, 0, 1]) * rng.getrandbits(64)
+        elif kind == 1:
+            # b · B^k − 1: every block of the division by halves leaves a remainder of b − 1.
+            b = natural(rng) | 1
+            a = (b << (64 * rng.randrange(1, 400))) - 1
         else:
             a, b = signed(rng), nonzero(rng)
         if rng.randrange(20) == 0:

@@ -70,7 +70,8 @@ Two levels, as in GMP:
 
 - `algebraical::natural`: kernels on **spans of limbs** (little-endian `std::uint64_t` words), with no allocation of
   their own unless they say so. These are add and subtract with carry, multiplication by a limb, schoolbook
-  multiplication and squaring, Karatsuba, Knuth's division with a Möller–Granlund reciprocal, shifts and comparison.
+  multiplication and squaring, Karatsuba and Toom-3, Knuth's division with a Möller–Granlund reciprocal and
+  division by halves above it, shifts and comparison.
   The upper layers (polynomials over Z, modular arithmetic) use them directly.
 - `algebraical::integer`: a signed value type over a normalised magnitude, with the operators of a built-in integer.
   `/` and `%` truncate, as in C++. `div_rem` also rounds by floor, by ceiling or by the Euclidean rule. `>>` floors,

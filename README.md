@@ -68,14 +68,16 @@ const algebraical::integer x {f100.value()};
 - **Functions:** `pow`, `pow_mod` (negative exponents through the inverse), `gcd` (Lehmer), `gcdext`, `lcm`,
   `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`, `binomial`.
 - **`algebraical::natural`**: the kernels on spans of limbs that the higher layers share, as GMP's `mpn`. They are
-  addition and subtraction with carry, products by a limb, schoolbook and Karatsuba multiplication and squaring,
-  shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate).
+  addition and subtraction with carry, products by a limb, schoolbook, Karatsuba and Toom-3 multiplication and
+  squaring, shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate, and
+  division by halves, whose cost is a product's, past 32 limbs).
 - **Errors** are exceptions: `std::domain_error` for a division by zero or a root of a negative number,
   `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
   Reached during compilation, an exception is a compile error carrying its message.
 
-The algorithms are quadratic past Karatsuba's: Toom–Cook and FFT multiplication, subquadratic division, half-GCD
-and divide-and-conquer radix conversion come next, each behind a threshold that a benchmark sets.
+Products and divisions are subquadratic (Toom-3 is the top method for now); the GCD and the radix conversion are
+still quadratic. FFT multiplication, half-GCD and divide-and-conquer radix conversion come next, each behind a
+threshold that a benchmark sets.
 [BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
 
 ## Using it

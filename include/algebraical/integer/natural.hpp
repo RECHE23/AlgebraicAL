@@ -13,6 +13,7 @@
 #define ALGEBRAICAL_INTEGER_NATURAL_HPP
 
 #include <bit>
+#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -33,6 +34,17 @@ namespace algebraical::natural {
 
   //! \brief The operand size, in limbs, from which `sqr` uses Karatsuba's method rather than the schoolbook square.
   inline constexpr std::size_t karatsuba_square_threshold {48};
+
+  //! \brief The size of the shorter factor, in limbs, from which `mul` uses Toom's 3-way method rather than
+  //!        Karatsuba's, the factors balanced enough to split in three.
+  inline constexpr std::size_t toom3_threshold {128};
+
+  //! \brief The operand size, in limbs, from which `sqr` uses Toom's 3-way method rather than Karatsuba's.
+  inline constexpr std::size_t toom3_square_threshold {160};
+
+  //! \brief The divisor size, in limbs, from which `divrem` divides by halves rather than by Knuth's algorithm D
+  //!        (when the quotient is as long).
+  inline constexpr std::size_t dc_division_threshold {32};
 
   //! \brief The size of `a` without its leading zero limbs.
   //! \param[in] a The number.
@@ -370,9 +382,22 @@ namespace algebraical::natural {
     constexpr void sqr_karatsuba(limbs             r,
                                  const_limbs       a,
                                  const std::size_t h);
+
+    //! \brief Toom's 3-way product (or square) of `a` and `b`, split in thirds of `k` limbs, evaluated at 0, 1,
+    //!        −1, 2 and ∞, then interpolated by Bodrato's sequence.
+    //! \param[out] r      The product, `a.size() + b.size()` limbs.
+    //! \param[in]  a,b    The factors, `a.size() >= b.size() > 2k`; equal when `square`.
+    //! \param[in]  k      The size of a third, `⌈a.size() / 3⌉`.
+    //! \param[in]  square Whether `b` is `a`, the evaluations and products then those of a square.
+    constexpr void mul_toom3(limbs             r,
+                             const_limbs       a,
+                             const_limbs       b,
+                             const std::size_t k,
+                             bool              square);
   } // namespace detail
 
-  //! \brief The square `r = a²`: the schoolbook square below `karatsuba_square_threshold`, Karatsuba's above.
+  //! \brief The square `r = a²`: the schoolbook square below `karatsuba_square_threshold`, Karatsuba's above,
+  //!        Toom's 3-way from `toom3_square_threshold`.
   //! \param[out] r The square, `2 · a.size()` limbs; it must not overlap `a`.
   //! \param[in]  a The number, not empty.
   constexpr void sqr(limbs       r,
@@ -382,11 +407,16 @@ namespace algebraical::natural {
       sqr_basecase(r, a);
       return;
     }
-    detail::sqr_karatsuba(r, a, (a.size() + 1) / 2);
+    if (a.size() < toom3_square_threshold) {
+      detail::sqr_karatsuba(r, a, (a.size() + 1) / 2);
+      return;
+    }
+    detail::mul_toom3(r, a, a, (a.size() + 2) / 3, true);
   }
 
   //! \brief The product `r = a · b`: the schoolbook product while the shorter factor is below
-  //!        `karatsuba_threshold`; Karatsuba's above, and for factors of unequal sizes a sum of balanced products.
+  //!        `karatsuba_threshold`; Karatsuba's above, Toom's 3-way from `toom3_threshold` when the factors split in
+  //!        three, and for factors of unequal sizes a sum of balanced products.
   //! \param[out] r The product, `a.size() + b.size()` limbs; it must overlap neither factor.
   //! \param[in]  a,b The factors, `a.size() >= b.size() >= 1`.
   //! \throws std::bad_alloc when a temporary of the subquadratic products cannot be allocated.
@@ -398,6 +428,11 @@ namespace algebraical::natural {
     const std::size_t nb {b.size()};
     if (nb < karatsuba_threshold) {
       mul_basecase(r, a, b);
+      return;
+    }
+    const std::size_t k {(na + 2) / 3};
+    if (nb >= toom3_threshold && nb > 2 * k) {
+      detail::mul_toom3(r, a, b, k, false);
       return;
     }
     const std::size_t h {(na + 1) / 2};
@@ -509,14 +544,312 @@ namespace algebraical::natural {
     return r >> shift;
   }
 
-  //! \brief `q = ⌊a / b⌋` and `r = a mod b` for a divisor of at least two limbs (Knuth's algorithm D: each quotient
-  //!        limb estimated from the top three limbs of the running remainder by the top two of the divisor, exact
-  //!        but for a rare excess of one, which one addition of the divisor corrects).
+  namespace detail {
+
+    //! \brief The values of `a0 + a1·X + a2·X²` at 1, −1 and 2, each `k + 1` limbs, the one at −1 as a magnitude
+    //!        and a sign.
+    struct toom3_values
+    {
+      std::vector<limb> at_one;            //!< The value at 1.
+      std::vector<limb> at_minus_one;      //!< The magnitude of the value at −1.
+      std::vector<limb> at_two;            //!< The value at 2.
+      bool              negative {false};  //!< Whether the value at −1 is negative.
+    };
+
+    //! \brief Evaluates a factor split in thirds of `k` limbs.
+    //! \param[in] a The factor, more than `2k` limbs and at most `3k`.
+    //! \param[in] k The size of a third.
+    //! \return Its values at 1, −1 and 2.
+    constexpr toom3_values toom3_evaluate(const_limbs       a,
+                                          const std::size_t k)
+    {
+      const const_limbs a0 {a.first(k)};
+      const const_limbs a1 {a.subspan(k, k)};
+      const const_limbs a2 {a.subspan(2 * k)};
+      toom3_values      v  {.at_one       = std::vector<limb>(k + 1, 0),
+                            .at_minus_one = std::vector<limb>(k + 1, 0),
+                            .at_two       = std::vector<limb>(k + 1, 0),
+                            .negative     = false};
+      // a0 + a2, then ± a1.
+      std::vector<limb> even(k + 1, 0);
+      even[k] = add(limbs {even}.first(k), a0, a2);
+      (void)add(v.at_one, even, a1);
+      std::vector<limb> odd(k + 1, 0);
+      std::ranges::copy(a1, odd.begin());
+      v.negative = compare(even, odd) < 0;
+      if (v.negative) {
+        (void)sub(v.at_minus_one, odd, even);
+      }
+      else {
+        (void)sub(v.at_minus_one, even, odd);
+      }
+      // ((2·a2 + a1)·2) + a0, below 7·B^k.
+      const limbs two {v.at_two};
+      std::ranges::copy(a2, two.begin());
+      (void)lshift(two, two, 1U);
+      (void)add(two, two, a1);
+      (void)lshift(two, two, 1U);
+      (void)add(two, two, a0);
+      return v;
+    }
+
+    //! \brief `r = x · y`, or `x²` when `square`.
+    //! \param[out] r      The product, `x.size() + y.size()` limbs.
+    //! \param[in]  x,y    The factors, of the same size.
+    //! \param[in]  square Whether to square `x`.
+    constexpr void toom3_point_product(limbs       r,
+                                       const_limbs x,
+                                       const_limbs y,
+                                       bool        square)
+    {
+      if (square) {
+        sqr(r, x);
+      }
+      else {
+        mul(r, x, y);
+      }
+    }
+
+    //! \brief `x ← x − s·y` for the signed value `s·y` (`s` = −1 when `negative`), a result the caller knows to be
+    //!        nonnegative.
+    //! \param[in,out] x        The minuend.
+    //! \param[in]     y        The magnitude of the subtrahend, as long as `x`.
+    //! \param[in]     negative Whether the subtrahend is negative.
+    constexpr void sub_signed(limbs       x,
+                              const_limbs y,
+                              bool        negative) noexcept
+    {
+      if (negative) {
+        (void)add(x, x, y);
+      }
+      else {
+        (void)sub(x, x, y);
+      }
+    }
+
+    constexpr void mul_toom3(limbs             r,
+                             const_limbs       a,
+                             const_limbs       b,
+                             const std::size_t k,
+                             bool              square)
+    {
+      const toom3_values va          {toom3_evaluate(a, k)};
+      toom3_values       evaluated_b {};
+      if (!square) {
+        evaluated_b = toom3_evaluate(b, k);
+      }
+      const toom3_values& vb {square ? va : evaluated_b};
+      // r(0) = a0·b0 in r[0, 2k) and r(∞) = a2·b2 in r[4k, …), the middle zero.
+      toom3_point_product(r.first(2 * k), a.first(k), b.first(k), square);
+      for (limb& x : r.subspan(2 * k, 2 * k)) {
+        x = 0;
+      }
+      const limbs infinity {r.subspan(4 * k)};
+      if (square) {
+        sqr(infinity, a.subspan(2 * k));
+      }
+      else {
+        mul(infinity, a.subspan(2 * k), b.subspan(2 * k));
+      }
+      const std::size_t width {(2 * k) + 2};
+      std::vector<limb> one(width, 0);
+      std::vector<limb> minus_one(width, 0);
+      std::vector<limb> two(width, 0);
+      toom3_point_product(one, va.at_one, vb.at_one, square);
+      toom3_point_product(minus_one, va.at_minus_one, vb.at_minus_one, square);
+      toom3_point_product(two, va.at_two, vb.at_two, square);
+      const bool negative {va.negative != vb.negative};
+      // Bodrato's interpolation, every intermediate nonnegative (c_i the product's coefficients):
+      sub_signed(two, minus_one, negative);  // r(2) − r(−1) = 3·(c1 + c2 + 3c3 + 5c4)
+      (void)divrem_1(two, two, 3);           // c1 + c2 + 3c3 + 5c4
+      std::vector<limb> half(one);
+      sub_signed(half, minus_one, negative); // r(1) − r(−1) = 2·(c1 + c3)
+      (void)rshift(half, half, 1U);          // c1 + c3
+      const limbs c1 {half};
+      (void)sub(one, one, r.first(2 * k));   // c1 + c2 + c3 + c4
+      (void)sub(two, two, one);              // 2c3 + 4c4
+      (void)rshift(two, two, 1U);            // c3 + 2c4
+      (void)sub(one, one, c1);               // c2 + c4
+      const const_limbs c4 {infinity};
+      (void)sub(two, two, c4);
+      (void)sub(two, two, c4);               // c3
+      (void)sub(one, one, c4);               // c2
+      (void)sub(c1, c1, two);                // c1
+      add_into(r.subspan(k), c1.first(normalized_size(c1)));
+      add_into(r.subspan(2 * k), limbs {one}.first(normalized_size(one)));
+      add_into(r.subspan(3 * k), limbs {two}.first(normalized_size(two)));
+    }
+  } // namespace detail
+
+  namespace detail {
+
+    //! \brief Knuth's algorithm D in place, on a normalised divisor: each quotient limb estimated from the top three
+    //!        limbs of the running remainder by the top two of the divisor, exact but for a rare excess of one,
+    //!        which one addition of the divisor corrects.
+    //! \param[out]    q The quotient, `u.size() − d.size()` limbs.
+    //! \param[in,out] u The dividend, its top `d.size()` limbs below `d`; on return, the remainder in its low
+    //!                  `d.size()` limbs and zeros above.
+    //! \param[in]     d The divisor, its top bit set, at least two limbs.
+    constexpr void divrem_knuth(limbs       q,
+                                limbs       u,
+                                const_limbs d) noexcept
+    {
+      const std::size_t nb         {d.size()};
+      const limb        d1         {d[nb - 1]};
+      const limb        d0         {d[nb - 2]};
+      const limb        reciprocal {reciprocal_3by2(d1, d0)};
+      std::size_t       j          {q.size()};
+      while (j > 0) {
+        --j;
+        const limb u2   {u[j + nb]};
+        const limb u1   {u[j + nb - 1]};
+        const limb u0   {u[j + nb - 2]};
+        limb       qhat {limb_max};
+        // (u2, u1) <= (d1, d0) holds; at equality the estimate is the largest limb.
+        if (u2 != d1 || u1 != d0) {
+          qhat = div_3by2(u2, u1, u0, d1, d0, reciprocal).quotient;
+        }
+        const limbs window {u.subspan(j, nb)};
+        const limb  borrow {submul_1(window, d, qhat)};
+        const limb  top    {u[j + nb]};
+        u[j + nb] = top - borrow;
+        if (borrow > top) {
+          // The estimate exceeded the quotient limb: add the divisor back until the running remainder is
+          // nonnegative.
+          limb high {u[j + nb]};
+          while (high != 0) {
+            --qhat;
+            high += add_n(window, window, d);
+          }
+          u[j + nb] = 0;
+        }
+        q[j] = qhat;
+      }
+    }
+
+    //! \brief The quotient and remainder of `2n` limbs by a normalised divisor of `n` below the threshold of
+    //!        division by halves: the top half reduced once if it reaches the divisor, then Knuth's algorithm D.
+    //! \param[out]    q  The quotient's low `n` limbs.
+    //! \param[in,out] np The dividend, `2n` limbs; on return, the remainder in its low `n` limbs.
+    //! \param[in]     d  The divisor, its top bit set.
+    //! \return The quotient's high limb, 0 or 1.
+    constexpr limb div_qr_basecase(limbs       q,
+                                   limbs       np,
+                                   const_limbs d) noexcept
+    {
+      const std::size_t n    {d.size()};
+      const limbs       high {np.subspan(n)};
+      const limb        top  {static_cast<limb>(compare_same_size(high, d) >= 0)};
+      if (top != 0) {
+        (void)sub_n(high, high, d);
+      }
+      if (n == 1) {
+        const limb_division step {div_2by1(np[1], np[0], d[0], reciprocal_2by1(d[0]))};
+        q[0]  = step.quotient;
+        np[0] = step.remainder;
+        np[1] = 0;
+      }
+      else {
+        divrem_knuth(q, np, d);
+      }
+      return top;
+    }
+
+    //! \brief The quotient and remainder of `2n` limbs by a normalised divisor of `n`, by halves (as GMP's
+    //!        divide-and-conquer division): the top half of the quotient from the top `2·⌈n/2⌉` limbs by the top
+    //!        `⌈n/2⌉` of the divisor, the product of that half by the rest of the divisor subtracted and corrected,
+    //!        then the low half likewise; two products of half size per level, so the cost of one product, times
+    //!        a logarithm.
+    //! \param[out]    q  The quotient's low `n` limbs.
+    //! \param[in,out] np The dividend, `2n` limbs; on return, the remainder in its low `n` limbs, the rest
+    //!                   unspecified.
+    //! \param[in]     d  The divisor, its top bit set.
+    //! \return The quotient's high limb, 0 or 1.
+    //! \throws std::bad_alloc when a product's buffer cannot be allocated.
+    constexpr limb div_qr_n(limbs       q,
+                            limbs       np,
+                            const_limbs d)
+    {
+      const std::size_t n {d.size()};
+      if (n < dc_division_threshold) {
+        return div_qr_basecase(q, np, d);
+      }
+      const std::size_t lo {n / 2};
+      const std::size_t hi {n - lo};
+      std::vector<limb> product(n, 0);
+      // The high half: hi limbs of quotient, corrected by the low lo limbs of the divisor.
+      const limbs q_high {q.subspan(lo)};
+      const limbs middle {np.subspan(lo, n)};
+      limb        top    {div_qr_n(q_high, np.subspan(2 * lo, 2 * hi), d.subspan(lo))};
+      mul(product, q_high, d.first(lo));
+      limb borrow        {sub_n(middle, middle, product)};
+      if (top != 0) {
+        borrow += sub_n(np.subspan(n, lo), np.subspan(n, lo), d.first(lo));
+      }
+      while (borrow != 0) {
+        top    -= sub_1(q_high, q_high, 1);
+        borrow -= add_n(middle, middle, d);
+      }
+      // The low half: lo limbs of quotient, corrected by the low hi limbs of the divisor.
+      const limbs q_low  {q.first(lo)};
+      const limbs bottom {np.first(n)};
+      const limb  carry  {div_qr_n(q_low, np.subspan(hi, 2 * lo), d.subspan(hi))};
+      mul(product, d.first(hi), q_low);
+      borrow = sub_n(bottom, bottom, product);
+      if (carry != 0) {
+        borrow += sub_n(np.subspan(lo, hi), np.subspan(lo, hi), d.first(hi));
+      }
+      while (borrow != 0) {
+        (void)sub_1(q_low, q_low, 1);
+        borrow -= add_n(bottom, bottom, d);
+      }
+      return top;
+    }
+
+    //! \brief The quotient and remainder of `n + c` limbs by a normalised divisor of `n`, for `c <= n`: the
+    //!        quotient from the top `2c` limbs by the top `c` of the divisor, then corrected by the rest. The
+    //!        dividend's top limb is below the divisor's, so the quotient fits `c` limbs and so does every estimate.
+    //! \param[out]    q  The quotient, `c` limbs.
+    //! \param[in,out] np The dividend, `n + c` limbs, its top limb below `d`'s; on return, the remainder in its low
+    //!                   `n` limbs.
+    //! \param[in]     d  The divisor, its top bit set.
+    //! \throws std::bad_alloc when a product's buffer cannot be allocated.
+    constexpr void div_qr_block(limbs       q,
+                                limbs       np,
+                                const_limbs d)
+    {
+      const std::size_t n {d.size()};
+      const std::size_t c {q.size()};
+      if (c == n) {
+        (void)div_qr_n(q, np, d);
+        return;
+      }
+      (void)div_qr_n(q, np.subspan(n - c, 2 * c), d.subspan(n - c));
+      std::vector<limb> product(n, 0);
+      if (c >= n - c) {
+        mul(product, q, d.first(n - c));
+      }
+      else {
+        mul(product, d.first(n - c), q);
+      }
+      const limbs bottom {np.first(n)};
+      limb        borrow {sub_n(bottom, bottom, product)};
+      while (borrow != 0) {
+        (void)sub_1(q, q, 1);
+        borrow -= add_n(bottom, bottom, d);
+      }
+    }
+  } // namespace detail
+
+  //! \brief `q = ⌊a / b⌋` and `r = a mod b` for a divisor of at least two limbs. Both are normalised (the divisor
+  //!        shifted to set its top bit, the dividend with it); Knuth's algorithm D then divides while the divisor
+  //!        or the quotient is short, and division by halves in blocks of the divisor's size beyond, whose cost is
+  //!        that of a product.
   //! \param[out] q The quotient, `a.size() - b.size() + 1` limbs.
   //! \param[out] r The remainder, `b.size()` limbs.
   //! \param[in]  a The dividend, `a.size() >= b.size()`.
   //! \param[in]  b The divisor, normalised, `b.size() >= 2`.
-  //! \throws std::bad_alloc when the normalised copies cannot be allocated.
+  //! \throws std::bad_alloc when the normalised copies or a product's buffer cannot be allocated.
   constexpr void divrem(limbs       q,
                         limbs       r,
                         const_limbs a,
@@ -529,51 +862,31 @@ namespace algebraical::natural {
     std::vector<limb> d(nb, 0);
     std::vector<limb> u(na + 1, 0);
     if (shift == 0) {
-      for (std::size_t i {0}; i < nb; ++i) {
-        d[i] = b[i];
-      }
-      for (std::size_t i {0}; i < na; ++i) {
-        u[i] = a[i];
-      }
+      std::ranges::copy(b, d.begin());
+      std::ranges::copy(a, u.begin());
     }
     else {
       (void)lshift(d, b, shift);
       u[na] = lshift(limbs {u}.first(na), a, shift);
     }
-    const limb        d1         {d[nb - 1]};
-    const limb        d0         {d[nb - 2]};
-    const limb        reciprocal {reciprocal_3by2(d1, d0)};
-    const const_limbs divisor    {d};
-    std::size_t       j          {na - nb + 1};
-    while (j > 0) {
-      --j;
-      const limb u2   {u[j + nb]};
-      const limb u1   {u[j + nb - 1]};
-      const limb u0   {u[j + nb - 2]};
-      limb       qhat {limb_max};
-      // (u2, u1) <= (d1, d0) holds; at equality the estimate is the largest limb.
-      if (u2 != d1 || u1 != d0) {
-        qhat = div_3by2(u2, u1, u0, d1, d0, reciprocal).quotient;
+    // u < d · B^(na + 1 − nb): the quotient fits its limbs, and the top nb limbs of u are below d.
+    const std::size_t qn {na + 1 - nb};
+    if (nb < dc_division_threshold || qn < dc_division_threshold) {
+      detail::divrem_knuth(q, u, d);
+    }
+    else {
+      // The quotient in blocks of nb limbs from the top, the first one of qn mod nb limbs (or nb), each block's
+      // remainder the top of the next one's dividend. u's top limb holds at most the shift's bits, below d's.
+      std::size_t       position {qn - (((qn - 1) % nb) + 1)};
+      const std::size_t first    {qn - position};
+      detail::div_qr_block(q.subspan(position, first), limbs {u}.subspan(position, nb + first), d);
+      while (position > 0) {
+        position -= nb;
+        (void)detail::div_qr_n(q.subspan(position, nb), limbs {u}.subspan(position, 2 * nb), d);
       }
-      const limbs window {limbs {u}.subspan(j, nb)};
-      const limb  borrow {submul_1(window, divisor, qhat)};
-      const limb  top    {u[j + nb]};
-      u[j + nb] = top - borrow;
-      if (borrow > top) {
-        // The estimate exceeded the quotient limb: add the divisor back until the running remainder is nonnegative.
-        limb high {u[j + nb]};
-        while (high != 0) {
-          --qhat;
-          high += add_n(window, window, divisor);
-        }
-        u[j + nb] = 0;
-      }
-      q[j] = qhat;
     }
     if (shift == 0) {
-      for (std::size_t i {0}; i < nb; ++i) {
-        r[i] = u[i];
-      }
+      std::ranges::copy(limbs {u}.first(nb), r.begin());
     }
     else {
       (void)rshift(r, limbs {u}.first(nb), shift);
