@@ -11,6 +11,7 @@
 #ifndef ALGEBRAICAL_INTEGER_FUNCTIONS_HPP
 #define ALGEBRAICAL_INTEGER_FUNCTIONS_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -70,59 +71,343 @@ namespace algebraical {
       std::int64_t d; //!< Row 2, column 2.
     };
 
+    //! \brief `⌊n / d⌋`, by comparisons when the quotient is below 4 (most of Euclid's quotients are 1 to 3, by the
+    //!        Gauss–Kuzmin law, and three comparisons cost far less than a division).
+    //! \param[in] n The dividend.
+    //! \param[in] d The divisor, nonzero and below 2^62.
+    //! \return The quotient.
+    [[nodiscard]] constexpr limb small_quotient(limb n,
+                                                limb d) noexcept
+    {
+      if ((n >> 2U) >= d) {
+        return n / d;
+      }
+      return static_cast<limb>(n >= d) + static_cast<limb>(n >= 2 * d) + static_cast<limb>(n >= 3 * d);
+    }
+
     //! \brief The matrix of Euclid's steps on the leading bits `u_hat >= v_hat` that agree with the true quotients
-    //!        (Knuth, TAOCP vol. 2, 4.5.2, algorithm L): a step's quotient is kept only when both bounds of the
-    //!        cosequence give the same one.
+    //!        (Knuth, TAOCP vol. 2, 4.5.2, algorithm L): the remainder sequences of `(u_hat + 1, v_hat)` and
+    //!        `(u_hat, v_hat + 1)` bound that of the true leading parts, and a step is kept only when both give the
+    //!        same quotient. One division per step: the second sequence only checks the first one's quotient.
     //! \param[in] u_hat,v_hat The leading 62 bits of `u` and the bits of `v` at the same position.
     //! \return The matrix; the identity when no step is certain.
-    [[nodiscard]] constexpr lehmer_matrix lehmer_steps(std::int64_t u_hat,
-                                                       std::int64_t v_hat) noexcept
+    [[nodiscard]] constexpr lehmer_matrix lehmer_steps(limb u_hat,
+                                                       limb v_hat) noexcept
     {
-      lehmer_matrix m {.a = 1, .b = 0, .c = 0, .d = 1};
-      while (v_hat + m.c != 0 && v_hat + m.d != 0) {
-        const std::int64_t q {(u_hat + m.a) / (v_hat + m.c)};
-        if (q != (u_hat + m.b) / (v_hat + m.d)) {
+      lehmer_matrix m      {.a = 1, .b = 0, .c = 0, .d = 1};
+      limb          high_n {u_hat + 1};
+      limb          high_d {v_hat};
+      limb          low_n  {u_hat};
+      limb          low_d  {v_hat + 1};
+      while (high_d != 0) {
+        const limb        q       {small_quotient(high_n, high_d)};
+        const double_limb product {mul_wide(q, low_d)};
+        const limb        low_r   {low_n - product.low};
+        // q is also the other sequence's quotient when q · low_d <= low_n < (q + 1) · low_d (which a zero low_d
+        // fails): the three tests folded into one.
+        if ((product.high | static_cast<limb>(product.low > low_n) | static_cast<limb>(low_r >= low_d)) != 0) {
           break;
         }
-        const std::int64_t next_c {m.a - (q * m.c)};
-        const std::int64_t next_d {m.b - (q * m.d)};
-        const std::int64_t next_v {u_hat - (q * v_hat)};
-        m.a   = m.c;
-        m.b   = m.d;
-        m.c   = next_c;
-        m.d   = next_d;
-        u_hat = v_hat;
-        v_hat = next_v;
+        const limb         high_r {high_n - (q * high_d)};
+        const auto         sq     {static_cast<std::int64_t>(q)};
+        const std::int64_t next_c {m.a - (sq * m.c)};
+        const std::int64_t next_d {m.b - (sq * m.d)};
+        m.a    = m.c;
+        m.b    = m.d;
+        m.c    = next_c;
+        m.d    = next_d;
+        high_n = high_d;
+        high_d = high_r;
+        low_n  = low_d;
+        low_d  = low_r;
       }
       return m;
     }
 
-    //! \brief `p · x + q · y` for multipliers of opposite signs (or zero), whose result the caller knows to be
-    //!        nonnegative.
-    //! \param[in] p,q The multipliers, below 2^63 in magnitude.
-    //! \param[in] x,y The values, nonnegative.
-    //! \return The combination.
-    [[nodiscard]] constexpr integer combine(std::int64_t   p,
-                                            const integer& x,
-                                            std::int64_t   q,
-                                            const integer& y)
+    //! \brief A natural number as its limbs, least significant first, with no leading zero limb.
+    using magnitude = std::vector<limb>;
+
+    //! \brief Drops the leading zero limbs of `x`.
+    //! \param[in,out] x The number.
+    constexpr void normalize(magnitude& x)
     {
-      return (x * p) + (y * q);
+      x.resize(natural::normalized_size(x));
     }
 
-    //! \brief The bits of `x` from `shift` up, as a limb (zero past the top).
-    //! \param[in] x     The value.
+    //! \brief The bits of a magnitude from `shift` up, as a limb (zero past the top).
+    //! \param[in] x     The magnitude.
     //! \param[in] shift The position.
     //! \return Those bits.
-    [[nodiscard]] constexpr limb leading_bits(const integer& x,
-                                              std::size_t    shift)
+    [[nodiscard]] constexpr limb bits_from(natural::const_limbs x,
+                                           std::size_t          shift) noexcept
     {
-      const integer shifted {x >> shift};
-      return shifted.is_zero() ? limb {0} : shifted.limbs()[0];
+      const std::size_t word {shift / limb_bits};
+      if (word >= x.size()) {
+        return 0;
+      }
+      const std::size_t offset {shift % limb_bits};
+      limb              bits   {x[word] >> offset};
+      if (offset != 0 && word + 1 < x.size()) {
+        bits |= x[word + 1] << (limb_bits - offset);
+      }
+      return bits;
+    }
+
+    //! \brief One limb of a running product `p · x[i] + carry`, the carry advanced.
+    //! \param[in]     p     The multiplier.
+    //! \param[in]     x     The limb.
+    //! \param[in,out] carry The carry in; on return, the carry out.
+    //! \return The low limb.
+    [[nodiscard]] constexpr limb product_limb(limb  p,
+                                              limb  x,
+                                              limb& carry) noexcept
+    {
+      const double_limb product {mul_wide(p, x)};
+      const limb        low     {product.low + carry};
+      carry = product.high + static_cast<limb>(low < carry);
+      return low;
+    }
+
+    //! \brief In one pass, `r1 = p1 · x − q1 · y` and `r2 = p2 · y − q2 · x`, two differences the caller knows to
+    //!        be nonnegative and to fit `n` limbs: the portable form, the four products as independent carry chains,
+    //!        which every compiler builds and the tests compare with \ref combine_differences.
+    //! \param[out] r1,r2 The differences, normalised; their storage is reused.
+    //! \param[in]  x,y   The magnitudes, padded to the same size `n`.
+    //! \param[in]  p1,q1 The multipliers of the first difference.
+    //! \param[in]  p2,q2 The multipliers of the second.
+    constexpr void combine_differences_portable(std::vector<limb>&   r1,
+                                                std::vector<limb>&   r2,
+                                                natural::const_limbs x,
+                                                natural::const_limbs y,
+                                                limb                 p1,
+                                                limb                 q1,
+                                                limb                 p2,
+                                                limb                 q2)
+    {
+      const std::size_t n {x.size()};
+      r1.resize(n);
+      r2.resize(n);
+      limb carry_p1 {0};
+      limb carry_q1 {0};
+      limb carry_p2 {0};
+      limb carry_q2 {0};
+      limb borrow_1 {0};
+      limb borrow_2 {0};
+      for (std::size_t i {0}; i < n; ++i) {
+        const limb plus_1  {product_limb(p1, x[i], carry_p1)};
+        const limb minus_1 {product_limb(q1, y[i], carry_q1)};
+        const limb plus_2  {product_limb(p2, y[i], carry_p2)};
+        const limb minus_2 {product_limb(q2, x[i], carry_q2)};
+        r1[i] = sub_with_borrow(plus_1, minus_1, borrow_1);
+        r2[i] = sub_with_borrow(plus_2, minus_2, borrow_2);
+      }
+      r1.resize(natural::normalized_size(r1));
+      r2.resize(natural::normalized_size(r2));
+    }
+
+    //! \brief In one pass, `r1 = a · x + b · y` and `r2 = c · x + d · y`, two sums the caller knows to fit `n`
+    //!        limbs: the portable form, which every compiler builds and the tests compare with \ref combine_sums.
+    //! \param[out] r1,r2   The sums, normalised; their storage is reused.
+    //! \param[in]  x,y     The magnitudes, padded to the same size `n`, their top limb zero.
+    //! \param[in]  a,b,c,d The multipliers.
+    constexpr void combine_sums_portable(std::vector<limb>&   r1,
+                                         std::vector<limb>&   r2,
+                                         natural::const_limbs x,
+                                         natural::const_limbs y,
+                                         limb                 a,
+                                         limb                 b,
+                                         limb                 c,
+                                         limb                 d)
+    {
+      const std::size_t n {x.size()};
+      r1.resize(n);
+      r2.resize(n);
+      limb carry_a {0};
+      limb carry_b {0};
+      limb carry_c {0};
+      limb carry_d {0};
+      limb carry_1 {0};
+      limb carry_2 {0};
+      for (std::size_t i {0}; i < n; ++i) {
+        const limb ax {product_limb(a, x[i], carry_a)};
+        const limb by {product_limb(b, y[i], carry_b)};
+        const limb cx {product_limb(c, x[i], carry_c)};
+        const limb dy {product_limb(d, y[i], carry_d)};
+        r1[i] = add_with_carry(ax, by, carry_1);
+        r2[i] = add_with_carry(cx, dy, carry_2);
+      }
+      r1.resize(natural::normalized_size(r1));
+      r2.resize(natural::normalized_size(r2));
+    }
+
+    //! \brief `r1 = p1 · x − q1 · y` and `r2 = p2 · y − q2 · x`, two differences the caller knows to be nonnegative
+    //!        and to fit `n` limbs, for multipliers below 2^62. With a 128-bit type, each difference runs in one
+    //!        accumulator: `p · x − q · y + carry` lies within ±2^127, and its high limb, read as signed, is the next
+    //!        carry.
+    //! \param[out] r1,r2 The differences, normalised; their storage is reused.
+    //! \param[in]  x,y   The magnitudes, padded to the same size `n`.
+    //! \param[in]  p1,q1 The multipliers of the first difference.
+    //! \param[in]  p2,q2 The multipliers of the second.
+    constexpr void combine_differences(std::vector<limb>&   r1,
+                                       std::vector<limb>&   r2,
+                                       natural::const_limbs x,
+                                       natural::const_limbs y,
+                                       limb                 p1,
+                                       limb                 q1,
+                                       limb                 p2,
+                                       limb                 q2)
+    {
+#if defined(__SIZEOF_INT128__)
+      const std::size_t n {x.size()};
+      r1.resize(n);
+      r2.resize(n);
+      limb carry_1 {0};
+      limb carry_2 {0};
+      for (std::size_t i {0}; i < n; ++i) {
+        const uint128 sum_1 {(static_cast<uint128>(p1) * x[i]) - (static_cast<uint128>(q1) * y[i]) +
+                             static_cast<uint128>(static_cast<std::int64_t>(carry_1))};
+        const uint128 sum_2 {(static_cast<uint128>(p2) * y[i]) - (static_cast<uint128>(q2) * x[i]) +
+                             static_cast<uint128>(static_cast<std::int64_t>(carry_2))};
+        r1[i]   = static_cast<limb>(sum_1);
+        r2[i]   = static_cast<limb>(sum_2);
+        carry_1 = static_cast<limb>(sum_1 >> limb_bits);
+        carry_2 = static_cast<limb>(sum_2 >> limb_bits);
+      }
+      r1.resize(natural::normalized_size(r1));
+      r2.resize(natural::normalized_size(r2));
+#else
+      combine_differences_portable(r1, r2, x, y, p1, q1, p2, q2);
+#endif
+    }
+
+    //! \brief `r1 = a · x + b · y` and `r2 = c · x + d · y`, two sums the caller knows to fit `n` limbs, for
+    //!        multipliers below 2^62. With a 128-bit type, each sum runs in one accumulator, which cannot overflow.
+    //! \param[out] r1,r2   The sums, normalised; their storage is reused.
+    //! \param[in]  x,y     The magnitudes, padded to the same size `n`, their top limb zero.
+    //! \param[in]  a,b,c,d The multipliers.
+    constexpr void combine_sums(std::vector<limb>&   r1,
+                                std::vector<limb>&   r2,
+                                natural::const_limbs x,
+                                natural::const_limbs y,
+                                limb                 a,
+                                limb                 b,
+                                limb                 c,
+                                limb                 d)
+    {
+#if defined(__SIZEOF_INT128__)
+      const std::size_t n {x.size()};
+      r1.resize(n);
+      r2.resize(n);
+      limb carry_1 {0};
+      limb carry_2 {0};
+      for (std::size_t i {0}; i < n; ++i) {
+        const uint128 sum_1 {(static_cast<uint128>(a) * x[i]) + (static_cast<uint128>(b) * y[i]) + carry_1};
+        const uint128 sum_2 {(static_cast<uint128>(c) * x[i]) + (static_cast<uint128>(d) * y[i]) + carry_2};
+        r1[i]   = static_cast<limb>(sum_1);
+        r2[i]   = static_cast<limb>(sum_2);
+        carry_1 = static_cast<limb>(sum_1 >> limb_bits);
+        carry_2 = static_cast<limb>(sum_2 >> limb_bits);
+      }
+      r1.resize(natural::normalized_size(r1));
+      r2.resize(natural::normalized_size(r2));
+#else
+      combine_sums_portable(r1, r2, x, y, a, b, c, d);
+#endif
+    }
+
+    //! \brief The state of Lehmer's algorithm: the remainders `u >= v` of Euclid's sequence and, when tracked, the
+    //!        magnitudes of their cofactors, whose signs alternate along the sequence.
+    struct euclid_state
+    {
+      magnitude u;             //!< The larger remainder.
+      magnitude v;             //!< The smaller remainder.
+      magnitude su;            //!< `|s|` of `u`, with `s · a ≡ u (mod b)`.
+      magnitude sv;            //!< `|s|` of `v`.
+      bool      odd  {false};  //!< Whether `u` stands at an odd index of the sequence: `s` of `u` is then `−|su|`.
+      magnitude first;         //!< Scratch.
+      magnitude second;        //!< Scratch.
+    };
+
+    //! \brief One step of Euclid's algorithm, `(u, v) ← (v, u mod v)`, with the cofactors when tracked.
+    //! \param[in,out] e             The state, `v` nonzero.
+    //! \param[in]     with_cofactor Whether to update the cofactors.
+    constexpr void euclid_step(euclid_state& e,
+                               bool          with_cofactor)
+    {
+      magnitude& quotient {e.first};
+      magnitude& rest     {e.second};
+      quotient.assign(e.u.size() - e.v.size() + 1, 0);
+      rest.assign(e.v.size(), 0);
+      if (e.v.size() == 1) {
+        rest[0] = natural::divrem_1(quotient, e.u, e.v[0]);
+      }
+      else {
+        natural::divrem(quotient, rest, e.u, e.v);
+      }
+      normalize(rest);
+      std::swap(e.u, e.v);
+      std::swap(e.v, rest);
+      if (with_cofactor) {
+        // Cofactors alternate in sign, so s_{i+2} = s_i − q · s_{i+1} adds in magnitude.
+        normalize(quotient);
+        magnitude next(quotient.size() + e.sv.size() + 1, 0);
+        if (!e.sv.empty()) {
+          const natural::limbs product {natural::limbs {next}.first(quotient.size() + e.sv.size())};
+          if (quotient.size() >= e.sv.size()) {
+            natural::mul(product, quotient, e.sv);
+          }
+          else {
+            natural::mul(product, e.sv, quotient);
+          }
+        }
+        (void)natural::add(next, next, e.su);
+        normalize(next);
+        std::swap(e.su, e.sv);
+        std::swap(e.sv, next);
+        e.odd = !e.odd;
+      }
+    }
+
+    //! \brief Applies the matrix of a run of `k >= 1` certain Lehmer steps to the state: `(u, v) ← (a·u + b·v,
+    //!        c·u + d·v)`. Its entries alternate in sign, `b` having that of `(−1)^(k+1)`, so each new remainder is
+    //!        a difference of two products, and each new cofactor a sum in magnitude.
+    //! \param[in,out] e             The state.
+    //! \param[in]     m             The matrix, `m.b != 0`.
+    //! \param[in]     with_cofactor Whether to update the cofactors.
+    constexpr void apply_matrix(euclid_state&        e,
+                                const lehmer_matrix& m,
+                                bool                 with_cofactor)
+    {
+      const bool odd_run {m.b > 0};
+      const auto a       {static_cast<limb>(odd_run ? -m.a : m.a)};
+      const auto b       {static_cast<limb>(odd_run ? m.b : -m.b)};
+      const auto c       {static_cast<limb>(odd_run ? m.c : -m.c)};
+      const auto d       {static_cast<limb>(odd_run ? -m.d : m.d)};
+      // The new remainders are later terms of the sequence, below u: they fit u's limbs.
+      e.v.resize(e.u.size());
+      if (odd_run) {
+        combine_differences(e.first, e.second, e.v, e.u, b, a, c, d);
+      }
+      else {
+        combine_differences(e.first, e.second, e.u, e.v, a, b, d, c);
+      }
+      std::swap(e.u, e.first);
+      std::swap(e.v, e.second);
+      if (with_cofactor) {
+        // The new cofactors are below 2^62 · (|su| + |sv|): one limb more than the longer one.
+        const std::size_t n {std::max(e.su.size(), e.sv.size()) + 1};
+        e.su.resize(n);
+        e.sv.resize(n);
+        combine_sums(e.first, e.second, e.su, e.sv, a, b, c, d);
+        std::swap(e.su, e.first);
+        std::swap(e.sv, e.second);
+        e.odd = e.odd != odd_run;
+      }
     }
 
     //! \brief The GCD of two nonnegative integers by Lehmer's algorithm, with the coefficient of the first operand
-    //!        when `with_cofactor` is set.
+    //!        when `with_cofactor` is set. The remainders and cofactors live in limb vectors whose storage every
+    //!        step reuses.
     //! \param[in] a,b           The operands, nonnegative.
     //! \param[in] with_cofactor Whether to track the coefficient `s` with `s · a ≡ gcd (mod b)`.
     //! \return The GCD and, when tracked, `s` (otherwise 0).
@@ -130,51 +415,42 @@ namespace algebraical {
                                                                    const integer& b,
                                                                    bool           with_cofactor)
     {
-      integer u  {a};
-      integer v  {b};
-      integer su {1};
-      integer sv {0};
-      if (u < v) {
-        std::swap(u, v);
-        std::swap(su, sv);
+      euclid_state e {.u      = magnitude(a.limbs().begin(), a.limbs().end()),
+                      .v      = magnitude(b.limbs().begin(), b.limbs().end()),
+                      .su     = magnitude {1},
+                      .sv     = magnitude {},
+                      .odd    = false,
+                      .first  = magnitude {},
+                      .second = magnitude {}};
+      if (natural::compare(e.u, e.v) < 0) {
+        // (b, a) stands at index 1 of the sequence of (a, b), after a step of quotient 0.
+        std::swap(e.u, e.v);
+        std::swap(e.su, e.sv);
+        e.odd = true;
       }
-      while (!v.is_zero()) {
-        if (!with_cofactor && v.limbs().size() == 1) {
+      while (!e.v.empty()) {
+        if (!with_cofactor && e.v.size() == 1) {
           // One word left for v: one reduction of u, then the machine GCD.
-          const limb w {v.limbs()[0]};
-          return {integer {std::gcd(w, natural::mod_1(u.limbs(), w))}, integer {}};
+          return {integer {std::gcd(e.v[0], natural::mod_1(e.u, e.v[0]))}, integer {}};
         }
         lehmer_matrix m {.a = 1, .b = 0, .c = 0, .d = 1};
-        if (u.limbs().size() > 1) {
-          const std::size_t shift {u.bit_length() - 62};
-          m = lehmer_steps(static_cast<std::int64_t>(leading_bits(u, shift)),
-                           static_cast<std::int64_t>(leading_bits(v, shift)));
+        if (e.u.size() > 1) {
+          const std::size_t shift {((e.u.size() - 1) * limb_bits) + bit_width(e.u.back()) - 62};
+          m = lehmer_steps(bits_from(e.u, shift), bits_from(e.v, shift));
         }
         if (m.b == 0) {
           // No certain step: one full Euclidean step.
-          quotient_remainder step {div_rem(u, v)};
-          u = std::move(v);
-          v = std::move(step.remainder);
-          if (with_cofactor) {
-            integer next {su - (step.quotient * sv)};
-            su = std::move(sv);
-            sv = std::move(next);
-          }
+          euclid_step(e, with_cofactor);
         }
         else {
-          integer next_u {combine(m.a, u, m.b, v)};
-          integer next_v {combine(m.c, u, m.d, v)};
-          u = std::move(next_u);
-          v = std::move(next_v);
-          if (with_cofactor) {
-            integer next_su {(su * m.a) + (sv * m.b)};
-            integer next_sv {(su * m.c) + (sv * m.d)};
-            su = std::move(next_su);
-            sv = std::move(next_sv);
-          }
+          apply_matrix(e, m, with_cofactor);
         }
       }
-      return {u, with_cofactor ? su : integer {}};
+      if (!with_cofactor) {
+        return {integer::from_limbs(e.u), integer {}};
+      }
+      const integer s {integer::from_limbs(e.su)};
+      return {integer::from_limbs(e.u), e.odd ? -s : s};
     }
   } // namespace detail
 
@@ -349,7 +625,7 @@ namespace algebraical {
     // n < (top + 1) · 4^half, so (⌊√top⌋ + 1) · 2^half exceeds √n; Newton's iteration from above decreases strictly
     // to ⌊√n⌋.
     const std::size_t half {(bits - limb_bits + 1) / 2};
-    const limb        top  {detail::leading_bits(n, 2 * half)};
+    const limb        top  {detail::bits_from(n.limbs(), 2 * half)};
     integer           x    {integer {detail::isqrt_limb(top) + 1} << half};
     integer           y    {(x + (n / x)) >> 1};
     while (y < x) {

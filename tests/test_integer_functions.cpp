@@ -97,6 +97,72 @@ TEST(integer_functions_gcd)
   }
 }
 
+// Lehmer's kernels: the 128-bit forms against the portable ones, on random magnitudes and multipliers below 2^62
+// (the differences taken in the order that keeps them nonnegative), and a run of certain steps on leading bits.
+TEST(integer_functions_lehmer_kernels)
+{
+  namespace detail = algebraical::detail;
+  algebraical::splitmix64 g {62};
+  for (int round {0}; round < 200; ++round) {
+    const std::size_t n {1 + g.below(12)};
+    std::vector<limb> x(n);
+    std::vector<limb> y(n);
+    for (limb& w : x) {
+      w = g.next();
+    }
+    for (limb& w : y) {
+      w = g.next();
+    }
+    // x's top bit set, then x and y one limb shorter than the outputs, so that the sums and differences fit.
+    x.back() |= limb {1} << 63U;
+    x.push_back(0);
+    y.push_back(0);
+    const limb        a {g.next() >> 2U};
+    const limb        b {g.next() >> 2U};
+    const limb        c {g.next() >> 2U};
+    const limb        d {g.next() >> 2U};
+    std::vector<limb> fast_1;
+    std::vector<limb> fast_2;
+    std::vector<limb> slow_1;
+    std::vector<limb> slow_2;
+    detail::combine_sums(fast_1, fast_2, x, y, a, b, c, d);
+    detail::combine_sums_portable(slow_1, slow_2, x, y, a, b, c, d);
+    EXPECT(fast_1 == slow_1);
+    EXPECT(fast_2 == slow_2);
+    EXPECT(integer::from_limbs(fast_1) == (integer::from_limbs(x) * a) + (integer::from_limbs(y) * b));
+    // Differences: big >= 2^(64n − 1) exceeds q · small, small having 70 bits fewer than y.
+    const integer     big   {integer::from_limbs(x)};
+    const integer     small {integer::from_limbs(y) >> 70};
+    const limb        p     {1 + (g.next() >> 3U)};
+    const limb        q     {g.next() >> 3U};
+    std::vector<limb> big_limbs(x);
+    std::vector<limb> small_limbs(small.limbs().begin(), small.limbs().end());
+    small_limbs.resize(big_limbs.size());
+    // r2 = p·small − 0·big >= 0.
+    detail::combine_differences(fast_1, fast_2, big_limbs, small_limbs, p, q, p, 0);
+    detail::combine_differences_portable(slow_1, slow_2, big_limbs, small_limbs, p, q, p, 0);
+    EXPECT(fast_1 == slow_1);
+    EXPECT(fast_2 == slow_2);
+    EXPECT(integer::from_limbs(fast_1) == (big * p) - (small * q));
+    EXPECT(integer::from_limbs(fast_2) == small * p);
+  }
+  // Steps on leading bits: the matrix maps the true pair to a later pair of its remainder sequence.
+  for (int round {0}; round < 200; ++round) {
+    limb                        u {(g.next() >> 2U) | (limb {1} << 61U)};
+    limb                        v {g.next() >> (2U + g.below(40))};
+    const detail::lehmer_matrix m {detail::lehmer_steps(u, v)};
+    EXPECT_EQ((m.a * m.d) - (m.b * m.c), (m.b > 0) ? -1 : 1);
+    const integer next_u          {(integer {u} *m.a) + (integer {v} *m.b)};
+    const integer next_v          {(integer {u} *m.c) + (integer {v} *m.d)};
+    EXPECT(next_u.sign() >= 0);
+    EXPECT(next_v.sign() >= 0);
+    EXPECT(next_v <= next_u);
+    EXPECT(algebraical::gcd(next_u, next_v) == algebraical::gcd(integer {u}, integer {v}));
+  }
+  EXPECT_EQ(detail::small_quotient(7, 2), limb {3});
+  EXPECT_EQ(detail::small_quotient(100, 7), limb {14});
+}
+
 TEST(integer_functions_gcdext)
 {
   const algebraical::bezout zero  {algebraical::gcdext(0, 0)};

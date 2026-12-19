@@ -18,6 +18,6 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **`algebraical::integer`**: an exact signed integer of any size, with the operators of a built-in integer (`/` and
   `%` truncating, `>>` flooring, the bitwise operators in infinite two's complement), division under four roundings
   (`div_rem`), conversion from and to text in bases 2 to 36, built-in integers and `double` (correctly rounded), and
-  `freeze_integer`. Its functions are `pow`, `pow_mod`, `gcd` (Lehmer), `gcdext`, `lcm`, `mod_inverse`, `isqrt`,
+  `freeze_integer`. Its functions are `pow`, `pow_mod`, `gcd` (Lehmer's, its matrices applied in one pass of 128-bit accumulators), `gcdext`, `lcm`, `mod_inverse`, `isqrt`,
   `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial` and `binomial`. Everything is `constexpr`, held at 100 %
   coverage and against CPython's `int`.
