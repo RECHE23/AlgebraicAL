@@ -1,0 +1,101 @@
+# AlgebraicAL
+
+A header-only C++20 library for **exact and algebraic computation**: arbitrary-precision integers today, with
+rationals, number theory, finite fields, polynomials, exact linear algebra and rigorous multiprecision reals to come.
+Every algorithm is `constexpr`, so the same code runs during compilation and at run time. The library depends on
+nothing but the C++ standard library. It is one of the Algorithmic Libraries of the
+[SciForge](https://github.com/RECHE23/sciforge) ecosystem, beside [REAL](https://github.com/RECHE23/real-regex),
+[NumericAL](https://github.com/RECHE23/NumericAL) and [LogicAL](https://github.com/RECHE23/LogicAL).
+
+NumericAL computes approximately, in floating point; LogicAL decides and searches; AlgebraicAL computes exactly. It
+works on concrete structures (an integer, a polynomial given by its coefficients) and knows nothing of expressions
+or symbols: the tools built on top of it own those. [docs/design.md](docs/design.md) holds the contract: the layers,
+the constexpr rules and the quality bar.
+
+## Status
+
+The first layer, `integer`, is complete and held to the ecosystem's bar (100 % coverage on every dimension, Clang and
+GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int`). The Python binding
+(`scilang-algebraic`) and the later layers are not written yet.
+
+| Layer | Contents | State |
+| --- | --- | --- |
+| `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
+| `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
+| `rational` | canonical fractions, continued fractions | planned |
+| `ntheory` | primality, factorisation, modular roots, CRT, sieves | planned |
+| `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
+| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
+| `real` | correctly rounded multiprecision floats, balls | planned |
+
+## Quick start
+
+```cpp
+#include <algebraical/algebraical.hpp>
+#include <cstdio>
+
+using algebraical::integer;
+
+// 2^89 - 1 is prime: by Fermat's little theorem, 3^(p - 1) ≡ 1 (mod p). Checked by the compiler.
+static_assert(algebraical::pow_mod(3, (integer {1} << 89) - 2, (integer {1} << 89) - 1) == 1);
+
+int main()
+{
+  const integer a {"123456789012345678901234567890123456789"};
+  const integer b {algebraical::factorial(30)};
+  const auto [q, r] {algebraical::div_rem(a, b, algebraical::rounding::floor)};
+  const algebraical::bezout e {algebraical::gcdext(a, b)};    // e.s · a + e.t · b = e.gcd
+  std::printf("%s = %s · 30! + %s\n", a.to_string().c_str(), q.to_string().c_str(), r.to_string().c_str());
+  std::printf("gcd = %s, isqrt(a) = %s\n", e.gcd.to_string().c_str(), algebraical::isqrt(a).to_string(16).c_str());
+}
+```
+
+A value computed during compilation can be carried into the program without heap memory:
+
+```cpp
+constexpr auto f100 = algebraical::freeze_integer<[] { return algebraical::factorial(100); }>();
+const algebraical::integer x {f100.value()};
+```
+
+## The integer layer
+
+- **`algebraical::integer`**: a sign and a normalised magnitude of 64-bit limbs. It converts implicitly from the
+  built-in integer types and has their operators. `/` and `%` truncate, as in C++; `div_rem` also rounds by floor,
+  ceiling or the Euclidean rule. `>>` floors, and `&`, `|`, `^` and `~` act on the infinite two's complement, as in
+  Python and GMP. It converts from and to text in bases 2 to 36, from and to the built-in integers (`fits<T>`,
+  `to<T>`), and from and to `double`, correctly rounded.
+- **Functions:** `pow`, `pow_mod` (negative exponents through the inverse), `gcd` (Lehmer), `gcdext`, `lcm`,
+  `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`, `binomial`.
+- **`algebraical::natural`**: the kernels on spans of limbs that the higher layers share, as GMP's `mpn`. They are
+  addition and subtraction with carry, products by a limb, schoolbook and Karatsuba multiplication and squaring,
+  shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate).
+- **Errors** are exceptions: `std::domain_error` for a division by zero or a root of a negative number,
+  `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
+  Reached during compilation, an exception is a compile error carrying its message.
+
+The algorithms are quadratic past Karatsuba's: Toom–Cook and FFT multiplication, subquadratic division, half-GCD
+and divide-and-conquer radix conversion come next, each behind a threshold that a benchmark sets.
+[BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
+
+## Using it
+
+C++: add `include/` to the include path, or, after `cmake --install`:
+
+```cmake
+find_package(algebraical CONFIG REQUIRED)
+target_link_libraries(your_target PRIVATE algebraical::algebraical) # C++20
+```
+
+`add_subdirectory` and `FetchContent` give the same target.
+
+## Development
+
+The library needs only a C++20 compiler (GCC 12, Clang 15 or MSVC 19.30 and later). The tests, benchmarks and lint
+tooling need [SciForge](https://github.com/RECHE23/sciforge) checked out as a sibling (`../sciforge`). `make help`
+lists the targets; `make check-commit` and `make check-push` run the verification tiers. See
+[CONTRIBUTING.md](https://github.com/RECHE23/AlgebraicAL/blob/main/CONTRIBUTING.md).
+
+## License
+
+MIT; see [LICENSE](https://github.com/RECHE23/AlgebraicAL/blob/main/LICENSE).

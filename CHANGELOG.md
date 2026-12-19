@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to AlgebraicAL. Versions are calendar-based (`YYYY.M.PATCH`, the patch resetting each month; PEP
+440 drops leading zeros). The project holds SciForge's quality bar (its `CONVENTIONS.md`): 100 % coverage of
+`include/` on every dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, and comparative fuzzing against an
+oracle per layer. A change that can break code is listed under **Breaking** and held for a month's first release.
+
+## Unreleased
+
+### Added
+
+- **The core** (`algebraical`): the limb and its word arithmetic (addition with carry, subtraction with borrow, the
+  double-width product, Möller–Granlund 2-by-1 and 3-by-2 division by a reciprocal), each with a portable form on
+  32-bit halves beside the `unsigned __int128` one; `splitmix64`; `freeze`.
+- **The natural-number kernels** (`algebraical::natural`) on spans of limbs: addition, subtraction, products and
+  accumulation by a limb, shifts, comparison, schoolbook and Karatsuba multiplication and squaring, division by a
+  limb and Knuth's division by a span with a 3-by-2 quotient estimate.
+- **`algebraical::integer`**: an exact signed integer of any size, with the operators of a built-in integer (`/` and
+  `%` truncating, `>>` flooring, the bitwise operators in infinite two's complement), division under four roundings
+  (`div_rem`), conversion from and to text in bases 2 to 36, built-in integers and `double` (correctly rounded), and
+  `freeze_integer`. Its functions are `pow`, `pow_mod`, `gcd` (Lehmer), `gcdext`, `lcm`, `mod_inverse`, `isqrt`,
+  `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial` and `binomial`. Everything is `constexpr`, held at 100 %
+  coverage and against CPython's `int`.

@@ -1,0 +1,13 @@
+/*!
+ * \file integer.hpp
+ * \brief The integer layer: the natural-number kernels on spans of limbs, the signed \ref algebraical::integer and
+ *        its functions (powers, GCD, roots, factorials).
+ */
+#ifndef ALGEBRAICAL_INTEGER_INTEGER_HPP
+#define ALGEBRAICAL_INTEGER_INTEGER_HPP
+
+#include "functions.hpp"
+#include "natural.hpp"
+#include "value.hpp"
+
+#endif // ALGEBRAICAL_INTEGER_INTEGER_HPP

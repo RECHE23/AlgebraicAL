@@ -6,5 +6,6 @@
 #define ALGEBRAICAL_ALGEBRAICAL_HPP
 
 #include "core/core.hpp"
+#include "integer/integer.hpp"
 
 #endif // ALGEBRAICAL_ALGEBRAICAL_HPP
