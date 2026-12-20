@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.1 — 2026-12-20
+
 ### Changed
 
 - **`integer` keeps two limbs inside the object** (`natural::limb_buffer`, which replaces `std::vector` as the
