@@ -4,9 +4,9 @@ Each case is one line of fuzz/integer_driver.cpp's format (see the comment at th
 random and adversarial: sizes on either side of the Karatsuba thresholds (32 limbs for products, 48 for squares), of
 Toom-3's (128 and 160) and of division by halves (32), limbs of all ones and of zeros, powers of two and their
 neighbours, divisors whose top limbs force the quotient correction of the long division, dividends b · B^k − 1 whose
-every block's remainder nears the divisor, consecutive Fibonacci numbers for the GCD, and every sign. Answers that have
-certificates are also checked against them: Bézout's identity and bounds for gcdext, the root's bounds for isqrt
-and iroot.
+every block's remainder nears the divisor, consecutive Fibonacci numbers for the GCD, half-GCD with its thresholds
+forced low, and every sign. Answers that have certificates are also checked against them: Bézout's identity and bounds
+for gcdext, the root's bounds for isqrt and iroot.
 
 CPython's int is the oracle and is always present. The campaign is a pure function of --seed. A disagreement prints
 the seed, the case number and the operation line (one operation is already minimal), then exits with status 1:
@@ -135,7 +135,7 @@ def iroot(n, k):
 
 def make_case(rng):
     op = rng.choice(["add", "sub", "mul", "mul", "sqr", "div", "div", "div", "shl", "shr", "and", "or", "xor", "not",
-                     "bits", "gcd", "gcd", "lcm", "gcdext", "gcdext", "inverse", "powmod", "pow", "isqrt", "iroot",
+                     "bits", "gcd", "gcd", "hgcd", "hgcd", "lcm", "gcdext", "gcdext", "inverse", "powmod", "pow", "isqrt", "iroot",
                      "square", "radix", "double", "fact", "binom"])
     if op in ("add", "sub", "mul", "and", "or", "xor"):
         a, b = signed(rng), signed(rng)
@@ -179,6 +179,15 @@ def make_case(rng):
             a, b = signed(rng, 33) * c, signed(rng, 33) * c
         f = math.gcd(a, b) if op == "gcd" else math.lcm(a, b)
         return f"{op} {hx(a)} {hx(b)}", hx(f)
+    if op == "hgcd":
+        # Half-GCD with its thresholds forced low, so that operands of a few dozen limbs recurse deeply.
+        if rng.randrange(4) == 0:
+            a, b = fibonacci_pair(rng)
+        else:
+            c = natural(rng, 6)
+            a, b = natural(rng, 120) * c, natural(rng, 120) * c
+        top, base = rng.randrange(0, 4), rng.randrange(1, 8)
+        return f"hgcd {hx(a)} {hx(b)} {top} {base}", hx(math.gcd(a, b))
     if op == "gcdext":
         a, b = (fibonacci_pair(rng) if rng.randrange(4) == 0 else (signed(rng, 33), signed(rng, 33)))
         return f"gcdext {hx(a)} {hx(b)}", ("bezout", a, b)

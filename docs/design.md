@@ -76,13 +76,14 @@ Two levels, as in GMP:
 - `algebraical::integer`: a signed value type over a normalised magnitude, with the operators of a built-in integer.
   `/` and `%` truncate, as in C++. `div_rem` also rounds by floor, by ceiling or by the Euclidean rule. `>>` floors,
   and the bitwise operators act on the infinite two's complement, as in Python. Beside them come powers, modular
-  powers, GCD (Lehmer) with Bézout coefficients, integer roots, factorial, binomial, and conversion to and from text
-  in bases 2 to 36 and to `double`, correctly rounded.
+  powers, GCD (Lehmer, then Möller's half-GCD on large operands) with Bézout coefficients, integer roots, factorial,
+  binomial, and conversion to and from text in bases 2 to 36 and to `double`, correctly rounded.
 
 The algorithms grow as the benchmarks demand, each behind a size threshold that a benchmark sets. Karatsuba and
-Toom-3 multiplication, division by halves (its cost a product's) and radix conversion by halves are in; FFT
-multiplication, half-GCD and a representation of small values without heap memory come next, in the order the
-comparison with GMP (`make compete`, recorded in BENCHMARKS.md) ranks them.
+Toom-3 multiplication, division by halves (its cost a product's), radix conversion by halves, half-GCD and a
+magnitude that keeps two limbs inside the object (`natural::limb_buffer`) are in; FFT multiplication and a
+subquadratic `gcdext` come next, in the order the comparison with GMP (`make compete`, recorded in BENCHMARKS.md)
+ranks them.
 
 ### `rational`
 

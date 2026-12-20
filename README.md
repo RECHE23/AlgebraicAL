@@ -66,8 +66,9 @@ const algebraical::integer x {f100.value()};
   ceiling or the Euclidean rule. `>>` floors, and `&`, `|`, `^` and `~` act on the infinite two's complement, as in
   Python and GMP. It converts from and to text in bases 2 to 36, from and to the built-in integers (`fits<T>`,
   `to<T>`), and from and to `double`, correctly rounded.
-- **Functions:** `pow`, `pow_mod` (negative exponents through the inverse), `gcd` (Lehmer), `gcdext`, `lcm`,
-  `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`, `binomial`.
+- **Functions:** `pow`, `pow_mod` (negative exponents through the inverse), `gcd` (Lehmer, then half-GCD past 700
+  limbs), `gcdext`, `lcm`, `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`,
+  `binomial`.
 - **`algebraical::natural`**: the kernels on spans of limbs that the higher layers share, as GMP's `mpn`. They are
   addition and subtraction with carry, products by a limb, schoolbook, Karatsuba and Toom-3 multiplication and
   squaring, shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate, and
@@ -76,8 +77,9 @@ const algebraical::integer x {f100.value()};
   `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
   Reached during compilation, an exception is a compile error carrying its message.
 
-Products, divisions and conversions to and from text are subquadratic (Toom-3 is the top product for now); the GCD
-is still quadratic. FFT multiplication and half-GCD come next, each behind a threshold that a benchmark sets.
+Products, divisions, conversions to and from text and the GCD are subquadratic (Toom-3 is the top product for now;
+`gcdext` still runs Lehmer's quadratic algorithm). An `integer` holds two limbs inside the object, so values below
+2^128 allocate nothing. FFT multiplication comes next, behind a threshold that a benchmark sets.
 [BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
 
 ## The rational layer

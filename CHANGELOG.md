@@ -13,6 +13,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   magnitude's storage): a value below 2^128, and a product of two one-limb values, allocate nothing. One-limb
   sums are three times faster, products and divisions twice, modular powers on 64 bits twice, rational sums and
   products half as fast again. `sizeof(integer)` grows from 32 to 48 bytes.
+- **`gcd` is subquadratic past 700 limbs**: Möller's half-GCD (2008), each half reduced from the leading bits of the
+  pair and applied to the low bits only, with an in-place Lehmer base case that tracks the whole matrix. Twice as
+  fast as Lehmer's algorithm at 4096 limbs, three to four times at 16384. `gcdext` keeps Lehmer's.
 - **`gcd` with an operand on one word** reduces the other once and finishes with the machine GCD, without Lehmer's
   setup: twice as fast on small values.
 

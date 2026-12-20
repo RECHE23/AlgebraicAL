@@ -452,6 +452,344 @@ namespace algebraical {
       const integer s {integer::from_limbs(e.su)};
       return {integer::from_limbs(e.u), e.odd ? -s : s};
     }
+
+    //! \brief Half-GCD on fewer limbs than this runs Lehmer's steps (the base case).
+    inline constexpr std::size_t hgcd_base_limbs {80};
+
+    //! \brief The GCD runs on half-GCD while the smaller operand has more limbs than this, then on Lehmer's steps.
+    inline constexpr std::size_t gcd_hgcd_limbs {700};
+
+    /*!
+     * \brief The matrix `M` of a run of reduction steps, `(a, b) = M · (α, β)`: nonnegative entries, determinant ±1
+     *        (Möller, "On Schönhage's algorithm and subquadratic integer GCD computation", Math. Comp. 77, 2008).
+     */
+    struct hgcd_matrix
+    {
+      integer m11   {1};     //!< Row 1, column 1.
+      integer m12;           //!< Row 1, column 2.
+      integer m21;           //!< Row 2, column 1.
+      integer m22   {1};     //!< Row 2, column 2.
+      bool    odd   {false}; //!< Whether the determinant is −1.
+      bool    moved {false}; //!< Whether a step was taken (otherwise, the identity).
+    };
+
+    //! \brief `M ← M · [[q, 1], [1, 0]]`, one Euclid step of quotient `q`.
+    //! \param[in,out] m The matrix.
+    //! \param[in]     q The quotient.
+    constexpr void push_quotient(hgcd_matrix&   m,
+                                 const integer& q)
+    {
+      integer first  {(q * m.m11) + m.m12};
+      integer second {(q * m.m21) + m.m22};
+      m.m12   = std::move(m.m11);
+      m.m22   = std::move(m.m21);
+      m.m11   = std::move(first);
+      m.m21   = std::move(second);
+      m.odd   = !m.odd;
+      m.moved = true;
+    }
+
+    //! \brief `M ← M · N`. \param[in,out] m The matrix. \param[in] n The other.
+    constexpr void push_matrix(hgcd_matrix&       m,
+                               const hgcd_matrix& n)
+    {
+      integer m11 {(m.m11 * n.m11) + (m.m12 * n.m21)};
+      integer m12 {(m.m11 * n.m12) + (m.m12 * n.m22)};
+      integer m21 {(m.m21 * n.m11) + (m.m22 * n.m21)};
+      integer m22 {(m.m21 * n.m12) + (m.m22 * n.m22)};
+      m.m11   = std::move(m11);
+      m.m12   = std::move(m12);
+      m.m21   = std::move(m21);
+      m.m22   = std::move(m22);
+      m.odd   = m.odd != n.odd;
+      m.moved = true;
+    }
+
+    //! \brief `x mod 2^count`. \param[in] x The value, above `2^count`. \param[in] count The bit count.
+    //! \return The low bits.
+    [[nodiscard]] constexpr integer low_bits(const integer& x,
+                                             std::size_t    count)
+    {
+      const natural::const_limbs limbs {x.limbs()};
+      const std::size_t          words {count / limb_bits};
+      magnitude                  low(limbs.begin(), limbs.begin() + static_cast<std::ptrdiff_t>(words + 1));
+      const auto                 bits  {static_cast<unsigned>(count % limb_bits)};
+      low.back() &= (limb {1} << bits) - 1U;
+      return integer::from_limbs(low);
+    }
+
+    /*!
+     * \brief One half of `hgcd`: the pair's leading part from bit `p` up reduced recursively, its matrix `N`
+     *        applied to the pair, then the larger first (a swap of `M`'s columns when needed). Since
+     *        `(high_a, high_b) = N · (α', β')`, `N⁻¹ · (a, b) = 2^p · (α', β') + N⁻¹ · (low_a, low_b)`: the products
+     *        take only the `p` low bits.
+     * \param[in,out] m     The running matrix, which takes `N` when tracked.
+     * \param[in,out] a,b   The pair, `a >= b`.
+     * \param[in]     p     The split.
+     * \param[in]     track Whether to accumulate the matrix.
+     * \param[in]     base  The size below which \ref hgcd runs its base case.
+     */
+    constexpr void hgcd_half(hgcd_matrix& m,
+                             integer&     a,
+                             integer&     b,
+                             std::size_t  p,
+                             bool         track,
+                             std::size_t  base);
+
+    //! \brief One Euclid step `(a, b) ← (b, a mod b)`, taken only when `a mod b` stays above `floor`.
+    //! \param[in,out] m     The running matrix.
+    //! \param[in,out] a,b   The pair, `a >= b > floor`.
+    //! \param[in]     floor The bound.
+    //! \param[in]     track Whether to accumulate the matrix.
+    //! \return Whether the step was taken.
+    constexpr bool bounded_step(hgcd_matrix&   m,
+                                integer&       a,
+                                integer&       b,
+                                const integer& floor,
+                                bool           track)
+    {
+      quotient_remainder step {div_rem(a, b)};
+      if (step.remainder <= floor) {
+        return false;
+      }
+      if (track) {
+        push_quotient(m, step.quotient);
+      }
+      m.moved = true;
+      a       = std::move(b);
+      b       = std::move(step.remainder);
+      return true;
+    }
+
+    //! \brief The state of `hgcd_base`: the remainders `u >= v` and both columns of cofactors, so that
+    //!        `(a, b) = M · (u, v)` with `M = [[tv, tu], [sv, su]]` (`s` the cofactors of `a`, `t` those of `b`).
+    struct hgcd_state
+    {
+      magnitude u;             //!< The larger remainder.
+      magnitude v;             //!< The smaller remainder.
+      magnitude su;            //!< `|s|` of `u`.
+      magnitude sv;            //!< `|s|` of `v`.
+      magnitude tu;            //!< `|t|` of `u`.
+      magnitude tv;            //!< `|t|` of `v`.
+      bool      odd   {false}; //!< Whether `det M = −1`.
+      bool      moved {false}; //!< Whether a step was taken.
+      magnitude first;         //!< Scratch.
+      magnitude second;        //!< Scratch.
+    };
+
+    //! \brief `(x, y) ← (y, q · y + x)`, the cofactors' step of a quotient `q`.
+    //! \param[in,out] x,y      The cofactors.
+    //! \param[in]     quotient The quotient, normalised.
+    //! \param[out]    next     Scratch.
+    constexpr void cofactor_step(magnitude&           x,
+                                 magnitude&           y,
+                                 natural::const_limbs quotient,
+                                 magnitude&           next)
+    {
+      next.assign(quotient.size() + y.size() + 1, 0);
+      if (!y.empty()) {
+        const natural::limbs product {natural::limbs {next}.first(quotient.size() + y.size())};
+        if (quotient.size() >= y.size()) {
+          natural::mul(product, quotient, y);
+        }
+        else {
+          natural::mul(product, y, quotient);
+        }
+      }
+      (void)natural::add(next, next, x);
+      normalize(next);
+      std::swap(x, y);
+      std::swap(y, next);
+    }
+
+    //! \brief The base case of `hgcd`: Lehmer's runs of certain steps, each kept only when the new `v` stays above
+    //!        `floor`, then single steps; in place, as \ref lehmer_gcd, with both columns of cofactors.
+    //! \param[in,out] a,b   The pair, `a >= b > floor`; on return, the reduced pair.
+    //! \param[in]     floor The bound.
+    //! \return The matrix of the steps.
+    constexpr hgcd_matrix hgcd_base(integer&       a,
+                                    integer&       b,
+                                    const integer& floor)
+    {
+      const natural::const_limbs bound {floor.limbs()};
+      hgcd_state                 e     {.u      = magnitude(a.limbs().begin(), a.limbs().end()),
+                                        .v      = magnitude(b.limbs().begin(), b.limbs().end()),
+                                        .su     = magnitude {1},
+                                        .sv     = magnitude {},
+                                        .tu     = magnitude {},
+                                        .tv     = magnitude {1},
+                                        .odd    = false,
+                                        .moved  = false,
+                                        .first  = magnitude {},
+                                        .second = magnitude {}};
+      magnitude                  quotient;
+      magnitude                  scratch;
+      while (true) {
+        lehmer_matrix m {.a = 1, .b = 0, .c = 0, .d = 1};
+        if (e.u.size() > 1) {
+          const std::size_t shift {((e.u.size() - 1) * limb_bits) + bit_width(e.u.back()) - 62};
+          m = lehmer_steps(bits_from(e.u, shift), bits_from(e.v, shift));
+        }
+        if (m.b != 0) {
+          const bool odd_run {m.b > 0};
+          const auto ma      {static_cast<limb>(odd_run ? -m.a : m.a)};
+          const auto mb      {static_cast<limb>(odd_run ? m.b : -m.b)};
+          const auto mc      {static_cast<limb>(odd_run ? m.c : -m.c)};
+          const auto md      {static_cast<limb>(odd_run ? -m.d : m.d)};
+          e.v.resize(e.u.size());
+          if (odd_run) {
+            combine_differences(e.first, e.second, e.v, e.u, mb, ma, mc, md);
+          }
+          else {
+            combine_differences(e.first, e.second, e.u, e.v, ma, mb, md, mc);
+          }
+          normalize(e.v);
+          if (natural::compare(e.second, bound) > 0) {
+            std::swap(e.u, e.first);
+            std::swap(e.v, e.second);
+            const std::size_t ns {std::max(e.su.size(), e.sv.size()) + 1};
+            e.su.resize(ns);
+            e.sv.resize(ns);
+            combine_sums(e.first, e.second, e.su, e.sv, ma, mb, mc, md);
+            std::swap(e.su, e.first);
+            std::swap(e.sv, e.second);
+            const std::size_t nt {std::max(e.tu.size(), e.tv.size()) + 1};
+            e.tu.resize(nt);
+            e.tv.resize(nt);
+            combine_sums(e.first, e.second, e.tu, e.tv, ma, mb, mc, md);
+            std::swap(e.tu, e.first);
+            std::swap(e.tv, e.second);
+            e.odd   = e.odd != odd_run;
+            e.moved = true;
+            continue;
+          }
+        }
+        // One full step, when its remainder stays above the bound.
+        quotient.assign(e.u.size() - e.v.size() + 1, 0);
+        e.second.assign(e.v.size(), 0);
+        if (e.v.size() == 1) {
+          e.second[0] = natural::divrem_1(quotient, e.u, e.v[0]);
+        }
+        else {
+          natural::divrem(quotient, e.second, e.u, e.v);
+        }
+        normalize(e.second);
+        if (natural::compare(e.second, bound) <= 0) {
+          break;
+        }
+        std::swap(e.u, e.v);
+        std::swap(e.v, e.second);
+        normalize(quotient);
+        cofactor_step(e.su, e.sv, quotient, scratch);
+        cofactor_step(e.tu, e.tv, quotient, scratch);
+        e.odd   = !e.odd;
+        e.moved = true;
+      }
+      a                          = integer::from_limbs(e.u);
+      b                          = integer::from_limbs(e.v);
+      return hgcd_matrix {.m11   = integer::from_limbs(e.tv),
+                          .m12   = integer::from_limbs(e.tu),
+                          .m21   = integer::from_limbs(e.sv),
+                          .m22   = integer::from_limbs(e.su),
+                          .odd   = e.odd,
+                          .moved = e.moved};
+    }
+
+    /*!
+     * \brief Half-GCD (Möller, 2008): the matrix `M` of the steps of Euclid's algorithm on `(a, b)` that keep both
+     *        remainders above `2^s`, `s = ⌊n / 2⌋ + 1` for `a` of `n` bits, applied to `(a, b)`.
+     *
+     *        The leading part of `(a, b)` from bit `p` up, reduced recursively above `2^s'` (`s'` that of its own
+     *        size), gives a matrix whose entries are below `2^(n' − s')`; applied to the whole pair, it leaves both
+     *        remainders above `2^(p + s' − 1)`, the error of the low parts being smaller. Choosing `p` so that
+     *        `p + s' − 1 >= s` makes the result valid for `(a, b)` itself: once with the top half, once more after a
+     *        step, and single steps finish.
+     * \param[in,out] a,b   The pair, `a >= b >= 0`; on return, `M⁻¹ · (a, b)`, `a >= b`.
+     * \param[in]     track Whether to return `M` (the GCD only needs the reduced pair).
+     * \param[in]     base  The size, in limbs, below which the base case runs.
+     * \return `M` (the identity when `b <= 2^s`); when not tracked, only its `moved` flag.
+     */
+    constexpr hgcd_matrix hgcd(integer&    a,
+                               integer&    b,
+                               bool        track,
+                               std::size_t base)
+    {
+      const std::size_t s     {(a.bit_length() / 2) + 1};
+      const integer     floor {integer {1} << s};
+      if (b <= floor) {
+        return hgcd_matrix {};
+      }
+      if (a.limbs().size() < base) {
+        return hgcd_base(a, b, floor);
+      }
+      hgcd_matrix m;
+      hgcd_half(m, a, b, s, track, base);
+      if (!bounded_step(m, a, b, floor, track)) {
+        return m;
+      }
+      // a has n2 <= n bits; with p = 2s + 1 − n2 its leading part has 2(n2 − s) − 1 bits, so s' = n2 − s.
+      hgcd_half(m, a, b, (2 * s) + 1 - a.bit_length(), track, base);
+      while (bounded_step(m, a, b, floor, track)) {}
+      return m;
+    }
+
+    constexpr void hgcd_half(hgcd_matrix& m,
+                             integer&     a,
+                             integer&     b,
+                             std::size_t  p,
+                             bool         track,
+                             std::size_t  base)
+    {
+      integer           high_a {a >> p};
+      integer           high_b {b >> p};
+      const hgcd_matrix n      {hgcd(high_a, high_b, true, base)};
+      if (!n.moved) {
+        return;
+      }
+      const integer low_a {low_bits(a, p)};
+      const integer low_b {low_bits(b, p)};
+      integer       x     {(n.m22 * low_a) - (n.m12 * low_b)};
+      integer       y     {(n.m11 * low_b) - (n.m21 * low_a)};
+      if (n.odd) {
+        x = -x;
+        y = -y;
+      }
+      a       = (high_a << p) + x;
+      b       = (high_b << p) + y;
+      m.moved = true;
+      if (track) {
+        push_matrix(m, n);
+      }
+      if (a < b) {
+        std::swap(a, b);
+        std::swap(m.m11, m.m12);
+        std::swap(m.m21, m.m22);
+        m.odd = !m.odd;
+      }
+    }
+
+    //! \brief The GCD of two nonnegative integers: half-GCD and one Euclid step while the smaller has more than `top`
+    //!        limbs, each round halving the size, then Lehmer's algorithm.
+    //! \param[in] a,b  The operands, nonnegative.
+    //! \param[in] top  The size, in limbs, down to which half-GCD runs.
+    //! \param[in] base The size below which half-GCD runs its base case.
+    //! \return The GCD.
+    [[nodiscard]] constexpr integer subquadratic_gcd(integer     a,
+                                                     integer     b,
+                                                     std::size_t top  = gcd_hgcd_limbs,
+                                                     std::size_t base = hgcd_base_limbs)
+    {
+      if (a < b) {
+        std::swap(a, b);
+      }
+      while (b.limbs().size() > top) {
+        (void)hgcd(a, b, false, base);
+        integer rest {a % b};
+        a = std::move(b);
+        b = std::move(rest);
+      }
+      return lehmer_gcd(a, b, false).first;
+    }
   } // namespace detail
 
   /*!
@@ -505,6 +843,9 @@ namespace algebraical {
   {
     const natural::const_limbs x {a.limbs()};
     const natural::const_limbs y {b.limbs()};
+    if (x.size() > detail::gcd_hgcd_limbs && y.size() > detail::gcd_hgcd_limbs) {
+      return detail::subquadratic_gcd(abs(a), abs(b));
+    }
     if (x.size() > 1 && y.size() > 1) {
       return detail::lehmer_gcd(abs(a), abs(b), false).first;
     }
