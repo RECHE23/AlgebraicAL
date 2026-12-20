@@ -10,16 +10,16 @@ Benchmarks inform; they never gate.
 CPython 3.14's `int` (30-bit digits, Karatsuba multiplication, Lehmer GCD, division and radix conversion by
 halves in `_pylong` for huge values), timed by `timeit` on the same operand sizes.
 
-One run on the development workstation (Ryzen 5 2600, Linux, GCC 15 `-O3` via CMake's Release, 2026-12-19); operands are
-random, of n 64-bit limbs, the dividend of 2n. Medians.
+One run on the development workstation (Ryzen 5 2600, Linux, GCC 15 `-O3` via CMake's Release, 2026-12-19; the GCD
+column rerun on 2026-12-20, after half-GCD); operands are random, of n 64-bit limbs, the dividend of 2n. Medians.
 
 | n limbs | mul | CPython | div 2n / n | CPython | gcd | CPython | to decimal | CPython | from decimal | CPython |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 0.35 µs | 1.2 µs | 0.74 µs | 2.1 µs | 4.9 µs | 4.9 µs | 1.7 µs | 1.5 µs | 0.75 µs | 1.0 µs |
-| 64 | 4.5 µs | 15.1 µs | 7.9 µs | 24.3 µs | 33.5 µs | 34 µs | 11.3 µs | 18.4 µs | 5.1 µs | 8.3 µs |
-| 256 | 45 µs | 137 µs | 103 µs | 283 µs | 305 µs | 354 µs | 117 µs | 277 µs | 54 µs | 105 µs |
-| 1024 | 422 µs | 1.24 ms | 836 µs | 2.58 ms | 3.87 ms | 5.0 ms | 1.02 ms | 2.15 ms | 481 µs | 1.05 ms |
-| 4096 | 2.5 ms | 11.5 ms | 5.7 ms | 22.9 ms | 52.7 ms | 73 ms | 8.9 ms | 20.0 ms | 4.2 ms | 9.8 ms |
+| 16 | 0.35 µs | 1.2 µs | 0.74 µs | 2.1 µs | 4.7 µs | 4.9 µs | 1.7 µs | 1.5 µs | 0.75 µs | 1.0 µs |
+| 64 | 4.5 µs | 15.1 µs | 7.9 µs | 24.3 µs | 32.1 µs | 34 µs | 11.3 µs | 18.4 µs | 5.1 µs | 8.3 µs |
+| 256 | 45 µs | 137 µs | 103 µs | 283 µs | 292 µs | 354 µs | 117 µs | 277 µs | 54 µs | 105 µs |
+| 1024 | 422 µs | 1.24 ms | 836 µs | 2.58 ms | 3.20 ms | 5.0 ms | 1.02 ms | 2.15 ms | 481 µs | 1.05 ms |
+| 4096 | 2.5 ms | 11.5 ms | 5.7 ms | 22.9 ms | 29.4 ms | 73 ms | 8.9 ms | 20.0 ms | 4.2 ms | 9.8 ms |
 
 `factorial(10000)`: 0.91 ms (CPython's `math.factorial`: 2.43 ms).
 
@@ -30,10 +30,10 @@ What the table says:
 - **Division** leads at every size, by four times at 4096 limbs: Knuth's algorithm D below 32 limbs of divisor or
   quotient, division by halves (as GMP's divide-and-conquer division) beyond, whose cost is a product's times a
   logarithm. CPython 3.12 and later also divide huge integers by halves (`_pylong`), in Python.
-- **GCD** matches CPython's at 16 and 64 limbs and leads beyond (1.4 times at 4096). Each Lehmer matrix, found from
-  62 leading bits with one division per step, is applied in one pass over both remainders, each new limb accumulated
-  in one 128-bit sum. A matrix gains 29 bits, so half-GCD (subquadratic) is the next step; at small sizes, the
-  scalar steps (28 cycles each) dominate.
+- **GCD** matches CPython's at 16 and 64 limbs and leads beyond (2.5 times at 4096). Below 700 limbs it runs
+  Lehmer's algorithm: each matrix, found from 62 leading bits with one division per step, is applied in one pass over
+  both remainders, each new limb accumulated in one 128-bit sum. Beyond, Möller's half-GCD (2008) reduces the pair's
+  leading half recursively and applies the matrix to the low bits only, so its cost is a product's times a logarithm.
 - **Conversion to and from decimal** leads from 64 limbs, by about two times at large sizes: by chunks of 19 digits
   while short, then by halves, dividing by (or multiplying by) the powers 10^(19·2^i), whose cost is that of the
   division (or the product) times a logarithm.
@@ -46,54 +46,54 @@ above 1, GMP is faster.
 
 | operation | limbs | algebraical | gmp | flint | boost | vs gmp |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| mul | 1 | 8 ns | 6 ns | 8 ns | 6 ns | 1.31 |
-| sqr | 1 | 18 ns | 6 ns | 7 ns | 6 ns | 2.80 |
-| div | 1 | 47 ns | 18 ns | 25 ns | 78 ns | 2.55 |
-| gcd | 1 | 79 ns | 81 ns | 105 ns | 66 ns | 0.98 |
-| to_decimal | 1 | 168 ns | 65 ns | 66 ns | 75 ns | 2.58 |
-| from_decimal | 1 | 39 ns | 38 ns | 52 ns | 49 ns | 1.02 |
-| mul | 4 | 39 ns | 19 ns | 21 ns | 42 ns | 2.00 |
-| sqr | 4 | 49 ns | 16 ns | 18 ns | 42 ns | 3.06 |
-| div | 4 | 167 ns | 47 ns | 52 ns | 344 ns | 3.53 |
-| gcd | 4 | 1.1 µs | 700 ns | 691 ns | 1.8 µs | 1.61 |
-| to_decimal | 4 | 442 ns | 180 ns | 170 ns | 656 ns | 2.46 |
-| from_decimal | 4 | 116 ns | 107 ns | 136 ns | 177 ns | 1.08 |
-| mul | 16 | 274 ns | 145 ns | 148 ns | 232 ns | 1.89 |
-| sqr | 16 | 191 ns | 93 ns | 95 ns | 237 ns | 2.06 |
-| div | 16 | 599 ns | 204 ns | 206 ns | 1.3 µs | 2.94 |
-| gcd | 16 | 5.6 µs | 3.1 µs | 3.1 µs | 8.0 µs | 1.79 |
-| to_decimal | 16 | 1.8 µs | 879 ns | 876 ns | 5.0 µs | 2.01 |
-| from_decimal | 16 | 535 ns | 432 ns | 535 ns | 645 ns | 1.24 |
-| mul | 64 | 3.5 µs | 1.5 µs | 1.5 µs | 2.7 µs | 2.39 |
-| sqr | 64 | 2.2 µs | 1.0 µs | 1.1 µs | 2.7 µs | 2.18 |
-| div | 64 | 5.7 µs | 1.7 µs | 1.8 µs | 9.9 µs | 3.36 |
-| gcd | 64 | 32.8 µs | 16.4 µs | 17.7 µs | 45.6 µs | 2.00 |
-| to_decimal | 64 | 13.7 µs | 5.0 µs | 5.0 µs | 64.8 µs | 2.72 |
-| from_decimal | 64 | 4.2 µs | 2.6 µs | 2.9 µs | 4.0 µs | 1.66 |
-| mul | 256 | 35.4 µs | 13.4 µs | 12.8 µs | 26.7 µs | 2.64 |
-| sqr | 256 | 22.9 µs | 8.7 µs | 8.6 µs | 25.8 µs | 2.62 |
-| div | 256 | 62.6 µs | 21.9 µs | 21.4 µs | 119.9 µs | 2.86 |
-| gcd | 256 | 305.0 µs | 175.5 µs | 173.5 µs | 295.5 µs | 1.74 |
-| to_decimal | 256 | 143.9 µs | 30.0 µs | 32.1 µs | 969.1 µs | 4.79 |
-| from_decimal | 256 | 51.1 µs | 17.1 µs | 18.2 µs | 34.9 µs | 2.99 |
-| mul | 1024 | 282.6 µs | 94.9 µs | 96.9 µs | 238.0 µs | 2.98 |
-| sqr | 1024 | 190.5 µs | 63.5 µs | 65.1 µs | 236.5 µs | 3.00 |
-| div | 1024 | 593.9 µs | 178.6 µs | 177.8 µs | 1.76 ms | 3.32 |
-| gcd | 1024 | 3.65 ms | 1.45 ms | 1.46 ms | 2.68 ms | 2.51 |
-| to_decimal | 1024 | 1.08 ms | 232.6 µs | 231.9 µs | 15.01 ms | 4.63 |
-| from_decimal | 1024 | 446.3 µs | 123.7 µs | 128.7 µs | 432.6 µs | 3.61 |
-| mul | 4096 | 2.30 ms | 643.2 µs | 640.4 µs | 2.11 ms | 3.58 |
-| sqr | 4096 | 1.58 ms | 475.3 µs | 477.8 µs | 2.10 ms | 3.33 |
-| div | 4096 | 5.22 ms | 1.25 ms | 1.24 ms | 29.12 ms | 4.19 |
-| gcd | 4096 | 58.25 ms | 10.45 ms | 10.40 ms | 35.38 ms | 5.58 |
-| to_decimal | 4096 | 8.73 ms | 1.95 ms | 1.94 ms | 242.13 ms | 4.49 |
-| from_decimal | 4096 | 3.87 ms | 951.0 µs | 1.01 ms | 6.49 ms | 4.07 |
-| mul | 16384 | 17.97 ms | 3.09 ms | 3.07 ms | — | 5.82 |
-| sqr | 16384 | 13.77 ms | 2.02 ms | 2.02 ms | — | 6.83 |
-| div | 16384 | 43.24 ms | 7.56 ms | 7.51 ms | — | 5.72 |
-| to_decimal | 16384 | 71.28 ms | 14.36 ms | 13.98 ms | — | 4.96 |
-| from_decimal | 16384 | 30.78 ms | 6.74 ms | 6.99 ms | — | 4.57 |
-| factorial_10000 |  | 822.1 µs | 186.7 µs | 186.8 µs | — | 4.40 |
+| mul | 1 | 8 ns | 6 ns | 8 ns | 6 ns | 1.32 |
+| sqr | 1 | 17 ns | 6 ns | 8 ns | 6 ns | 2.67 |
+| div | 1 | 46 ns | 19 ns | 25 ns | 80 ns | 2.45 |
+| gcd | 1 | 88 ns | 81 ns | 104 ns | 66 ns | 1.08 |
+| to_decimal | 1 | 171 ns | 64 ns | 66 ns | 77 ns | 2.66 |
+| from_decimal | 1 | 40 ns | 40 ns | 51 ns | 47 ns | 1.00 |
+| mul | 4 | 41 ns | 19 ns | 22 ns | 42 ns | 2.11 |
+| sqr | 4 | 49 ns | 16 ns | 19 ns | 42 ns | 3.09 |
+| div | 4 | 153 ns | 49 ns | 53 ns | 309 ns | 3.15 |
+| gcd | 4 | 1.1 µs | 676 ns | 674 ns | 1.7 µs | 1.67 |
+| to_decimal | 4 | 434 ns | 170 ns | 169 ns | 678 ns | 2.56 |
+| from_decimal | 4 | 117 ns | 107 ns | 133 ns | 150 ns | 1.09 |
+| mul | 16 | 272 ns | 146 ns | 145 ns | 234 ns | 1.86 |
+| sqr | 16 | 195 ns | 92 ns | 95 ns | 235 ns | 2.12 |
+| div | 16 | 550 ns | 203 ns | 205 ns | 1.3 µs | 2.70 |
+| gcd | 16 | 5.5 µs | 3.1 µs | 3.1 µs | 7.9 µs | 1.76 |
+| to_decimal | 16 | 1.7 µs | 854 ns | 849 ns | 5.1 µs | 2.04 |
+| from_decimal | 16 | 533 ns | 425 ns | 494 ns | 568 ns | 1.25 |
+| mul | 64 | 3.5 µs | 1.5 µs | 1.4 µs | 2.7 µs | 2.43 |
+| sqr | 64 | 2.4 µs | 1.0 µs | 1.0 µs | 2.7 µs | 2.40 |
+| div | 64 | 5.5 µs | 1.7 µs | 1.7 µs | 10.0 µs | 3.25 |
+| gcd | 64 | 32.5 µs | 16.5 µs | 16.6 µs | 45.1 µs | 1.97 |
+| to_decimal | 64 | 13.3 µs | 4.7 µs | 4.7 µs | 65.3 µs | 2.85 |
+| from_decimal | 64 | 4.2 µs | 2.5 µs | 2.7 µs | 3.5 µs | 1.69 |
+| mul | 256 | 34.6 µs | 12.8 µs | 12.8 µs | 25.7 µs | 2.70 |
+| sqr | 256 | 24.6 µs | 8.5 µs | 8.5 µs | 24.9 µs | 2.91 |
+| div | 256 | 64.3 µs | 21.4 µs | 21.4 µs | 116.4 µs | 3.01 |
+| gcd | 256 | 295.9 µs | 172.6 µs | 173.7 µs | 292.8 µs | 1.71 |
+| to_decimal | 256 | 148.5 µs | 29.9 µs | 30.8 µs | 973.8 µs | 4.96 |
+| from_decimal | 256 | 53.7 µs | 17.1 µs | 18.7 µs | 33.6 µs | 3.14 |
+| mul | 1024 | 283.6 µs | 94.5 µs | 96.7 µs | 231.5 µs | 3.00 |
+| sqr | 1024 | 233.1 µs | 63.6 µs | 65.1 µs | 229.8 µs | 3.67 |
+| div | 1024 | 657.1 µs | 178.5 µs | 178.2 µs | 1.72 ms | 3.68 |
+| gcd | 1024 | 3.48 ms | 1.48 ms | 1.46 ms | 2.67 ms | 2.35 |
+| to_decimal | 1024 | 1.26 ms | 237.5 µs | 232.7 µs | 15.19 ms | 5.30 |
+| from_decimal | 1024 | 506.6 µs | 126.5 µs | 128.4 µs | 427.7 µs | 4.01 |
+| mul | 4096 | 2.56 ms | 642.3 µs | 642.1 µs | 2.10 ms | 3.98 |
+| sqr | 4096 | 1.86 ms | 475.0 µs | 474.0 µs | 2.09 ms | 3.91 |
+| div | 4096 | 5.90 ms | 1.24 ms | 1.27 ms | 26.64 ms | 4.74 |
+| gcd | 4096 | 26.94 ms | 10.41 ms | 10.38 ms | 36.21 ms | 2.59 |
+| to_decimal | 4096 | 8.87 ms | 2.00 ms | 1.97 ms | 245.80 ms | 4.42 |
+| from_decimal | 4096 | 3.96 ms | 991.5 µs | 1.01 ms | 6.45 ms | 3.99 |
+| mul | 16384 | 17.95 ms | 3.16 ms | 3.34 ms | — | 5.68 |
+| sqr | 16384 | 13.63 ms | 2.07 ms | 2.06 ms | — | 6.59 |
+| div | 16384 | 43.24 ms | 7.63 ms | 7.64 ms | — | 5.67 |
+| to_decimal | 16384 | 72.45 ms | 14.30 ms | 14.57 ms | — | 5.07 |
+| from_decimal | 16384 | 31.31 ms | 6.74 ms | 7.15 ms | — | 4.64 |
+| factorial_10000 |  | 825.0 µs | 189.1 µs | 191.4 µs | — | 4.36 |
 
 What it says:
 
@@ -106,6 +106,7 @@ What it says:
   storage). Before that, with a `std::vector` allocated for each result, they cost 3 to 5 times GMP's.
 - **Boost.Multiprecision's `cpp_int`**, the other portable header-only library, matches AlgebraicAL's products up to
   1024 limbs and trails at 4096 (no Toom-3); it is slower for the division (3 times at 1024 limbs, 6 at 4096) and
-  for decimal output (15 times at 1024, 30 at 4096), but its GCD leads from 1024 limbs (AlgebraicAL's Lehmer is
-  quadratic; half-GCD is planned).
-- The GCD trails GMP's subquadratic half-GCD by 1.5 times at 256 limbs and 4.6 at 4096.
+  for decimal output (15 times at 1024, 30 at 4096); its GCD leads at 1024 limbs, where AlgebraicAL still runs
+  Lehmer's algorithm, and trails at 4096, past AlgebraicAL's switch to half-GCD.
+- The GCD trails GMP's by 1.7 to 2.6 times at every size from 4 limbs; half-GCD past 700 limbs brought it from 4.6
+  times at 4096 limbs to 2.6, the gap of the products it rests on.
