@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.0 — 2026-12-20
+
 ### Added
 
 - **The core** (`algebraical`): the limb and its word arithmetic (addition with carry, subtraction with borrow, the
