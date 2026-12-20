@@ -1,7 +1,7 @@
 # Contributing to AlgebraicAL
 
 AlgebraicAL is a header-only C++20 library for exact and algebraic computation, every algorithm `constexpr`; its abi3
-Python binding (`algebraic-al`) is planned. [docs/design.md](docs/design.md) is its contract: the layers, the constexpr rules, the
+Python binding (`scilang-algebraical`) is planned. [docs/design.md](docs/design.md) is its contract: the layers, the constexpr rules, the
 conventions and the quality bar. A few practices keep its answers right and its gates honest.
 
 ## Building and testing

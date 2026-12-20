@@ -4,7 +4,7 @@ AlgebraicAL (*Algebraic Algorithmic Library*) is the SciForge ecosystem's librar
 computation**: arbitrary-precision integers and rationals, number theory, modular arithmetic and finite fields,
 correctly rounded multiprecision reals with rigorous error bounds, polynomials, and exact linear algebra. It is a
 leaf, like NumericAL and LogicAL: a header-only C++20 library that depends on nothing but the C++ standard library.
-Its abi3 Python binding (`algebraic-al` on PyPI, module `algebraical`) is built on SciForge's binding substrate.
+Its abi3 Python binding (`scilang-algebraical` on PyPI, module `algebraical`) is built on SciForge's binding substrate.
 
 NumericAL computes approximately, in floating point. LogicAL decides and searches. AlgebraicAL computes **exactly**,
 or, for the reals, with an error bound it can prove. All three work on concrete structures: an integer, a polynomial

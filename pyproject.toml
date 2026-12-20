@@ -6,7 +6,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "algebraic-al"
+name = "scilang-algebraical"
 version = "2026.12.0"
 description = "AlgebraicAL — a header-only, constexpr C++20 library for exact and algebraic computation: arbitrary-precision integers and rationals, number theory, finite fields, polynomials, exact linear algebra"
 readme = "README.md"
