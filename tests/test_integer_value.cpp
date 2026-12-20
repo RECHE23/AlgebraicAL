@@ -143,6 +143,48 @@ TEST(integer_value_text)
   }
 }
 
+// Text by halves, past radix_threshold: powers of the base (a one and zeros, so whole halves are zero and padded),
+// their predecessors (all the largest digit), leading zeros on input, and round trips of random values.
+TEST(integer_value_long_text)
+{
+  for (const unsigned base : {3U, 7U, 10U, 36U}) {
+    for (const std::uint64_t exponent : {std::uint64_t {700}, std::uint64_t {2500}}) {
+      const integer power {algebraical::pow(integer {base}, exponent)};
+      std::string   one_and_zeros(exponent + 1, '0');
+      one_and_zeros[0] = '1';
+      EXPECT(power.to_string(base) == one_and_zeros);
+      EXPECT(integer(one_and_zeros, base) == power);
+      const std::string largest(exponent, base == 36 ? 'z' : static_cast<char>('0' + base - 1));
+      EXPECT((power - 1).to_string(base) == largest);
+      EXPECT(integer(largest, base) == power - 1);
+      EXPECT(integer(std::string(3000, '0') + "12", base) == integer {base + 2});
+    }
+  }
+  // 10^40000 + 7^2000: deep in the halves, a remainder of 88 limbs (past to_text_threshold) led by a whole half of
+  // zeros.
+  const integer     seven        {algebraical::pow(integer {7}, 2000)};
+  const integer     spread_value {algebraical::pow(integer {10}, 40000) + seven};
+  const std::string tail         {seven.to_string()};
+  std::string       spread(40001 - tail.size(), '0');
+  spread[0] = '1';
+  spread   += tail;
+  EXPECT(seven.limbs().size() >= 80);
+  EXPECT(spread_value.to_string() == spread);
+  EXPECT(integer {spread} == spread_value);
+  algebraical::splitmix64 g {77};
+  for (int k {0}; k < 30; ++k) {
+    std::vector<limb> magnitude(1 + g.below(400));
+    for (limb& x : magnitude) {
+      x = g.below(6) == 0 ? 0 : g.next();
+    }
+    const integer     x    {integer::from_limbs(magnitude, k % 2 == 0)};
+    const unsigned    base {k % 3 == 0 ? 10U : static_cast<unsigned>(3 + g.below(34))};
+    const std::string text {x.to_string(base)};
+    EXPECT(integer(text, base) == x);
+    EXPECT(text.empty() || text[text[0] == '-' ? 1 : 0] != '0' || x.is_zero());
+  }
+}
+
 TEST(integer_value_limbs_and_doubles)
 {
   const std::vector<limb> padded {5, 0, 0};

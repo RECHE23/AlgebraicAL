@@ -225,7 +225,7 @@ def make_case(rng):
             a = a * a
         return f"square {hx(a)}", "1" if a >= 0 and math.isqrt(a) ** 2 == a else "0"
     if op == "radix":
-        a, base = signed(rng, 20), rng.randrange(2, 37)
+        a, base = signed(rng, rng.choice([20, None])), rng.randrange(2, 37)
         return f"radix {hx(a)} {base}", f"{in_base(a, base)} {hx(a)}"
     if op == "double":
         a = signed(rng, 20)

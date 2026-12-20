@@ -75,9 +75,8 @@ const algebraical::integer x {f100.value()};
   `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
   Reached during compilation, an exception is a compile error carrying its message.
 
-Products and divisions are subquadratic (Toom-3 is the top method for now); the GCD and the radix conversion are
-still quadratic. FFT multiplication, half-GCD and divide-and-conquer radix conversion come next, each behind a
-threshold that a benchmark sets.
+Products, divisions and conversions to and from text are subquadratic (Toom-3 is the top product for now); the GCD
+is still quadratic. FFT multiplication and half-GCD come next, each behind a threshold that a benchmark sets.
 [BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
 
 ## Using it

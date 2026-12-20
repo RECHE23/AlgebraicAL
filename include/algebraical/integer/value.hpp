@@ -92,28 +92,32 @@ namespace algebraical {
       if (position == text.size()) {
         throw std::invalid_argument {"integer: no digit"};
       }
-      const chunk_size chunk {chunk_for(base)};
-      while (position < text.size()) {
-        const std::size_t length {std::min(chunk.digits, text.size() - position)};
-        limb              value  {0};
-        limb              scale  {1};
-        for (std::size_t k {0}; k < length; ++k) {
-          const unsigned digit {digit_value(text[position + k])};
-          if (digit >= base) {
-            throw std::invalid_argument {"integer: not a digit of the base"};
+      // The digits in chunks of chunk.digits from the right, least significant first: the digits of the number in
+      // base chunk.scale, then converted to binary.
+      const std::string_view digits {text.substr(position)};
+      const chunk_size       chunk  {chunk_for(base)};
+      if (digits.size() < from_text_threshold * chunk.digits) {
+        // Short: Horner's rule on the chunks from the left, the last one possibly shorter.
+        for (std::size_t begin {0}; begin < digits.size(); begin += chunk.digits) {
+          const chunk_size  read  {read_chunk(digits.substr(begin, chunk.digits), base)};
+          const limb        high  {natural::mul_1(magnitude_, magnitude_, read.scale)};
+          const limb        carry {natural::add_1(magnitude_, magnitude_, static_cast<limb>(read.digits))};
+          if (high != 0 || carry != 0) {
+            magnitude_.push_back(high + carry);
           }
-          value  = (value * base) + digit;
-          scale *= base;
-        }
-        position += length;
-        const limb high  {natural::mul_1(magnitude_, magnitude_, scale)};
-        const limb carry {natural::add_1(magnitude_, magnitude_, value)};
-        if (high != 0 || carry != 0) {
-          magnitude_.push_back(high + carry);
         }
         trim();
       }
-      negative_ = negative && !magnitude_.empty();
+      else {
+        std::vector<limb> chunks((digits.size() + chunk.digits - 1) / chunk.digits);
+        for (std::size_t j {0}; j < chunks.size(); ++j) {
+          const std::size_t end   {digits.size() - (j * chunk.digits)};
+          const std::size_t begin {end - std::min(end, chunk.digits)};
+          chunks[j] = static_cast<limb>(read_chunk(digits.substr(begin, end - begin), base).digits);
+        }
+        magnitude_ = from_chunks(chunks, chunk.scale);
+      }
+      negative_  = negative && !magnitude_.empty();
     }
 
     /*!
@@ -331,33 +335,18 @@ namespace algebraical {
       if (magnitude_.empty()) {
         return "0";
       }
-      std::string digits;
+      std::string out {negative_ ? "-" : ""};
       if (std::has_single_bit(base)) {
         const auto        width {static_cast<std::size_t>(std::countr_zero(base))};
         const std::size_t count {(bit_length() + width - 1) / width};
-        for (std::size_t k {0}; k < count; ++k) {
-          digits.push_back(digit_char(static_cast<unsigned>(field_at(k * width, width))));
+        for (std::size_t k {count}; k > 0; --k) {
+          out.push_back(digit_char(static_cast<unsigned>(field_at((k - 1) * width, width))));
         }
       }
       else {
-        const chunk_size  chunk {chunk_for(base)};
-        std::vector<limb> rest  {magnitude_};
-        std::size_t       size  {rest.size()};
-        while (size > 0) {
-          limb remainder {natural::divrem_1(natural::limbs {rest}.first(size), natural::const_limbs {rest}.first(size),
-                                            chunk.scale)};
-          size = natural::normalized_size(natural::const_limbs {rest}.first(size));
-          for (std::size_t k {0}; k < chunk.digits && (size > 0 || remainder != 0); ++k) {
-            digits.push_back(digit_char(static_cast<unsigned>(remainder % base)));
-            remainder /= base;
-          }
-        }
+        write_digits(out, magnitude_, base);
       }
-      if (negative_) {
-        digits.push_back('-');
-      }
-      std::ranges::reverse(digits);
-      return digits;
+      return out;
     }
 
     //! \brief The value itself.
@@ -706,6 +695,14 @@ namespace algebraical {
       return negative_ ? limb {0} - magnitude : magnitude;
     }
 
+    //! \brief The size, in chunks of digits (about limbs), from which the conversion from text in a base that is no
+    //!        power of 2 goes by halves rather than by Horner's rule.
+    static constexpr std::size_t from_text_threshold {96};
+
+    //! \brief The size, in limbs, from which the conversion to text in a base that is no power of 2 goes by halves
+    //!        rather than by chunks.
+    static constexpr std::size_t to_text_threshold {80};
+
     //! \brief The number of digits of a base that fit one limb, with that power of the base.
     struct chunk_size
     {
@@ -763,6 +760,228 @@ namespace algebraical {
     {
       constexpr std::string_view alphabet {"0123456789abcdefghijklmnopqrstuvwxyz"};
       return alphabet[digit];
+    }
+
+    //! \brief The value of a chunk of at most `chunk_for(base).digits` digits, with the base to their count.
+    //! \param[in] digits The digits.
+    //! \param[in] base   The base.
+    //! \return Their value (in `digits`) and `base^digits.size()` (in `scale`).
+    //! \throws std::invalid_argument when a character is not a digit of the base.
+    [[nodiscard]] static constexpr chunk_size read_chunk(std::string_view digits,
+                                                         unsigned         base)
+    {
+      limb value {0};
+      limb scale {1};
+      for (const char c : digits) {
+        const unsigned digit {digit_value(c)};
+        if (digit >= base) {
+          throw std::invalid_argument {"integer: not a digit of the base"};
+        }
+        value  = (value * base) + digit;
+        scale *= base;
+      }
+      return chunk_size {.digits = static_cast<std::size_t>(value), .scale = scale};
+    }
+
+    //! \brief Appends to `reversed` the digits of a chunk, least significant first: all `count` of them, or only
+    //!        up to its top nonzero digit when `trailing` is set. Base 10, the common one, by division by a constant.
+    //! \param[in,out] reversed The digits so far, least significant first.
+    //! \param[in]     value    The chunk.
+    //! \param[in]     base     The base.
+    //! \param[in]     count    The digit count of a full chunk.
+    //! \param[in]     trailing Whether this chunk is the top one, written without its leading zeros.
+    static constexpr void append_chunk(std::string& reversed,
+                                       limb         value,
+                                       unsigned     base,
+                                       std::size_t  count,
+                                       bool         trailing)
+    {
+      constexpr unsigned decimal {10};
+      for (std::size_t k {0}; k < count && (!trailing || value != 0); ++k) {
+        if (base == decimal) {
+          reversed.push_back(digit_char(static_cast<unsigned>(value % decimal)));
+          value /= decimal;
+        }
+        else {
+          reversed.push_back(digit_char(static_cast<unsigned>(value % base)));
+          value /= base;
+        }
+      }
+    }
+
+    //! \brief `x`, normalised, as a vector.
+    //! \param[in] x The limbs.
+    //! \return Them without leading zero limbs.
+    [[nodiscard]] static constexpr std::vector<limb> normalized(natural::const_limbs x)
+    {
+      std::vector<limb> out(x.begin(), x.end());
+      out.resize(natural::normalized_size(out));
+      return out;
+    }
+
+    //! \brief The square of a nonzero normalised magnitude.
+    //! \param[in] x The magnitude.
+    //! \return Its square, normalised.
+    [[nodiscard]] static constexpr std::vector<limb> square_of(natural::const_limbs x)
+    {
+      std::vector<limb> out(2 * x.size(), 0);
+      natural::sqr(out, x);
+      out.resize(natural::normalized_size(out));
+      return out;
+    }
+
+    //! \brief The number whose digits in base `scale` are `chunks`, by Horner's rule.
+    //! \param[in] chunks The digits, least significant first.
+    //! \param[in] scale  The base.
+    //! \return Its magnitude, normalised.
+    [[nodiscard]] static constexpr std::vector<limb> horner(natural::const_limbs chunks,
+                                                            limb                 scale)
+    {
+      std::vector<limb> out;
+      for (std::size_t j {chunks.size()}; j > 0; --j) {
+        const limb high  {natural::mul_1(out, out, scale)};
+        const limb carry {natural::add_1(out, out, chunks[j - 1])};
+        if (high != 0 || carry != 0) {
+          out.push_back(high + carry);
+        }
+      }
+      out.resize(natural::normalized_size(out));
+      return out;
+    }
+
+    //! \brief The number whose digits in base `scale` are `chunks`, by halves: the high half times
+    //!        `powers[level]` plus the low half, `2^level` digits, so the cost of a product times a logarithm.
+    //! \param[in] chunks The digits, least significant first, at most `2^(level + 1)`.
+    //! \param[in] powers `scale^(2^i)` for each level `i`.
+    //! \param[in] level  The level.
+    //! \return Its magnitude, normalised.
+    [[nodiscard]] static constexpr std::vector<limb> combine_chunks(natural::const_limbs                  chunks,
+                                                                    const std::vector<std::vector<limb>>& powers,
+                                                                    std::size_t                           level)
+    {
+      if (chunks.size() < from_text_threshold) {
+        return horner(chunks, powers[0][0]);
+      }
+      const std::size_t half {std::size_t {1} << level};
+      if (chunks.size() <= half) {
+        return combine_chunks(chunks, powers, level - 1);
+      }
+      const std::vector<limb> high {combine_chunks(chunks.subspan(half), powers, level - 1)};
+      std::vector<limb>       low  {combine_chunks(chunks.first(half), powers, level - 1)};
+      if (high.empty()) {
+        return low;
+      }
+      // high < powers[level]: the product holds high · powers[level] + low.
+      const std::vector<limb>& power {powers[level]};
+      std::vector<limb>        out(power.size() + high.size(), 0);
+      natural::mul(out, power, high);
+      (void)natural::add(out, out, low);
+      out.resize(natural::normalized_size(out));
+      return out;
+    }
+
+    //! \brief The number whose digits in base `scale` are `chunks`, by halves.
+    //! \param[in] chunks The digits, least significant first, at least `from_text_threshold` of them.
+    //! \param[in] scale  The base.
+    //! \return Its magnitude, normalised.
+    [[nodiscard]] static constexpr std::vector<limb> from_chunks(natural::const_limbs chunks,
+                                                                 limb                 scale)
+    {
+      std::vector<std::vector<limb>> powers {std::vector<limb> {scale}};
+      while ((std::size_t {2} << (powers.size() - 1)) < chunks.size()) {
+        powers.push_back(square_of(powers.back()));
+      }
+      return combine_chunks(chunks, powers, powers.size() - 1);
+    }
+
+    //! \brief Appends the digits of `x` in `base`, by chunks of `chunk_for(base).digits` digits from the bottom,
+    //!        padded with zeros to `width` digits (none when `width` is 0, a zero then writing nothing).
+    //! \param[in,out] out   The text.
+    //! \param[in]     x     The magnitude, normalised.
+    //! \param[in]     base  The base, no power of 2.
+    //! \param[in]     width The digit count, or 0.
+    static constexpr void write_chunks(std::string&         out,
+                                       natural::const_limbs x,
+                                       unsigned             base,
+                                       std::size_t          width)
+    {
+      const chunk_size  chunk {chunk_for(base)};
+      std::vector<limb> rest(x.begin(), x.end());
+      std::size_t       size  {rest.size()};
+      const std::size_t start {out.size()};
+      // The digits least significant first, then turned around in place.
+      while (size > 0) {
+        const limb remainder {natural::divrem_1(natural::limbs {rest}.first(size),
+                                                natural::const_limbs {rest}.first(size), chunk.scale)};
+        size = natural::normalized_size(natural::const_limbs {rest}.first(size));
+        append_chunk(out, remainder, base, chunk.digits, size == 0);
+      }
+      while (out.size() - start < width) {
+        out.push_back('0');
+      }
+      std::reverse(out.begin() + static_cast<std::ptrdiff_t>(start), out.end());
+    }
+
+    //! \brief Appends the digits of `x < powers[level]²`, by halves: the quotient by `powers[level]` (a power of the
+    //!        base of `d` digits), then the remainder padded to `d` digits.
+    //! \param[in,out] out    The text.
+    //! \param[in]     x      The magnitude, normalised.
+    //! \param[in]     base   The base, no power of 2.
+    //! \param[in]     powers `chunk_for(base).scale^(2^i)` for each level `i`.
+    //! \param[in]     level  The level.
+    //! \param[in]     width  The digit count, or 0 for no padding.
+    static constexpr void write_halves(std::string&                          out,
+                                       natural::const_limbs                  x,
+                                       unsigned                              base,
+                                       const std::vector<std::vector<limb>>& powers,
+                                       std::size_t                           level,
+                                       std::size_t                           width)
+    {
+      // x < powers[level]² has at most 2^(level + 1) limbs: from to_text_threshold limbs on, the level is at least 4.
+      if (x.size() < to_text_threshold) {
+        write_chunks(out, x, base, width);
+        return;
+      }
+      const std::size_t        digits {chunk_for(base).digits << level};
+      const std::vector<limb>& power  {powers[level]};
+      if (natural::compare(x, power) < 0) {
+        // A zero quotient: only its padding.
+        if (width != 0) {
+          out.append(digits, '0');
+        }
+        write_halves(out, x, base, powers, level - 1, width == 0 ? 0 : digits);
+        return;
+      }
+      std::vector<limb> q(x.size() - power.size() + 1, 0);
+      std::vector<limb> r(power.size(), 0);
+      natural::divrem(q, r, x, power);
+      write_halves(out, normalized(q), base, powers, level - 1, width == 0 ? 0 : width - digits);
+      write_halves(out, normalized(r), base, powers, level - 1, digits);
+    }
+
+    //! \brief Appends the digits of a nonzero magnitude in a base that is no power of 2: by chunks while it is
+    //!        short, by halves beyond, dividing by the powers `scale^(2^i)` of the chunk's scale.
+    //! \param[in,out] out  The text.
+    //! \param[in]     x    The magnitude, normalised.
+    //! \param[in]     base The base.
+    static constexpr void write_digits(std::string&         out,
+                                       natural::const_limbs x,
+                                       unsigned             base)
+    {
+      if (x.size() < to_text_threshold) {
+        write_chunks(out, x, base, 0);
+        return;
+      }
+      // powers.back() <= x < powers.back()².
+      std::vector<std::vector<limb>> powers {std::vector<limb> {chunk_for(base).scale}};
+      while (true) {
+        std::vector<limb> next {square_of(powers.back())};
+        if (natural::compare(next, x) > 0) {
+          break;
+        }
+        powers.push_back(std::move(next));
+      }
+      write_halves(out, x, base, powers, powers.size() - 1, 0);
     }
 
     //! \brief Drops leading zero limbs; a zero is not negative.

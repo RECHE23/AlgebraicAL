@@ -1,5 +1,5 @@
 // algebraical::integer benchmarks, collected by <sciforge/bench.hpp> and written as one sciforge.bench run (JSON) on
-// standard output: products and squares from 1 to 4096 limbs (schoolbook, then Karatsuba), the division of 2n limbs
+// standard output: products and squares from 1 to 4096 limbs (schoolbook, Karatsuba, Toom-3), the division of 2n limbs
 // by n, Lehmer's GCD, the conversion to and from decimal text, and 10000!. Operands are deterministic
 // (algebraical::splitmix64 seeds), so runs compare.
 //
@@ -53,13 +53,11 @@ int main(int    argc,
                                      bench::collect([&] { return dividend / a; }, samples), size));
     cases.push_back(bench::emit_case("gcd_" + std::to_string(n), "s",
                                      bench::collect([&] { return algebraical::gcd(a, b); }, samples), size));
-    if (n <= 1024) {
-      const std::string text {a.to_string()};
-      cases.push_back(bench::emit_case("to_decimal_" + std::to_string(n), "s",
-                                       bench::collect([&] { return a.to_string(); }, samples), size));
-      cases.push_back(bench::emit_case("from_decimal_" + std::to_string(n), "s",
-                                       bench::collect([&] { return integer {text}; }, samples), size));
-    }
+    const std::string text {a.to_string()};
+    cases.push_back(bench::emit_case("to_decimal_" + std::to_string(n), "s",
+                                     bench::collect([&] { return a.to_string(); }, samples), size));
+    cases.push_back(bench::emit_case("from_decimal_" + std::to_string(n), "s",
+                                     bench::collect([&] { return integer {text}; }, samples), size));
   }
   cases.push_back(bench::emit_case("factorial_10000", "s",
                                    bench::collect([] { return algebraical::factorial(10000); }, samples), fields {}));
