@@ -16,7 +16,7 @@ the constexpr rules and the quality bar.
 
 The layers `integer` and `rational` are complete, and `ntheory` has its first part; all are held to the ecosystem's
 bar (100 % coverage on every dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing
-against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding (`scilang-algebraic`) and the later layers are not written yet.
+against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding (`algebraic-al`) and the later layers are not written yet.
 
 | Layer | Contents | State |
 | --- | --- | --- |
