@@ -90,5 +90,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
+      - name: The oracles (SymPy for the number-theory layer)
+        run: python -m pip install --quiet sympy
       - name: The comparative fuzzing
         run: make fuzz PYTHON=python CXX=g++-14
