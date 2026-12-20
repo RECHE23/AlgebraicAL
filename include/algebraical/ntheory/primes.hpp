@@ -383,7 +383,10 @@ namespace algebraical::ntheory {
       return integer {2};
     }
     // The odd numbers above n, in turn.
-    integer candidate {n.is_odd() ? n + 2 : n + 1};
+    integer candidate {n + 1};
+    if (n.is_odd()) {
+      ++candidate;
+    }
     while (!is_prime(candidate)) {
       candidate += 2;
     }
@@ -404,7 +407,10 @@ namespace algebraical::ntheory {
     if (n == 3) {
       return integer {2};
     }
-    integer candidate {n.is_odd() ? n - 2 : n - 1};
+    integer candidate {n - 1};
+    if (n.is_odd()) {
+      --candidate;
+    }
     while (!is_prime(candidate)) {
       candidate -= 2;
     }

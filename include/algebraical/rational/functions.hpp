@@ -23,7 +23,10 @@ namespace algebraical {
   //! \brief The absolute value. \param[in] x The value. \return `|x|`.
   [[nodiscard]] constexpr rational abs(const rational& x)
   {
-    return x.sign() < 0 ? -x : x;
+    if (x.sign() < 0) {
+      return -x;
+    }
+    return x;
   }
 
   /*!
@@ -37,7 +40,10 @@ namespace algebraical {
   [[nodiscard]] constexpr rational pow(const rational& base,
                                        std::int64_t    exponent)
   {
-    const rational      x {exponent < 0 ? reciprocal(base) : base};
+    rational x {base};
+    if (exponent < 0) {
+      x = reciprocal(base);
+    }
     const std::uint64_t n {exponent < 0 ? 0U - static_cast<std::uint64_t>(exponent) : static_cast<std::uint64_t>(exponent)};
     return rational {pow(x.numerator(), n), pow(x.denominator(), n)};
   }
@@ -206,8 +212,12 @@ namespace algebraical {
       return rational {};
     }
     const bool negative {high.sign() < 0};
-    rational   a        {negative ? -high : low};
-    rational   b        {negative ? -low : high};
+    rational   a        {low};
+    rational   b        {high};
+    if (negative) {
+      a = -high;
+      b = -low;
+    }
     // 0 < a <= b: the continued fraction of the answer is the common prefix of those of a and b, then the smallest
     // integer that fits.
     std::vector<integer> terms;
@@ -227,8 +237,11 @@ namespace algebraical {
       a = std::move(next_a);
       b = std::move(next_b);
     }
-    const rational out {from_continued_fraction(terms)};
-    return negative ? -out : out;
+    rational out {from_continued_fraction(terms)};
+    if (negative) {
+      out = -out;
+    }
+    return out;
   }
 } // namespace algebraical
 

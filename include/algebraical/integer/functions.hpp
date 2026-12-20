@@ -449,8 +449,11 @@ namespace algebraical {
       if (!with_cofactor) {
         return {integer::from_limbs(e.u), integer {}};
       }
-      const integer s {integer::from_limbs(e.su)};
-      return {integer::from_limbs(e.u), e.odd ? -s : s};
+      integer s {integer::from_limbs(e.su)};
+      if (e.odd) {
+        s = -s;
+      }
+      return {integer::from_limbs(e.u), std::move(s)};
     }
 
     //! \brief Half-GCD on fewer limbs than this runs Lehmer's steps (the base case).
@@ -471,6 +474,14 @@ namespace algebraical {
       integer m22   {1};     //!< Row 2, column 2.
       bool    odd   {false}; //!< Whether the determinant is −1.
       bool    moved {false}; //!< Whether a step was taken (otherwise, the identity).
+    };
+
+    //! \brief What `hgcd` returns: the matrix and the reduced pair.
+    struct hgcd_result
+    {
+      hgcd_matrix m; //!< The matrix.
+      integer     a; //!< The larger of the reduced pair.
+      integer     b; //!< The smaller.
     };
 
     //! \brief `M ← M · [[q, 1], [1, 0]]`, one Euclid step of quotient `q`.
@@ -704,33 +715,37 @@ namespace algebraical {
      *        remainders above `2^(p + s' − 1)`, the error of the low parts being smaller. Choosing `p` so that
      *        `p + s' − 1 >= s` makes the result valid for `(a, b)` itself: once with the top half, once more after a
      *        step, and single steps finish.
-     * \param[in,out] a,b   The pair, `a >= b >= 0`; on return, `M⁻¹ · (a, b)`, `a >= b`.
-     * \param[in]     track Whether to return `M` (the GCD only needs the reduced pair).
-     * \param[in]     base  The size, in limbs, below which the base case runs.
-     * \return `M` (the identity when `b <= 2^s`); when not tracked, only its `moved` flag.
+     *
+     *        The pair comes by value and goes back in the result: a recursive call that read, through a reference,
+     *        the caller's object of the same declaration it is constructing trips MSVC's constant evaluation.
+     * \param[in] a,b   The pair, `a >= b >= 0`.
+     * \param[in] track Whether to return `M` (the GCD only needs the reduced pair).
+     * \param[in] base  The size, in limbs, below which the base case runs.
+     * \return `M` (the identity when `b <= 2^s`; when not tracked, only its `moved` flag) and `M⁻¹ · (a, b)`, the
+     *         larger first.
      */
-    constexpr hgcd_matrix hgcd(integer&    a,
-                               integer&    b,
+    constexpr hgcd_result hgcd(integer     a,
+                               integer     b,
                                bool        track,
                                std::size_t base)
     {
       const std::size_t s     {(a.bit_length() / 2) + 1};
       const integer     floor {integer {1} << s};
-      if (b <= floor) {
-        return hgcd_matrix {};
+      hgcd_matrix       m;
+      if (b > floor) {
+        if (a.limbs().size() < base) {
+          m = hgcd_base(a, b, floor);
+        }
+        else {
+          hgcd_half(m, a, b, s, track, base);
+          if (bounded_step(m, a, b, floor, track)) {
+            // a has n2 <= n bits; with p = 2s + 1 − n2 its leading part has 2(n2 − s) − 1 bits, so s' = n2 − s.
+            hgcd_half(m, a, b, (2 * s) + 1 - a.bit_length(), track, base);
+            while (bounded_step(m, a, b, floor, track)) {}
+          }
+        }
       }
-      if (a.limbs().size() < base) {
-        return hgcd_base(a, b, floor);
-      }
-      hgcd_matrix m;
-      hgcd_half(m, a, b, s, track, base);
-      if (!bounded_step(m, a, b, floor, track)) {
-        return m;
-      }
-      // a has n2 <= n bits; with p = 2s + 1 − n2 its leading part has 2(n2 − s) − 1 bits, so s' = n2 − s.
-      hgcd_half(m, a, b, (2 * s) + 1 - a.bit_length(), track, base);
-      while (bounded_step(m, a, b, floor, track)) {}
-      return m;
+      return hgcd_result {.m = std::move(m), .a = std::move(a), .b = std::move(b)};
     }
 
     constexpr void hgcd_half(hgcd_matrix& m,
@@ -740,9 +755,10 @@ namespace algebraical {
                              bool         track,
                              std::size_t  base)
     {
-      integer           high_a {a >> p};
-      integer           high_b {b >> p};
-      const hgcd_matrix n      {hgcd(high_a, high_b, true, base)};
+      integer            high_a  {a >> p};
+      integer            high_b  {b >> p};
+      const hgcd_result  reduced {hgcd(std::move(high_a), std::move(high_b), true, base)};
+      const hgcd_matrix& n       {reduced.m};
       if (!n.moved) {
         return;
       }
@@ -754,8 +770,8 @@ namespace algebraical {
         x = -x;
         y = -y;
       }
-      a       = (high_a << p) + x;
-      b       = (high_b << p) + y;
+      a       = (reduced.a << p) + x;
+      b       = (reduced.b << p) + y;
       m.moved = true;
       if (track) {
         push_matrix(m, n);
@@ -783,7 +799,9 @@ namespace algebraical {
         std::swap(a, b);
       }
       while (b.limbs().size() > top) {
-        (void)hgcd(a, b, false, base);
+        hgcd_result reduced {hgcd(std::move(a), std::move(b), false, base)};
+        a = std::move(reduced.a);
+        b = std::move(reduced.b);
         integer rest {a % b};
         a = std::move(b);
         b = std::move(rest);
@@ -810,7 +828,10 @@ namespace algebraical {
       return base;
     }
     if (base == -1) {
-      return (exponent & 1U) != 0 ? base : result;
+      if ((exponent & 1U) != 0) {
+        return base;
+      }
+      return result;
     }
     // |base| >= 2 here, so the power has at least (bit_length - 1) · exponent bits, bit_length - 1 >= 1; refused
     // past half the limbs a vector can hold.
@@ -875,7 +896,10 @@ namespace algebraical {
       return bezout {};
     }
     // s · |a| ≡ g (mod |b|): t follows exactly; with |b| = 0, g = |a| and s = 1.
-    integer t {abs_b.is_zero() ? integer {} : (g - (s * abs_a)) / abs_b};
+    integer t;
+    if (!abs_b.is_zero()) {
+      t = (g - (s * abs_a)) / abs_b;
+    }
     if (a.is_negative()) {
       s = -s;
     }

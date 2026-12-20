@@ -87,7 +87,10 @@ namespace algebraical::ntheory {
       }
     }
     integer other {p - root};
-    return other < root ? std::move(other) : std::move(root);
+    if (other < root) {
+      return other;
+    }
+    return root;
   }
 
   /*!

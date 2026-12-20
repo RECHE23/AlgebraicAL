@@ -397,7 +397,10 @@ namespace algebraical {
                                                 const rational& b,
                                                 bool            subtract)
     {
-      const integer other {subtract ? -b.numerator_ : b.numerator_};
+      integer other {b.numerator_};
+      if (subtract) {
+        other = -other;
+      }
       const integer g     {gcd(a.denominator_, b.denominator_)};
       if (g == 1) {
         return rational {canonical_tag {}, (a.numerator_ * b.denominator_) + (other * a.denominator_),

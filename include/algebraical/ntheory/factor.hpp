@@ -250,9 +250,15 @@ namespace algebraical::ntheory {
         work.push_back({std::move(power.base), item.exponent * power.exponent});
         continue;
       }
-      integer divisor {item.prime.limbs().size() == 1
-                         ? integer {detail::rho(detail::limb_ring {detail::modulus64 {item.prime.limbs()[0]}})}
-                         : detail::rho(detail::integer_ring {item.prime})};
+      // An if rather than a conditional expression: MSVC's constant evaluation mishandles one whose operands are
+      // integer temporaries.
+      integer divisor;
+      if (item.prime.limbs().size() == 1) {
+        divisor = integer {detail::rho(detail::limb_ring {detail::modulus64 {item.prime.limbs()[0]}})};
+      }
+      else {
+        divisor = detail::rho(detail::integer_ring {item.prime});
+      }
       integer cofactor {item.prime / divisor};
       work.push_back({std::move(divisor), item.exponent});
       work.push_back({std::move(cofactor), item.exponent});

@@ -52,16 +52,17 @@ namespace {
                   const integer& b,
                   std::size_t    base)
   {
-    integer                   alpha      {a};
-    integer                   beta       {b};
-    const detail::hgcd_matrix m          {detail::hgcd(alpha, beta, true, base)};
-    const integer             floor      {integer {1} << ((a.bit_length() / 2) + 1)};
-    const integer             det        {(m.m11 * m.m22) - (m.m12 * m.m21)};
-    const bool                product    {(m.m11 * alpha) + (m.m12 * beta) == a && (m.m21 * alpha) + (m.m22 * beta) == b};
-    const bool                unimodular {det == (m.odd ? integer {-1} : integer {1})};
-    const bool                ordered    {alpha >= beta && !m.m11.is_negative() && !m.m12.is_negative() && !m.m21.is_negative() &&
-                                          !m.m22.is_negative()};
-    const bool reduced                   {!m.moved || (beta > floor && alpha % beta <= floor)};
+    const detail::hgcd_result  result     {detail::hgcd(a, b, true, base)};
+    const detail::hgcd_matrix& m          {result.m};
+    const integer&             alpha      {result.a};
+    const integer&             beta       {result.b};
+    const integer              floor      {integer {1} << ((a.bit_length() / 2) + 1)};
+    const integer              det        {(m.m11 * m.m22) - (m.m12 * m.m21)};
+    const bool                 product    {(m.m11 * alpha) + (m.m12 * beta) == a && (m.m21 * alpha) + (m.m22 * beta) == b};
+    const bool                 unimodular {det == (m.odd ? integer {-1} : integer {1})};
+    const bool                 ordered    {alpha >= beta && !m.m11.is_negative() && !m.m12.is_negative() && !m.m21.is_negative() &&
+                                           !m.m22.is_negative()};
+    const bool reduced                    {!m.moved || (beta > floor && alpha % beta <= floor)};
     return product && unimodular && ordered && reduced;
   }
 

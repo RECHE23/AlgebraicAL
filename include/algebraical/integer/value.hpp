@@ -1280,7 +1280,10 @@ namespace algebraical {
   //! \brief The absolute value. \param[in] x The value. \return `|x|`.
   [[nodiscard]] constexpr integer abs(const integer& x)
   {
-    return x.is_negative() ? -x : x;
+    if (x.is_negative()) {
+      return -x;
+    }
+    return x;
   }
 
   /*!
