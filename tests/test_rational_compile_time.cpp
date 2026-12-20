@@ -19,9 +19,12 @@ namespace {
   // The best approximations of 0.1 (the double) and the correctly rounded way back.
   constexpr bool approximations()
   {
-    const rational tenth {rational::from_double(0.1)};
-    return algebraical::limit_denominator(tenth, 1000000) == rational(1, 10) && tenth.to_double() == 0.1
-           && rational {"0.1"}.to_double() == 0.1 && algebraical::simplest_between(rational(31, 10), rational(32, 10))
+    // A double variable, not the literal: on x87 (32-bit x86) a literal in an expression keeps a long double's
+    // precision.
+    constexpr double point_one {0.1};
+    const rational   tenth     {rational::from_double(point_one)};
+    return algebraical::limit_denominator(tenth, 1000000) == rational(1, 10) && tenth.to_double() == point_one
+           && rational {"0.1"}.to_double() == point_one && algebraical::simplest_between(rational(31, 10), rational(32, 10))
            == rational(16, 5);
   }
 

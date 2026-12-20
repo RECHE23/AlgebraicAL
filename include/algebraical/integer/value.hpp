@@ -99,9 +99,9 @@ namespace algebraical {
       if (digits.size() < from_text_threshold * chunk.digits) {
         // Short: Horner's rule on the chunks from the left, the last one possibly shorter.
         for (std::size_t begin {0}; begin < digits.size(); begin += chunk.digits) {
-          const chunk_size  read  {read_chunk(digits.substr(begin, chunk.digits), base)};
+          const chunk_value read  {read_chunk(digits.substr(begin, chunk.digits), base)};
           const limb        high  {natural::mul_1(magnitude_, magnitude_, read.scale)};
-          const limb        carry {natural::add_1(magnitude_, magnitude_, static_cast<limb>(read.digits))};
+          const limb        carry {natural::add_1(magnitude_, magnitude_, read.value)};
           if (high != 0 || carry != 0) {
             magnitude_.push_back(high + carry);
           }
@@ -113,7 +113,7 @@ namespace algebraical {
         for (std::size_t j {0}; j < chunks.size(); ++j) {
           const std::size_t end   {digits.size() - (j * chunk.digits)};
           const std::size_t begin {end - std::min(end, chunk.digits)};
-          chunks[j] = static_cast<limb>(read_chunk(digits.substr(begin, end - begin), base).digits);
+          chunks[j] = read_chunk(digits.substr(begin, end - begin), base).value;
         }
         magnitude_ = from_chunks(chunks, chunk.scale);
       }
@@ -710,6 +710,13 @@ namespace algebraical {
       limb        scale;  //!< The base to that count.
     };
 
+    //! \brief The value of a run of digits read as one number, with the base to their count.
+    struct chunk_value
+    {
+      limb value; //!< The value, a full limb (not a size: on a 32-bit target a size would truncate it).
+      limb scale; //!< The base to the digit count.
+    };
+
     //! \brief The bitwise operations in two's complement.
     enum class bit_operation : std::uint8_t
     {
@@ -765,10 +772,10 @@ namespace algebraical {
     //! \brief The value of a chunk of at most `chunk_for(base).digits` digits, with the base to their count.
     //! \param[in] digits The digits.
     //! \param[in] base   The base.
-    //! \return Their value (in `digits`) and `base^digits.size()` (in `scale`).
+    //! \return Their value and `base^digits.size()`.
     //! \throws std::invalid_argument when a character is not a digit of the base.
-    [[nodiscard]] static constexpr chunk_size read_chunk(std::string_view digits,
-                                                         unsigned         base)
+    [[nodiscard]] static constexpr chunk_value read_chunk(std::string_view digits,
+                                                          unsigned         base)
     {
       limb value {0};
       limb scale {1};
@@ -780,7 +787,7 @@ namespace algebraical {
         value  = (value * base) + digit;
         scale *= base;
       }
-      return chunk_size {.digits = static_cast<std::size_t>(value), .scale = scale};
+      return chunk_value {.value = value, .scale = scale};
     }
 
     //! \brief Appends to `reversed` the digits of a chunk, least significant first: all `count` of them, or only

@@ -193,6 +193,8 @@ TEST(ntheory_neighbours_and_sieve)
   EXPECT(nt::prev_prime(integer {18}) == 17);
   EXPECT_THROWS((void)nt::prev_prime(integer {2}), std::domain_error);
   EXPECT(nt::primes_up_to(0).empty() && nt::primes_up_to(1).empty());
+  EXPECT_EQ(nt::detail::checked_size(1000, 1000), std::size_t {1000});
+  EXPECT_THROWS((void)nt::detail::checked_size(1001, 1000), std::length_error);
   EXPECT(nt::primes_up_to(2) == (std::vector<std::uint64_t> {2}));
   EXPECT(nt::primes_up_to(30) == (std::vector<std::uint64_t> {2, 3, 5, 7, 11, 13, 17, 19, 23, 29}));
   const std::vector<std::uint64_t> primes {nt::primes_up_to(200000)};

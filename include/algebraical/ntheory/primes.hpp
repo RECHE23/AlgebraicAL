@@ -16,6 +16,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -119,6 +120,23 @@ namespace algebraical::ntheory {
         }
       }
       return false;
+    }
+
+    /*!
+     * \brief `value` as a size, checked against `largest` (a size's largest value by default): on a 32-bit target a
+     *        count past 2^32 would otherwise wrap.
+     * \param[in] value   The count.
+     * \param[in] largest The largest count allowed.
+     * \return The count.
+     * \throws std::length_error when `value > largest`.
+     */
+    [[nodiscard]] constexpr std::size_t checked_size(std::uint64_t value,
+                                                     std::uint64_t largest = std::numeric_limits<std::size_t>::max())
+    {
+      if (value > largest) {
+        throw std::length_error {"primes_up_to: the sieve does not fit the address space"};
+      }
+      return static_cast<std::size_t>(value);
     }
 
     //! \brief The primes below 1000, the trial divisors of every test.
@@ -397,6 +415,7 @@ namespace algebraical::ntheory {
    * \brief The primes up to `n`, ascending, by the sieve of Eratosthenes on the odd numbers.
    * \param[in] n The bound, included.
    * \return The primes; about `n / ln n` of them, and the sieve holds `n / 2` bytes while it runs.
+   * \throws std::length_error when the sieve does not fit the address space (past 2^33 on a 32-bit target).
    */
   [[nodiscard]] constexpr std::vector<std::uint64_t> primes_up_to(std::uint64_t n)
   {
@@ -407,7 +426,7 @@ namespace algebraical::ntheory {
     out.push_back(2);
     // composite[i] marks 2i + 1, for i from 1 to (n − 1) / 2.
     const std::uint64_t        size {((n - 1) / 2) + 1};
-    std::vector<std::uint8_t>  composite(static_cast<std::size_t>(size), 0);
+    std::vector<std::uint8_t>  composite(detail::checked_size(size), 0);
     for (std::uint64_t i {1}; i < size; ++i) {
       if (composite[static_cast<std::size_t>(i)] != 0) {
         continue;
