@@ -13,6 +13,7 @@
 //   bits a                                        bit_length popcount trailing_zeros, decimal
 //   gcd a b | lcm a b | gcdext a b                gcd | lcm | g s t
 //   hgcd a b top base                             gcd by half-GCD down to `top` limbs, base case below `base`
+//   hgcdext a b top base                          as hgcd, `gcd s` with Euclid's coefficient s of |a|
 //   fft a b k inner                               |a · b| by Schönhage–Strassen, transforms of 2^k (0: by size),
 //                                                 pointwise products recursing from `inner` limbs
 //   inverse a m                                   the inverse in [0, m), or `none`
@@ -138,6 +139,12 @@ namespace {
     if (op == "hgcd") {
       return hex(algebraical::detail::subquadratic_gcd(abs(arg(1)), abs(arg(2)), static_cast<std::size_t>(count(f.at(3))),
                                                        static_cast<std::size_t>(count(f.at(4)))));
+    }
+    if (op == "hgcdext") {
+      const auto [g, s] {algebraical::detail::subquadratic_gcdext(abs(arg(1)), abs(arg(2)),
+                                                                  static_cast<std::size_t>(count(f.at(3))),
+                                                                  static_cast<std::size_t>(count(f.at(4))))};
+      return hex(g) + " " + hex(s);
     }
     if (op == "lcm") {
       return hex(algebraical::lcm(arg(1), arg(2)));

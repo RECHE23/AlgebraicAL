@@ -19,6 +19,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   the diagonal in one pass (the full product below five limbs); Toom's 4-way product joins from 400 limbs (squares
   from 480), its interpolation and Toom-3's dividing by Hensel's exact division rather than a long division.
   Products, squares and divisions gain 7 to 20 % from 32 limbs to 4096 (GCC).
+- **`gcdext` runs on half-GCD past 200 limbs**: each round's matrix carries the coefficient of `a` (its inverse
+  applied to the pair's coefficients), then Lehmer's algorithm finishes. Half-GCD's corrections are not all Euclid's
+  steps, so the coefficient is brought back into `(−b/2g, b/2g]`, where Euclid's lies: the result is the same as
+  before, as documented. 1.2 times faster at 400 limbs, 2 at 2000, 2.7 at 4096; `mod_inverse` and `pow_mod`'s
+  negative exponents follow.
 
 ## 2026.12.1 — 2026-12-20
 

@@ -136,7 +136,7 @@ def iroot(n, k):
 
 def make_case(rng):
     op = rng.choice(["add", "sub", "mul", "mul", "sqr", "div", "div", "div", "shl", "shr", "and", "or", "xor", "not",
-                     "bits", "gcd", "gcd", "hgcd", "hgcd", "fft", "fft", "lcm", "gcdext", "gcdext", "inverse", "powmod", "pow", "isqrt", "iroot",
+                     "bits", "gcd", "gcd", "hgcd", "hgcd", "hgcdext", "hgcdext", "fft", "fft", "lcm", "gcdext", "gcdext", "inverse", "powmod", "pow", "isqrt", "iroot",
                      "square", "radix", "double", "fact", "binom"])
     if op in ("add", "sub", "mul", "and", "or", "xor"):
         a, b = signed(rng), signed(rng)
@@ -195,6 +195,19 @@ def make_case(rng):
             a, b = natural(rng, 120) * c, natural(rng, 120) * c
         top, base = rng.randrange(0, 4), rng.randrange(1, 8)
         return f"hgcd {hx(a)} {hx(b)} {top} {base}", hx(math.gcd(a, b))
+    if op == "hgcdext":
+        # The extended GCD by half-GCD, thresholds forced low; Euclid's coefficient exactly, from the plain algorithm.
+        if rng.randrange(4) == 0:
+            a, b = fibonacci_pair(rng)
+        else:
+            c = natural(rng, 6)
+            a, b = natural(rng, 60) * c, natural(rng, 60) * c
+        top, base = rng.randrange(0, 4), rng.randrange(1, 8)
+        x, y, s0, s1 = abs(a), abs(b), 1, 0
+        while y:
+            q, r = divmod(x, y)
+            x, y, s0, s1 = y, r, s1, s0 - q * s1
+        return f"hgcdext {hx(a)} {hx(b)} {top} {base}", f"{hx(x)} {hx(s0)}"
     if op == "gcdext":
         a, b = (fibonacci_pair(rng) if rng.randrange(4) == 0 else (signed(rng, 33), signed(rng, 33)))
         return f"gcdext {hx(a)} {hx(b)}", ("bezout", a, b)

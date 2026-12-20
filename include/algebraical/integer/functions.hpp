@@ -462,6 +462,9 @@ namespace algebraical {
     //! \brief The GCD runs on half-GCD while the smaller operand has more limbs than this, then on Lehmer's steps.
     inline constexpr std::size_t gcd_hgcd_limbs {700};
 
+    //! \brief As `gcd_hgcd_limbs`, for `gcdext`, whose half-GCD also carries the matrix and a cofactor.
+    inline constexpr std::size_t gcdext_hgcd_limbs {200};
+
     /*!
      * \brief The matrix `M` of a run of reduction steps, `(a, b) = M · (α, β)`: nonnegative entries, determinant ±1
      *        (Möller, "On Schönhage's algorithm and subquadratic integer GCD computation", Math. Comp. 77, 2008).
@@ -808,6 +811,67 @@ namespace algebraical {
       }
       return lehmer_gcd(a, b, false).first;
     }
+
+    //! \brief The GCD of two nonnegative integers with the coefficient `s` of the first, `s · a ≡ gcd (mod b)`: as
+    //!        `subquadratic_gcd`, each round's matrix `M` (`(u, v) = M · (u', v')`) carrying the coefficients of `a`
+    //!        in the pair by `M⁻¹ = det M · [[m22, −m12], [−m21, m11]]`, then Lehmer's algorithm, whose coefficients
+    //!        of its own pair combine with them. Half-GCD's corrections are not all Euclid's steps, so the result is
+    //!        one of the coefficients, which differ by multiples of `m = b / gcd`: Euclid's is the one in
+    //!        `(−m/2, m/2]` (the bound `|s| <= m/2` of the extended Euclidean algorithm, `+1` at the tie `m = 2`).
+    //! \param[in] a,b  The operands, nonnegative.
+    //! \param[in] top  The size, in limbs, down to which half-GCD runs.
+    //! \param[in] base The size below which half-GCD runs its base case.
+    //! \return The GCD and `s`.
+    [[nodiscard]] constexpr std::pair<integer, integer> subquadratic_gcdext(integer     a,
+                                                                            integer     b,
+                                                                            std::size_t top  = gcdext_hgcd_limbs,
+                                                                            std::size_t base = hgcd_base_limbs)
+    {
+      const integer modulus {b};
+      // u ≡ cu · a and v ≡ cv · a, modulo the original b.
+      integer cu            {1};
+      integer cv;
+      if (a < b) {
+        std::swap(a, b);
+        std::swap(cu, cv);
+      }
+      while (b.limbs().size() > top) {
+        hgcd_result reduced {hgcd(std::move(a), std::move(b), true, base)};
+        a = std::move(reduced.a);
+        b = std::move(reduced.b);
+        if (reduced.m.moved) {
+          integer next_u {(reduced.m.m22 * cu) - (reduced.m.m12 * cv)};
+          integer next_v {(reduced.m.m11 * cv) - (reduced.m.m21 * cu)};
+          if (reduced.m.odd) {
+            next_u = -next_u;
+            next_v = -next_v;
+          }
+          cu = std::move(next_u);
+          cv = std::move(next_v);
+        }
+        quotient_remainder step {div_rem(a, b)};
+        a = std::move(b);
+        b = std::move(step.remainder);
+        integer next {cu - (step.quotient * cv)};
+        cu = std::move(cv);
+        cv = std::move(next);
+      }
+      auto [g, s] {lehmer_gcd(a, b, true)};
+      // g = s · u + t · v, t exact (t = 0 when v = 0, where g = u and s = 1).
+      integer t;
+      if (!b.is_zero()) {
+        t = (g - (s * a)) / b;
+      }
+      integer coefficient {(s * cu) + (t * cv)};
+      if (!modulus.is_zero()) {
+        const integer period {modulus / g};
+        coefficient = div_rem(coefficient, period, rounding::euclidean).remainder;
+        if ((coefficient << 1U) > period) {
+          coefficient -= period;
+        }
+      }
+      return {std::move(g), std::move(coefficient)};
+    }
   } // namespace detail
 
   /*!
@@ -891,7 +955,16 @@ namespace algebraical {
   {
     const integer abs_a {abs(a)};
     const integer abs_b {abs(b)};
-    auto [g, s] {detail::lehmer_gcd(abs_a, abs_b, true)};
+    // An if, not a conditional expression: MSVC's constant evaluation mishandles one whose operands are temporaries
+    // holding integers.
+    std::pair<integer, integer> found;
+    if (abs_a.limbs().size() > detail::gcdext_hgcd_limbs && abs_b.limbs().size() > detail::gcdext_hgcd_limbs) {
+      found = detail::subquadratic_gcdext(abs_a, abs_b);
+    }
+    else {
+      found = detail::lehmer_gcd(abs_a, abs_b, true);
+    }
+    auto [g, s] {std::move(found)};
     if (g.is_zero()) {
       return bezout {};
     }

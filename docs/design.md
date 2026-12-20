@@ -82,9 +82,10 @@ Two levels, as in GMP:
 The algorithms grow as the benchmarks demand, each behind a size threshold that a benchmark sets. Karatsuba, Toom-3
 and Toom-4 multiplication, Schönhage–Strassen's FFT (its roots powers of two in `Z / (2^N + 1)`, so the transforms
 only shift and add; the pointwise products recurse), division by halves (its cost a product's), radix conversion by
-halves, half-GCD and a magnitude that keeps two limbs inside the object (`natural::limb_buffer`) are in; faster
-kernels (the pointwise products bound the FFT) and a subquadratic `gcdext` come next, in the order the comparison with
-GMP (`make compete`, recorded in BENCHMARKS.md) ranks them.
+halves, half-GCD (the extended GCD's too, its coefficients brought back to Euclid's) and a magnitude that keeps two
+limbs inside the object (`natural::limb_buffer`) are in; faster kernels (the pointwise products bound the FFT) and the
+number-theoretic algorithms of the next layer come next, in the order the comparison with GMP (`make compete`,
+recorded in BENCHMARKS.md) ranks them.
 
 ### `rational`
 

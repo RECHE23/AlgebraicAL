@@ -1,6 +1,7 @@
 // Half-GCD: the subquadratic GCD against Lehmer's, with thresholds forced low so that small operands recurse deeply,
 // on random pairs with a planted common factor, consecutive Fibonacci numbers (all quotients 1), huge quotients,
-// powers of two and equal operands; the matrix hgcd returns checked against its contract; and the same during
+// powers of two and equal operands; the matrix hgcd returns checked against its contract; the extended GCD's
+// coefficient against Lehmer's, which is Euclid's, at the ties of the normalisation too; and the same during
 // compilation.
 #include <cstddef>
 #include <utility>
@@ -66,13 +67,32 @@ namespace {
     return product && unimodular && ordered && reduced;
   }
 
+  integer lehmer_coefficient(const integer& a,
+                             const integer& b)
+  {
+    return detail::lehmer_gcd(a, b, true).second;
+  }
+
+  // The extended GCD by half-GCD agrees with Lehmer's: the GCD and Euclid's coefficient of `a`.
+  bool gcdext_agrees(const integer& a,
+                     const integer& b,
+                     std::size_t    top,
+                     std::size_t    base)
+  {
+    const auto [g, s] {detail::subquadratic_gcdext(a, b, top, base)};
+    const auto [expected_g, expected_s] {detail::lehmer_gcd(a, b, true)};
+    return g == expected_g && s == expected_s;
+  }
+
   constexpr bool compile_time_gcd()
   {
     // 3^80 · 7 and 3^80 · 11 · 2^5, about three limbs each, through half-GCD with every threshold at 1 and 2.
     const integer common {algebraical::pow(integer {3}, 80)};
     const integer a      {common * 7};
     const integer b      {common * 11 * 32};
-    return detail::subquadratic_gcd(a, b, 1, 1) == common && detail::subquadratic_gcd(b, a, 0, 2) == common;
+    const auto [g, s] {detail::subquadratic_gcdext(a, b, 1, 1)};
+    return detail::subquadratic_gcd(a, b, 1, 1) == common && detail::subquadratic_gcd(b, a, 0, 2) == common &&
+           g == common && ((s * a) - g) % b == 0;
   }
 
   static_assert(compile_time_gcd());
@@ -129,6 +149,49 @@ TEST(integer_hgcd_public)
   EXPECT_EQ(algebraical::gcd(-b, a), expected);
   EXPECT(expected % common == 0);
   EXPECT_EQ(algebraical::gcd(a, common), common);  // one operand past the threshold, the other below
+}
+
+TEST(integer_hgcd_extended)
+{
+  algebraical::splitmix64 g {20261221};
+  for (std::size_t round {0}; round < 300; ++round) {
+    // A large common factor makes half-GCD's corrections leave Euclid's sequence, which the normalisation undoes.
+    const integer     common {random_natural(g, 1 + g.below(6))};
+    const integer     a {common * random_natural(g, 1 + g.below(30))};
+    const integer     b {common * random_natural(g, 1 + g.below(30))};
+    const std::size_t top  {g.below(3)};
+    const std::size_t base {1 + g.below(6)};
+    EXPECT(gcdext_agrees(a, b, top, base));
+    EXPECT(gcdext_agrees(b, a, top, base));
+  }
+  // Zero on either side; b dividing a (m = 1), b twice the GCD (m = 2, the tie); all quotients 1.
+  const integer x {random_natural(g, 5)};
+  EXPECT(gcdext_agrees(x, integer {}, 0, 2));
+  EXPECT(gcdext_agrees(integer {}, x, 0, 2));
+  EXPECT(gcdext_agrees(x * random_natural(g, 4), x, 0, 2));
+  EXPECT(gcdext_agrees((x * 3) + x, x * 2, 0, 2));
+  EXPECT(gcdext_agrees(x, x * 2, 0, 2));
+  const auto [f, f_next] {fibonacci(2000)};
+  EXPECT(gcdext_agrees(f_next, f, 0, 2));
+  EXPECT_EQ(lehmer_coefficient(f_next, f), detail::subquadratic_gcdext(f_next, f, 1, 3).second);
+  // The public gcdext past the threshold, every sign, the bounds it promises.
+  const integer           common {random_natural(g, 30)};
+  const std::size_t       size {detail::gcdext_hgcd_limbs + 100};
+  const integer           a {common * random_natural(g, size)};
+  const integer           b {common * random_natural(g, size + 3)};
+  for (const integer& p : {a, -a}) {
+    for (const integer& q : {b, -b}) {
+      const algebraical::bezout e {algebraical::gcdext(p, q)};
+      EXPECT_EQ(e.gcd, lehmer(a, b));
+      EXPECT_EQ((e.s * p) + (e.t * q), e.gcd);
+      EXPECT(algebraical::abs(e.s) <= b / e.gcd && algebraical::abs(e.t) <= a / e.gcd);
+      EXPECT_EQ(algebraical::abs(e.s), algebraical::abs(lehmer_coefficient(a, b)));
+    }
+  }
+  // One operand past the threshold, the other below: Lehmer's.
+  const algebraical::bezout mixed {algebraical::gcdext(a, common)};
+  EXPECT_EQ(mixed.gcd, common);
+  EXPECT_EQ((mixed.s * a) + (mixed.t * common), common);
 }
 
 TEST(integer_hgcd_compile_time)
