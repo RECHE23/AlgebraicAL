@@ -522,19 +522,41 @@ namespace algebraical {
     }
 
     //! \brief The sum. \param[in] a,b The addends. \return `a + b`.
-    [[nodiscard]] friend constexpr integer operator+(integer        a,
+    [[nodiscard]] friend constexpr integer operator+(const integer& a,
+                                                     const integer& b)
+    {
+      // A copy into a local, not a parameter taken by value and returned: MSVC's constant evaluation reads such a
+      // parameter after the callee destroyed it.
+      integer out {a};
+      out += b;
+      return out;
+    }
+
+    //! \brief As above, reusing the storage of the temporary `a`.
+    [[nodiscard]] friend constexpr integer operator+(integer&&      a,
                                                      const integer& b)
     {
       a += b;
-      return a;
+      return std::move(a);
     }
 
     //! \brief The difference. \param[in] a,b The operands. \return `a - b`.
-    [[nodiscard]] friend constexpr integer operator-(integer        a,
+    [[nodiscard]] friend constexpr integer operator-(const integer& a,
+                                                     const integer& b)
+    {
+      // A copy into a local, not a parameter taken by value and returned: MSVC's constant evaluation reads such a
+      // parameter after the callee destroyed it.
+      integer out {a};
+      out -= b;
+      return out;
+    }
+
+    //! \brief As above, reusing the storage of the temporary `a`.
+    [[nodiscard]] friend constexpr integer operator-(integer&&      a,
                                                      const integer& b)
     {
       a -= b;
-      return a;
+      return std::move(a);
     }
 
     //! \brief The product. \param[in] a,b The factors. \return `a · b`.
@@ -586,19 +608,41 @@ namespace algebraical {
     }
 
     //! \brief `a · 2^count`. \param[in] a The value. \param[in] count The shift. \return The product.
-    [[nodiscard]] friend constexpr integer operator<<(integer     a,
+    [[nodiscard]] friend constexpr integer operator<<(const integer& a,
+                                                      std::size_t    count)
+    {
+      // A copy into a local, not a parameter taken by value and returned: MSVC's constant evaluation reads such a
+      // parameter after the callee destroyed it.
+      integer out {a};
+      out <<= count;
+      return out;
+    }
+
+    //! \brief As above, reusing the storage of the temporary `a`.
+    [[nodiscard]] friend constexpr integer operator<<(integer&&   a,
                                                       std::size_t count)
     {
       a <<= count;
-      return a;
+      return std::move(a);
     }
 
     //! \brief `⌊a / 2^count⌋`. \param[in] a The value. \param[in] count The shift. \return The quotient.
-    [[nodiscard]] friend constexpr integer operator>>(integer     a,
+    [[nodiscard]] friend constexpr integer operator>>(const integer& a,
+                                                      std::size_t    count)
+    {
+      // A copy into a local, not a parameter taken by value and returned: MSVC's constant evaluation reads such a
+      // parameter after the callee destroyed it.
+      integer out {a};
+      out >>= count;
+      return out;
+    }
+
+    //! \brief As above, reusing the storage of the temporary `a`.
+    [[nodiscard]] friend constexpr integer operator>>(integer&&   a,
                                                       std::size_t count)
     {
       a >>= count;
-      return a;
+      return std::move(a);
     }
 
     //! \brief The bitwise and, in two's complement. \param[in] a,b The operands. \return `a & b`.
