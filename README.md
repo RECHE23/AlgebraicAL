@@ -14,16 +14,16 @@ the constexpr rules and the quality bar.
 
 ## Status
 
-The layers `integer` and `rational` are complete and held to the ecosystem's bar (100 % coverage on every dimension,
-Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int` and
-`fractions.Fraction`). The Python binding (`scilang-algebraic`) and the later layers are not written yet.
+The layers `integer` and `rational` are complete, and `ntheory` has its first part; all are held to the ecosystem's
+bar (100 % coverage on every dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing
+against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding (`scilang-algebraic`) and the later layers are not written yet.
 
 | Layer | Contents | State |
 | --- | --- | --- |
 | `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
-| `ntheory` | primality, factorisation, modular roots, CRT, sieves | planned |
+| `ntheory` | primality (BPSW), Pollard–Brent factorisation, Jacobi, modular square roots, CRT, sieve | first part done |
 | `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
@@ -93,6 +93,24 @@ is still quadratic. FFT multiplication and half-GCD come next, each behind a thr
 using algebraical::rational;
 static_assert(algebraical::limit_denominator(rational::from_double(3.141592653589793), 1000) == rational(355, 113));
 static_assert(rational {"0.1"} + rational(1, 5) == rational(3, 10));
+```
+
+## The number-theory layer
+
+In `algebraical::ntheory`:
+
+- **Primes:** `is_prime` (trial division, then Miller–Rabin with a deterministic set of bases below 2^64, done on one
+  limb, and Baillie–PSW above), `next_prime`, `prev_prime`, `primes_up_to` (sieve of Eratosthenes).
+- **Symbols:** `jacobi`, `kronecker`.
+- **Factorisation:** `factor` (trial division below 1000, perfect powers, then Pollard's rho in Brent's form, on one
+  limb when the cofactor fits; quick while the second-largest prime factor stays below about 2^50), `perfect_power`,
+  `totient`, `moebius`, `divisors`.
+- **Modular:** `sqrt_mod` (Tonelli–Shanks modulo a prime), `crt` (any moduli, coprime or not).
+
+```cpp
+namespace nt = algebraical::ntheory;
+static_assert(nt::is_prime((algebraical::integer {1} << 61U) - 1));
+static_assert(nt::factor(algebraical::integer {600851475143}).back().prime == 6857);
 ```
 
 ## Using it

@@ -1,0 +1,13 @@
+/*!
+ * \file ntheory.hpp
+ * \brief The number-theory layer, `algebraical::ntheory`: primality, the primes, factorisation, the arithmetic
+ *        functions, modular square roots and the Chinese remainder theorem.
+ */
+#ifndef ALGEBRAICAL_NTHEORY_NTHEORY_HPP
+#define ALGEBRAICAL_NTHEORY_NTHEORY_HPP
+
+#include "factor.hpp"
+#include "modular.hpp"
+#include "primes.hpp"
+
+#endif // ALGEBRAICAL_NTHEORY_NTHEORY_HPP

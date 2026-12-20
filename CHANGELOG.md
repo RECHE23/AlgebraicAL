@@ -26,4 +26,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `to_double` (correctly rounded, ties to even). Its functions are `abs`, `pow`, `floor`, `ceil`, `trunc`, `round`,
   `continued_fraction`, `from_continued_fraction`, `convergents`, `limit_denominator` and `simplest_between`. All
   `constexpr`, at 100 % coverage, and fuzzed against `fractions.Fraction` (`fuzz/rational.py`).
+- **`algebraical::ntheory`**, its first part: `is_prime` (Miller–Rabin with a deterministic set of bases below 2^64,
+  on one limb by a reciprocal; Baillie–PSW above), `next_prime`, `prev_prime`, `primes_up_to`, `jacobi`,
+  `kronecker`, `factor` (trial division, perfect powers, Pollard–Brent on one limb or in multiple precision),
+  `perfect_power`, `totient`, `moebius`, `divisors`, `sqrt_mod` (Tonelli–Shanks) and `crt`. All `constexpr`, at
+  100 % coverage, and fuzzed against SymPy (`fuzz/ntheory.py`, its oracle in `./.venv`).
 - **`make compete`**: the integer layer head to head against GMP, FLINT and Boost.Multiprecision.
