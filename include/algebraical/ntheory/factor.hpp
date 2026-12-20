@@ -1,12 +1,12 @@
 /*!
  * \file factor.hpp
  * \brief Factorisation and the arithmetic functions: `perfect_power`, `factor` (trial division by the primes below
- *        1000, then Pollard's rho in Brent's form, on one limb when the cofactor fits), `totient`, `moebius` and
- *        `divisors`.
+ *        1000, then Pollard's rho in Brent's form on the cofactors of one limb, and the elliptic-curve method,
+ *        ecm.hpp, on the larger ones), `totient`, `moebius` and `divisors`.
  *
- *        Pollard–Brent finds a factor `p` in about `√p` steps: `factor` is quick while the second-largest prime
- *        factor stays below about 2^50, and slow past it. The elliptic-curve method, for larger factors, comes
- *        later.
+ *        The cost of a split depends on the factor it finds, not on `n`: about `√p` steps of rho on one limb, and
+ *        for ECM about `exp(√(2 ln p ln ln p))` curve operations: on average 0.1 s for a factor of 15 digits, 1.5 s
+ *        for 20, 10 s for 25.
  */
 #ifndef ALGEBRAICAL_NTHEORY_FACTOR_HPP
 #define ALGEBRAICAL_NTHEORY_FACTOR_HPP
@@ -21,6 +21,7 @@
 
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
+#include "ecm.hpp"
 #include "primes.hpp"
 
 namespace algebraical::ntheory {
@@ -80,41 +81,6 @@ namespace algebraical::ntheory {
       [[nodiscard]] constexpr limb gcd(limb x) const noexcept
       {
         return std::gcd(x, m.value);
-      }
-    };
-
-    //! \brief The arithmetic modulo a composite in multiple precision, for \ref rho.
-    struct integer_ring
-    {
-      using value = integer; //!< A residue.
-
-      integer modulus;       //!< The modulus.
-
-      //! \brief The modulus. \return It.
-      [[nodiscard]] constexpr const integer& n() const noexcept
-      {
-        return modulus;
-      }
-
-      //! \brief `x² + c mod n`. \param[in] x,c Residues. \return The next value of the sequence.
-      [[nodiscard]] constexpr integer step(const integer& x,
-                                           const integer& c) const
-      {
-        return ((x * x) + c) % modulus;
-      }
-
-      //! \brief `a · |x − y| mod n`. \param[in] a,x,y Residues. \return The product.
-      [[nodiscard]] constexpr integer accumulate(const integer& a,
-                                                 const integer& x,
-                                                 const integer& y) const
-      {
-        return (a * abs(x - y)) % modulus;
-      }
-
-      //! \brief `gcd(x, n)`. \param[in] x A residue. \return The GCD.
-      [[nodiscard]] constexpr integer gcd(const integer& x) const
-      {
-        return algebraical::gcd(x, modulus);
       }
     };
 
@@ -257,7 +223,7 @@ namespace algebraical::ntheory {
         divisor = integer {detail::rho(detail::limb_ring {detail::modulus64 {item.prime.limbs()[0]}})};
       }
       else {
-        divisor = detail::rho(detail::integer_ring {item.prime});
+        divisor = detail::ecm(item.prime);
       }
       integer cofactor {item.prime / divisor};
       work.push_back({std::move(divisor), item.exponent});

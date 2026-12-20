@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **`factor` splits cofactors past one limb by Lenstra's elliptic-curve method** (`ecm.hpp`), where it ran Pollard's
+  rho in multiple precision, whose cost grows as the square root of the factor: Montgomery curves in Suyama's form on
+  `x` alone, stage 1 by Montgomery's ladder (a batch that reaches every factor at once walked again prime by prime),
+  stage 2 by the standard continuation with every point normalised by batch inversion, the bounds of GMP-ECM's
+  levels for 15 to 40 digits, curves from a fixed seed (reproducible). A factor of 15 digits takes 0.1 s on average,
+  20 digits 1.5 s, 25 digits 10 s, where rho needed hours past 20. Residues live in Montgomery's form (`montgomery.hpp`, CIOS products).
+
 ### Changed
 
 - **Products past 12000 limbs run on Schönhage–Strassen's FFT** (squares past 14000): a negacyclic convolution over

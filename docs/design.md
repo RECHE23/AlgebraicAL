@@ -102,14 +102,18 @@ The oracle is `fractions.Fraction`.
 Below 2^64 the arithmetic stays on one limb: a product modulo `m` is a double-width product and one division by the
 reciprocal of `m` (Möller–Granlund), so Miller–Rabin to the seven bases of Sinclair's set decides primality
 exactly. Above, Baillie–PSW (strong base 2, then strong Lucas with Selfridge's parameters) has no known
-counterexample. Factorisation strips the primes below 1000, then perfect powers, then splits by Pollard–Brent, one
-template over two arithmetics (one limb, multiple precision) so both share one proof. ECM and the quadratic sieve,
-for factors past 2^50, come next; then discrete logarithms, primitive roots, Cipolla and the arithmetic functions
-beyond φ and μ.
+counterexample. Factorisation strips the primes below 1000, then perfect powers, then splits by Pollard–Brent on
+one limb and by the elliptic-curve method past it: Montgomery curves in Suyama's parametrisation on `x` alone, stage
+1 by Montgomery's ladder with a GCD every 64 primes (a batch that reaches every factor at once is walked again prime
+by prime), stage 2 by the standard continuation with `D = 2310` and every point normalised by batch inversion (one
+product a prime), residues in Montgomery's form (`ntheory::detail::montgomery_ring`, the interleaved CIOS
+product). The quadratic sieve comes next; then discrete logarithms, primitive roots, Cipolla and the arithmetic
+functions beyond φ and μ.
 
 ### Later layers, in order
 
-1. `ntheory`, its second part: ECM, then the quadratic sieve; discrete logarithms, primitive roots, segmented sieves.
+1. `ntheory`, its second part: the quadratic sieve; discrete logarithms, primitive roots, segmented sieves (ECM is
+   in).
 2. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
    extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
 3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then

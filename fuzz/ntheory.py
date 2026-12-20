@@ -4,7 +4,8 @@ Each case is one line of fuzz/ntheory_driver.cpp's format (see the comment at th
 random and adversarial: primes and composites from one bit to a few hundred, products of chosen primes (many just
 above the trial-division bound of 1000, repeated factors, squares and higher powers), Carmichael numbers and strong
 pseudoprimes, moduli with a deep 2-adic order for the square roots, and systems of congruences with shared factors.
-Factorisations are kept within reach of Pollard's rho (every prime factor but the largest below 2^40).
+Factorisations are kept within quick reach (every prime factor but the largest below 2^48): Pollard's rho on one
+limb, the elliptic-curve method past it, on products of two or three primes of 33 to 48 bits among others.
 
 SymPy is the oracle; without it the campaign says so and skips. The campaign is a pure function of --seed. A
 disagreement prints the seed, the case number and the operation line, then exits with status 1:
@@ -37,7 +38,9 @@ def prime(rng, bits):
 
 
 def composite(rng):
-    kind = rng.randrange(4)
+    kind = rng.randrange(5)
+    if kind == 4:  # two or three primes of 33 to 48 bits, past one limb: the elliptic-curve method's
+        return math.prod(prime(rng, rng.randrange(33, 49)) for _ in range(rng.randrange(2, 4)))
     if kind == 0:  # many primes just above 1000
         return math.prod(nextprime(1000 + rng.randrange(2000)) for _ in range(rng.randrange(2, 9)))
     if kind == 1:  # powers and repeats

@@ -109,13 +109,12 @@ TEST(ntheory_factor_products)
   }
 }
 
-TEST(ntheory_rho_rings)
+TEST(ntheory_rho_retries)
 {
-  // Both arithmetics give the same sequences, so the same factor: on products of primes just above 1000, where the
-  // cycles close together and rho backtracks and retries.
+  // On products of primes just above 1000, where the cycles close together and rho backtracks and retries.
   // 1013 · 1109, 1013 · 1117 and 1021 · 1039 need a second c (found by simulating the sequence).
   for (const std::uint64_t n : {std::uint64_t {1123417}, std::uint64_t {1131521}, std::uint64_t {1060819}}) {
-    const integer factor {nt::detail::rho(nt::detail::integer_ring {integer {n}})};
+    const integer factor {nt::detail::rho(nt::detail::limb_ring {nt::detail::modulus64 {n}})};
     EXPECT(factor > 1 && factor < n && (integer {n} % factor).is_zero());
   }
   // The primes from 1009 to 1297, from a table (a next_prime inlined here trips GCC's -Warray-bounds, wrongly).
@@ -131,9 +130,8 @@ TEST(ntheory_rho_rings)
     if (nt::perfect_power(n).exponent > 1) {
       continue;
     }
-    const algebraical::limb limb_factor {nt::detail::rho(nt::detail::limb_ring {nt::detail::modulus64 {n.to<algebraical::limb>()}})};
-    const integer           factor      {nt::detail::rho(nt::detail::integer_ring {n})};
-    EXPECT(factor == limb_factor && factor > 1 && factor < n && (n % factor).is_zero());
+    const integer factor {nt::detail::rho(nt::detail::limb_ring {nt::detail::modulus64 {n.to<algebraical::limb>()}})};
+    EXPECT(factor > 1 && factor < n && (n % factor).is_zero());
   }
 }
 
