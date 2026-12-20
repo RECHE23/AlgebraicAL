@@ -10,23 +10,24 @@ Benchmarks inform; they never gate.
 CPython 3.14's `int` (30-bit digits, Karatsuba multiplication, Lehmer GCD, division and radix conversion by
 halves in `_pylong` for huge values), timed by `timeit` on the same operand sizes.
 
-One run on the development workstation (Ryzen 5 2600, Linux, GCC 15 `-O3` via CMake's Release, 2026-12-19; the GCD
-column rerun on 2026-12-20, after half-GCD); operands are random, of n 64-bit limbs, the dividend of 2n. Medians.
+One run on the development workstation (Ryzen 5 2600, Linux, GCC 15 `-O3` via CMake's Release, 2026-12-20,
+AlgebraicAL's columns rerun after Toom-4 and the 128-bit kernels; CPython's from 2026-12-19); operands are random, of
+n 64-bit limbs, the dividend of 2n. Medians.
 
 | n limbs | mul | CPython | div 2n / n | CPython | gcd | CPython | to decimal | CPython | from decimal | CPython |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 0.35 µs | 1.2 µs | 0.74 µs | 2.1 µs | 4.7 µs | 4.9 µs | 1.7 µs | 1.5 µs | 0.75 µs | 1.0 µs |
-| 64 | 4.5 µs | 15.1 µs | 7.9 µs | 24.3 µs | 32.1 µs | 34 µs | 11.3 µs | 18.4 µs | 5.1 µs | 8.3 µs |
-| 256 | 45 µs | 137 µs | 103 µs | 283 µs | 292 µs | 354 µs | 117 µs | 277 µs | 54 µs | 105 µs |
-| 1024 | 422 µs | 1.24 ms | 836 µs | 2.58 ms | 3.20 ms | 5.0 ms | 1.02 ms | 2.15 ms | 481 µs | 1.05 ms |
-| 4096 | 2.5 ms | 11.5 ms | 5.7 ms | 22.9 ms | 29.4 ms | 73 ms | 8.9 ms | 20.0 ms | 4.2 ms | 9.8 ms |
+| 16 | 0.28 µs | 1.2 µs | 0.69 µs | 2.1 µs | 4.5 µs | 4.9 µs | 1.6 µs | 1.5 µs | 0.73 µs | 1.0 µs |
+| 64 | 3.6 µs | 15.1 µs | 6.1 µs | 24.3 µs | 31.1 µs | 34 µs | 11.3 µs | 18.4 µs | 5.1 µs | 8.3 µs |
+| 256 | 36 µs | 137 µs | 66 µs | 283 µs | 288 µs | 354 µs | 113 µs | 277 µs | 52 µs | 105 µs |
+| 1024 | 285 µs | 1.24 ms | 613 µs | 2.58 ms | 3.12 ms | 5.0 ms | 960 µs | 2.15 ms | 453 µs | 1.05 ms |
+| 4096 | 2.19 ms | 11.5 ms | 5.25 ms | 22.9 ms | 26.8 ms | 73 ms | 8.24 ms | 20.0 ms | 3.86 ms | 9.8 ms |
 
-`factorial(10000)`: 0.91 ms (CPython's `math.factorial`: 2.43 ms).
+`factorial(10000)`: 0.83 ms (CPython's `math.factorial`: 2.43 ms).
 
 What the table says:
 
-- **Products** are three to four times CPython's speed at every size: 64-bit limbs, Karatsuba from 32 limbs and
-  Toom-3 (evaluated at 0, ±1, 2, ∞, interpolated by Bodrato's sequence) from 128.
+- **Products** are four to five times CPython's speed at every size: 64-bit limbs, Karatsuba from 32 limbs, Toom-3
+  (evaluated at 0, ±1, 2, ∞, interpolated by Bodrato's sequence) from 128 and Toom-4 (at 0, ±1, ±2, 3, ∞) from 400.
 - **Division** leads at every size, by four times at 4096 limbs: Knuth's algorithm D below 32 limbs of divisor or
   quotient, division by halves (as GMP's divide-and-conquer division) beyond, whose cost is a product's times a
   logarithm. CPython 3.12 and later also divide huge integers by halves (`_pylong`), in Python.
@@ -46,63 +47,65 @@ above 1, GMP is faster.
 
 | operation | limbs | algebraical | gmp | flint | boost | vs gmp |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| mul | 1 | 8 ns | 7 ns | 8 ns | 6 ns | 1.21 |
-| sqr | 1 | 18 ns | 7 ns | 8 ns | 6 ns | 2.74 |
-| div | 1 | 50 ns | 20 ns | 26 ns | 79 ns | 2.52 |
-| gcd | 1 | 78 ns | 85 ns | 106 ns | 65 ns | 0.92 |
-| to_decimal | 1 | 172 ns | 64 ns | 68 ns | 79 ns | 2.67 |
-| from_decimal | 1 | 39 ns | 39 ns | 51 ns | 45 ns | 1.01 |
-| mul | 4 | 36 ns | 18 ns | 22 ns | 42 ns | 2.06 |
-| sqr | 4 | 49 ns | 15 ns | 19 ns | 41 ns | 3.27 |
-| div | 4 | 160 ns | 48 ns | 53 ns | 308 ns | 3.32 |
-| gcd | 4 | 1.1 µs | 651 ns | 675 ns | 1.7 µs | 1.71 |
-| to_decimal | 4 | 482 ns | 166 ns | 167 ns | 613 ns | 2.90 |
-| from_decimal | 4 | 116 ns | 105 ns | 132 ns | 147 ns | 1.10 |
-| mul | 16 | 250 ns | 141 ns | 144 ns | 231 ns | 1.77 |
-| sqr | 16 | 204 ns | 90 ns | 101 ns | 231 ns | 2.28 |
-| div | 16 | 557 ns | 200 ns | 221 ns | 1.3 µs | 2.78 |
-| gcd | 16 | 5.4 µs | 3.1 µs | 3.3 µs | 7.9 µs | 1.73 |
-| to_decimal | 16 | 1.9 µs | 840 ns | 855 ns | 5.0 µs | 2.25 |
-| from_decimal | 16 | 521 ns | 411 ns | 506 ns | 572 ns | 1.27 |
-| mul | 64 | 3.1 µs | 1.4 µs | 1.5 µs | 2.7 µs | 2.18 |
-| sqr | 64 | 2.2 µs | 984 ns | 1.0 µs | 2.7 µs | 2.24 |
-| div | 64 | 5.2 µs | 1.7 µs | 1.8 µs | 9.9 µs | 2.98 |
-| gcd | 64 | 30.6 µs | 16.8 µs | 16.8 µs | 45.7 µs | 1.82 |
-| to_decimal | 64 | 14.4 µs | 4.7 µs | 4.7 µs | 64.2 µs | 3.06 |
-| from_decimal | 64 | 4.2 µs | 2.5 µs | 2.8 µs | 3.6 µs | 1.71 |
-| mul | 256 | 30.3 µs | 13.3 µs | 13.1 µs | 25.0 µs | 2.28 |
-| sqr | 256 | 22.7 µs | 8.7 µs | 8.7 µs | 25.0 µs | 2.60 |
-| div | 256 | 56.0 µs | 22.0 µs | 22.1 µs | 112.7 µs | 2.55 |
-| gcd | 256 | 271.4 µs | 176.9 µs | 173.0 µs | 295.1 µs | 1.53 |
-| to_decimal | 256 | 145.4 µs | 30.6 µs | 29.9 µs | 977.3 µs | 4.75 |
-| from_decimal | 256 | 51.4 µs | 17.2 µs | 18.2 µs | 37.1 µs | 2.99 |
-| mul | 1024 | 258.2 µs | 94.5 µs | 94.5 µs | 247.3 µs | 2.73 |
-| sqr | 1024 | 192.3 µs | 63.4 µs | 63.4 µs | 247.0 µs | 3.03 |
-| div | 1024 | 543.2 µs | 178.1 µs | 179.2 µs | 1.67 ms | 3.05 |
-| gcd | 1024 | 2.93 ms | 1.45 ms | 1.45 ms | 2.75 ms | 2.02 |
-| to_decimal | 1024 | 1.05 ms | 233.0 µs | 233.5 µs | 15.53 ms | 4.50 |
-| from_decimal | 1024 | 423.2 µs | 124.0 µs | 128.3 µs | 438.7 µs | 3.41 |
-| mul | 4096 | 2.17 ms | 677.6 µs | 684.6 µs | 2.10 ms | 3.21 |
-| sqr | 4096 | 1.60 ms | 524.5 µs | 474.6 µs | 2.09 ms | 3.04 |
-| div | 4096 | 4.83 ms | 1.46 ms | 1.27 ms | 25.92 ms | 3.30 |
-| gcd | 4096 | 24.74 ms | 11.14 ms | 10.46 ms | 35.90 ms | 2.22 |
-| to_decimal | 4096 | 8.79 ms | 1.94 ms | 1.95 ms | 247.63 ms | 4.52 |
-| from_decimal | 4096 | 3.83 ms | 952.0 µs | 1.02 ms | 6.59 ms | 4.02 |
-| mul | 16384 | 16.79 ms | 3.07 ms | 3.29 ms | — | 5.46 |
-| sqr | 16384 | 12.85 ms | 2.02 ms | 2.08 ms | — | 6.36 |
-| div | 16384 | 39.65 ms | 7.54 ms | 7.64 ms | — | 5.26 |
-| to_decimal | 16384 | 67.83 ms | 14.35 ms | 14.20 ms | — | 4.73 |
-| from_decimal | 16384 | 32.11 ms | 6.71 ms | 7.15 ms | — | 4.78 |
-| factorial_10000 |  | 785.1 µs | 189.8 µs | 188.8 µs | — | 4.14 |
+| mul | 1 | 8 ns | 6 ns | 8 ns | 7 ns | 1.20 |
+| sqr | 1 | 6 ns | 6 ns | 8 ns | 7 ns | 0.96 |
+| div | 1 | 49 ns | 18 ns | 26 ns | 82 ns | 2.68 |
+| gcd | 1 | 78 ns | 81 ns | 107 ns | 68 ns | 0.97 |
+| to_decimal | 1 | 173 ns | 65 ns | 68 ns | 80 ns | 2.68 |
+| from_decimal | 1 | 48 ns | 38 ns | 52 ns | 50 ns | 1.27 |
+| mul | 4 | 35 ns | 18 ns | 22 ns | 45 ns | 1.88 |
+| sqr | 4 | 35 ns | 15 ns | 19 ns | 45 ns | 2.33 |
+| div | 4 | 169 ns | 48 ns | 56 ns | 317 ns | 3.55 |
+| gcd | 4 | 1.1 µs | 648 ns | 691 ns | 1.8 µs | 1.72 |
+| to_decimal | 4 | 470 ns | 164 ns | 171 ns | 647 ns | 2.87 |
+| from_decimal | 4 | 154 ns | 104 ns | 135 ns | 152 ns | 1.48 |
+| mul | 16 | 226 ns | 142 ns | 148 ns | 263 ns | 1.59 |
+| sqr | 16 | 151 ns | 90 ns | 97 ns | 243 ns | 1.68 |
+| div | 16 | 551 ns | 199 ns | 210 ns | 1.3 µs | 2.77 |
+| gcd | 16 | 5.4 µs | 3.1 µs | 3.1 µs | 7.7 µs | 1.77 |
+| to_decimal | 16 | 1.8 µs | 833 ns | 859 ns | 5.0 µs | 2.14 |
+| from_decimal | 16 | 629 ns | 407 ns | 491 ns | 579 ns | 1.54 |
+| mul | 64 | 2.9 µs | 1.4 µs | 1.4 µs | 2.7 µs | 2.01 |
+| sqr | 64 | 1.9 µs | 981 ns | 986 ns | 2.7 µs | 1.97 |
+| div | 64 | 5.0 µs | 1.7 µs | 1.7 µs | 10.5 µs | 2.86 |
+| gcd | 64 | 30.6 µs | 16.5 µs | 16.5 µs | 43.5 µs | 1.86 |
+| to_decimal | 64 | 14.1 µs | 4.6 µs | 4.6 µs | 65.0 µs | 3.07 |
+| from_decimal | 64 | 4.3 µs | 2.4 µs | 2.8 µs | 3.6 µs | 1.77 |
+| mul | 256 | 29.7 µs | 12.8 µs | 13.5 µs | 25.3 µs | 2.33 |
+| sqr | 256 | 19.7 µs | 8.5 µs | 8.7 µs | 25.2 µs | 2.31 |
+| div | 256 | 54.3 µs | 21.3 µs | 22.1 µs | 119.2 µs | 2.54 |
+| gcd | 256 | 272.0 µs | 172.7 µs | 172.7 µs | 307.0 µs | 1.57 |
+| to_decimal | 256 | 138.0 µs | 29.8 µs | 30.1 µs | 1.02 ms | 4.63 |
+| from_decimal | 256 | 43.7 µs | 17.0 µs | 18.2 µs | 34.3 µs | 2.58 |
+| mul | 1024 | 228.0 µs | 95.0 µs | 94.7 µs | 238.1 µs | 2.40 |
+| sqr | 1024 | 165.8 µs | 63.3 µs | 63.5 µs | 237.9 µs | 2.62 |
+| div | 1024 | 494.7 µs | 178.6 µs | 179.1 µs | 1.90 ms | 2.77 |
+| gcd | 1024 | 2.80 ms | 1.45 ms | 1.45 ms | 2.65 ms | 1.93 |
+| to_decimal | 1024 | 1.03 ms | 232.1 µs | 232.1 µs | 16.00 ms | 4.43 |
+| from_decimal | 1024 | 387.6 µs | 123.5 µs | 128.5 µs | 472.3 µs | 3.14 |
+| mul | 4096 | 1.79 ms | 645.1 µs | 641.9 µs | 2.17 ms | 2.77 |
+| sqr | 4096 | 1.30 ms | 473.9 µs | 473.1 µs | 2.16 ms | 2.75 |
+| div | 4096 | 4.33 ms | 1.33 ms | 1.25 ms | 31.47 ms | 3.25 |
+| gcd | 4096 | 23.81 ms | 10.63 ms | 10.37 ms | 35.39 ms | 2.24 |
+| to_decimal | 4096 | 7.58 ms | 1.95 ms | 1.95 ms | 255.83 ms | 3.89 |
+| from_decimal | 4096 | 3.25 ms | 946.3 µs | 1.01 ms | 6.60 ms | 3.44 |
+| mul | 16384 | 16.30 ms | 3.07 ms | 3.10 ms | — | 5.30 |
+| sqr | 16384 | 12.17 ms | 2.02 ms | 2.03 ms | — | 6.02 |
+| div | 16384 | 34.83 ms | 8.00 ms | 7.53 ms | — | 4.35 |
+| to_decimal | 16384 | 61.80 ms | 14.90 ms | 14.00 ms | — | 4.15 |
+| from_decimal | 16384 | 24.86 ms | 7.03 ms | 6.98 ms | — | 3.54 |
+| factorial_10000 |  | 694.2 µs | 197.7 µs | 188.0 µs | — | 3.51 |
 
 What it says:
 
-- **GMP and FLINT** (whose `fmpz` runs on GMP's `mpn`) lead by 1.5 to 4 times up to 4096 limbs: their kernels are
-  hand-written assembly (`mul_1`, `addmul_1`, `submul_1` with `mulx` and `adcx`/`adox`), where AlgebraicAL's are
-  portable C++ that every compiler also evaluates during compilation. At 16384 limbs the gap is 5–6 times: GMP's
-  FFT and its Toom-4 to Toom-8 lead there, where AlgebraicAL's own Schönhage–Strassen (from 12000 limbs) only
-  matches its Toom-3, its pointwise products running on the same portable kernels; it gains with size (1.5 times
-  Toom-3 at 65536 limbs). The radix conversions and the division follow the product.
+- **GMP and FLINT** (whose `fmpz` runs on GMP's `mpn`) lead by 1.5 to 3.5 times up to 4096 limbs (the decimal
+  output 4 to 4.5): their kernels are hand-written assembly (`mul_1`, `addmul_1`, `submul_1` with `mulx` and
+  `adcx`/`adox`), where AlgebraicAL's are portable C++ that every compiler also evaluates during compilation; a
+  128-bit accumulator in `mul_1` and `addmul_1`, a one-pass schoolbook square and Toom-4 narrowed the product's
+  gap at 4096 limbs from 3.2 times to 2.8. At 16384 limbs it is 4.5–6 times: GMP's FFT and its Toom-6 and Toom-8
+  lead there, where AlgebraicAL's own Schönhage–Strassen (from 12000 limbs) only matches Toom-3, its pointwise
+  products running on the same portable kernels; it gains with size (1.5 times Toom-3 at 65536 limbs). The radix
+  conversions and the division follow the product.
 - **One-limb operations** are within 1 to 3 times GMP's: an `integer` holds two limbs inside the object, so a result
   below 2^128 allocates nothing (the GCD and the product of one-limb values match GMP's, which reuses an `mpz_t`'s
   storage). Before that, with a `std::vector` allocated for each result, they cost 3 to 5 times GMP's.
