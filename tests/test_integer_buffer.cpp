@@ -47,6 +47,14 @@ namespace {
   }
 
   static_assert(lifecycle());
+
+  // A size GCC cannot see through: with constant sizes, its -Warray-bounds follows the inlined copies into storage
+  // it believes too small (a known false positive, as in the integer tests).
+  std::size_t opaque(std::size_t n)
+  {
+    volatile std::size_t hidden {n};
+    return hidden;
+  }
 } // namespace
 
 TEST(integer_buffer_inline_and_heap)
@@ -58,21 +66,23 @@ TEST(integer_buffer_inline_and_heap)
   EXPECT(b.capacity() == limb_buffer::inline_capacity && b.back() == 8);
   b.push_back(9);  // to the heap
   EXPECT(b.capacity() > limb_buffer::inline_capacity && same(b, {7, 8, 9}));
-  b.resize(6, 5);
+  b.resize(opaque(6), 5);
   EXPECT(same(b, {7, 8, 9, 5, 5, 5}));
   b.resize(2);
   EXPECT(same(b, {7, 8}));
-  b.resize(40);  // past twice the capacity
+  b.resize(opaque(4), 3); // within the capacity
+  EXPECT(same(b, {7, 8, 3, 3}));
+  b.resize(opaque(40));   // past twice the capacity
   EXPECT(b.size() == 40 && b[39] == 0 && b[1] == 8);
   b.clear();
   EXPECT(b.empty());
-  b.assign(3, 4);
+  b.assign(opaque(3), 4);
   EXPECT(same(b, {4, 4, 4}));
-  const std::vector<limb> wide(100, 6);
+  const std::vector<limb> wide(opaque(100), 6);
   b.assign(algebraical::natural::const_limbs {wide});
   EXPECT(same(b, wide));
   limb_buffer small(1, 2);
-  small.assign(5, 1);  // inline storage too small: to the heap, nothing kept
+  small.assign(opaque(5), 1);  // inline storage too small: to the heap, nothing kept
   EXPECT(same(small, {1, 1, 1, 1, 1}));
   const limb_buffer from_span {algebraical::natural::const_limbs {wide}.first(2)};
   EXPECT(same(from_span, {6, 6}) && from_span.capacity() == limb_buffer::inline_capacity);

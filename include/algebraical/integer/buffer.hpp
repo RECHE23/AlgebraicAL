@@ -182,7 +182,7 @@ namespace algebraical::natural {
     constexpr void push_back(limb value)
     {
       if (size_ == capacity_) {
-        grow(2 * capacity_, size_);
+        grow(2 * capacity_, view(), 0);
       }
       ++size_;
       back() = value;
@@ -209,9 +209,9 @@ namespace algebraical::natural {
                           limb        value = 0)
     {
       if (count > capacity_) {
-        grow(std::max(count, 2 * capacity_), size_);
+        grow(std::max(count, 2 * capacity_), view(), value);
       }
-      if (count > size_) {
+      else if (count > size_) {
         std::fill(end(), end() + static_cast<std::ptrdiff_t>(count - size_), value);
       }
       size_ = count;
@@ -226,10 +226,12 @@ namespace algebraical::natural {
                           limb        value)
     {
       if (count > capacity_) {
-        grow(count, 0);
+        grow(count, {}, value);
+      }
+      else {
+        std::fill(begin(), begin() + static_cast<std::ptrdiff_t>(count), value);
       }
       size_ = count;
-      std::ranges::fill(view(), value);
     }
 
     /*!
@@ -239,10 +241,12 @@ namespace algebraical::natural {
     constexpr void assign(const_limbs x)
     {
       if (x.size() > capacity_) {
-        grow(x.size(), 0);
+        grow(x.size(), x, 0);
+      }
+      else {
+        std::ranges::copy(x, begin());
       }
       size_ = x.size();
-      std::ranges::copy(x, begin());
     }
 
     //! \brief Equality of the limbs. \param[in] a,b The buffers.
@@ -267,18 +271,20 @@ namespace algebraical::natural {
     }
 
     /*!
-     * \brief Moves to heap storage of `capacity` limbs, every one constructed, the first `keep` copied over.
+     * \brief Moves to heap storage of `capacity` limbs, every one constructed once: the first from `from`, the rest
+     *        `fill`. The size is left to the caller.
      * \param[in] capacity The new capacity, above the current one.
-     * \param[in] keep     The count of limbs to keep.
+     * \param[in] from     The first limbs, at most `capacity` (this buffer's own, to keep them).
+     * \param[in] fill     The other limbs.
      */
     constexpr void grow(std::size_t capacity,
-                        std::size_t keep)
+                        const_limbs from,
+                        limb        fill)
     {
       std::allocator<limb> allocator;
       limb* const          fresh {allocator.allocate(capacity)};
-      const limb* const    old   {data()};
       for (std::size_t i {0}; i < capacity; ++i) {
-        std::construct_at(fresh + i, i < keep ? old[i] : limb {0});
+        std::construct_at(fresh + i, i < from.size() ? from[i] : fill);
       }
       release();
       heap_     = fresh;

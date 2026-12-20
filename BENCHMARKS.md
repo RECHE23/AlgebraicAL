@@ -40,60 +40,60 @@ What the table says:
 
 ## Integer layer against GMP, FLINT and Boost.Multiprecision
 
-`make compete` on devbox 201 (Intel Core i7-9700T, 8 vCPU, Ubuntu 24.04, GCC 14 `-O3`, 2026-12-19): GMP 6.3.0, FLINT
+`make compete` on devbox 201 (Intel Core i7-9700T, 8 vCPU, Ubuntu 24.04, GCC 14 `-O3`, 2026-12-20): GMP 6.3.0, FLINT
 3.0.1 and Boost 1.83 from Ubuntu's packages; 7 samples per case, medians. `vs gmp` is AlgebraicAL's time over GMP's:
 above 1, GMP is faster.
 
 | operation | limbs | algebraical | gmp | flint | boost | vs gmp |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| mul | 1 | 24 ns | 7 ns | 8 ns | 7 ns | 3.65 |
-| sqr | 1 | 35 ns | 6 ns | 8 ns | 7 ns | 5.36 |
-| div | 1 | 75 ns | 18 ns | 24 ns | 79 ns | 4.11 |
-| gcd | 1 | 196 ns | 83 ns | 107 ns | 69 ns | 2.37 |
-| to_decimal | 1 | 183 ns | 65 ns | 68 ns | 75 ns | 2.80 |
-| from_decimal | 1 | 68 ns | 38 ns | 52 ns | 44 ns | 1.76 |
-| mul | 4 | 39 ns | 18 ns | 22 ns | 45 ns | 2.18 |
-| sqr | 4 | 49 ns | 14 ns | 19 ns | 44 ns | 3.39 |
-| div | 4 | 156 ns | 48 ns | 54 ns | 316 ns | 3.25 |
-| gcd | 4 | 1.2 µs | 665 ns | 694 ns | 1.7 µs | 1.74 |
-| to_decimal | 4 | 472 ns | 168 ns | 172 ns | 628 ns | 2.82 |
-| from_decimal | 4 | 188 ns | 108 ns | 135 ns | 148 ns | 1.73 |
-| mul | 16 | 230 ns | 146 ns | 148 ns | 262 ns | 1.58 |
-| sqr | 16 | 199 ns | 93 ns | 97 ns | 262 ns | 2.14 |
-| div | 16 | 587 ns | 203 ns | 210 ns | 1.3 µs | 2.89 |
-| gcd | 16 | 5.6 µs | 3.1 µs | 3.2 µs | 7.7 µs | 1.78 |
-| to_decimal | 16 | 1.7 µs | 855 ns | 860 ns | 5.0 µs | 2.04 |
-| from_decimal | 16 | 689 ns | 417 ns | 508 ns | 591 ns | 1.65 |
-| mul | 64 | 3.0 µs | 1.5 µs | 1.5 µs | 3.0 µs | 2.05 |
-| sqr | 64 | 2.2 µs | 1.0 µs | 1.0 µs | 3.0 µs | 2.22 |
-| div | 64 | 5.4 µs | 1.7 µs | 1.7 µs | 9.8 µs | 3.16 |
-| gcd | 64 | 32.3 µs | 16.9 µs | 16.9 µs | 44.4 µs | 1.91 |
-| to_decimal | 64 | 12.1 µs | 5.3 µs | 4.8 µs | 65.9 µs | 2.27 |
-| from_decimal | 64 | 4.9 µs | 2.7 µs | 2.8 µs | 3.7 µs | 1.85 |
-| mul | 256 | 29.2 µs | 13.2 µs | 13.3 µs | 28.5 µs | 2.21 |
-| sqr | 256 | 23.3 µs | 9.0 µs | 8.8 µs | 28.4 µs | 2.57 |
-| div | 256 | 55.1 µs | 22.5 µs | 22.0 µs | 109.5 µs | 2.45 |
-| gcd | 256 | 291.8 µs | 195.6 µs | 177.9 µs | 298.3 µs | 1.49 |
-| to_decimal | 256 | 139.1 µs | 36.4 µs | 30.9 µs | 994.1 µs | 3.82 |
-| from_decimal | 256 | 47.2 µs | 22.1 µs | 18.7 µs | 34.5 µs | 2.14 |
-| mul | 1024 | 256.6 µs | 117.0 µs | 98.3 µs | 262.5 µs | 2.19 |
-| sqr | 1024 | 201.4 µs | 77.3 µs | 66.0 µs | 262.0 µs | 2.60 |
-| div | 1024 | 548.0 µs | 209.7 µs | 184.5 µs | 1.75 ms | 2.61 |
-| gcd | 1024 | 3.54 ms | 1.71 ms | 1.50 ms | 2.77 ms | 2.07 |
-| to_decimal | 1024 | 1.02 ms | 285.4 µs | 240.7 µs | 15.76 ms | 3.58 |
-| from_decimal | 1024 | 410.2 µs | 146.5 µs | 132.7 µs | 441.7 µs | 2.80 |
-| mul | 4096 | 2.20 ms | 760.6 µs | 668.3 µs | 2.38 ms | 2.89 |
-| sqr | 4096 | 1.71 ms | 560.1 µs | 491.9 µs | 2.38 ms | 3.05 |
-| div | 4096 | 4.79 ms | 1.45 ms | 1.28 ms | 28.95 ms | 3.29 |
-| gcd | 4096 | 50.60 ms | 10.99 ms | 10.70 ms | 36.94 ms | 4.60 |
-| to_decimal | 4096 | 8.08 ms | 2.00 ms | 2.01 ms | 250.91 ms | 4.03 |
-| from_decimal | 4096 | 3.56 ms | 973.0 µs | 1.04 ms | 6.64 ms | 3.66 |
-| mul | 16384 | 16.47 ms | 3.17 ms | 3.18 ms | — | 5.19 |
-| sqr | 16384 | 13.19 ms | 2.08 ms | 2.08 ms | — | 6.35 |
-| div | 16384 | 38.73 ms | 7.81 ms | 7.87 ms | — | 4.96 |
-| to_decimal | 16384 | 67.91 ms | 14.66 ms | 14.40 ms | — | 4.63 |
-| from_decimal | 16384 | 28.77 ms | 6.97 ms | 7.20 ms | — | 4.13 |
-| factorial_10000 |  | 788.9 µs | 193.9 µs | 193.7 µs | — | 4.07 |
+| mul | 1 | 8 ns | 6 ns | 8 ns | 6 ns | 1.31 |
+| sqr | 1 | 18 ns | 6 ns | 7 ns | 6 ns | 2.80 |
+| div | 1 | 47 ns | 18 ns | 25 ns | 78 ns | 2.55 |
+| gcd | 1 | 79 ns | 81 ns | 105 ns | 66 ns | 0.98 |
+| to_decimal | 1 | 168 ns | 65 ns | 66 ns | 75 ns | 2.58 |
+| from_decimal | 1 | 39 ns | 38 ns | 52 ns | 49 ns | 1.02 |
+| mul | 4 | 39 ns | 19 ns | 21 ns | 42 ns | 2.00 |
+| sqr | 4 | 49 ns | 16 ns | 18 ns | 42 ns | 3.06 |
+| div | 4 | 167 ns | 47 ns | 52 ns | 344 ns | 3.53 |
+| gcd | 4 | 1.1 µs | 700 ns | 691 ns | 1.8 µs | 1.61 |
+| to_decimal | 4 | 442 ns | 180 ns | 170 ns | 656 ns | 2.46 |
+| from_decimal | 4 | 116 ns | 107 ns | 136 ns | 177 ns | 1.08 |
+| mul | 16 | 274 ns | 145 ns | 148 ns | 232 ns | 1.89 |
+| sqr | 16 | 191 ns | 93 ns | 95 ns | 237 ns | 2.06 |
+| div | 16 | 599 ns | 204 ns | 206 ns | 1.3 µs | 2.94 |
+| gcd | 16 | 5.6 µs | 3.1 µs | 3.1 µs | 8.0 µs | 1.79 |
+| to_decimal | 16 | 1.8 µs | 879 ns | 876 ns | 5.0 µs | 2.01 |
+| from_decimal | 16 | 535 ns | 432 ns | 535 ns | 645 ns | 1.24 |
+| mul | 64 | 3.5 µs | 1.5 µs | 1.5 µs | 2.7 µs | 2.39 |
+| sqr | 64 | 2.2 µs | 1.0 µs | 1.1 µs | 2.7 µs | 2.18 |
+| div | 64 | 5.7 µs | 1.7 µs | 1.8 µs | 9.9 µs | 3.36 |
+| gcd | 64 | 32.8 µs | 16.4 µs | 17.7 µs | 45.6 µs | 2.00 |
+| to_decimal | 64 | 13.7 µs | 5.0 µs | 5.0 µs | 64.8 µs | 2.72 |
+| from_decimal | 64 | 4.2 µs | 2.6 µs | 2.9 µs | 4.0 µs | 1.66 |
+| mul | 256 | 35.4 µs | 13.4 µs | 12.8 µs | 26.7 µs | 2.64 |
+| sqr | 256 | 22.9 µs | 8.7 µs | 8.6 µs | 25.8 µs | 2.62 |
+| div | 256 | 62.6 µs | 21.9 µs | 21.4 µs | 119.9 µs | 2.86 |
+| gcd | 256 | 305.0 µs | 175.5 µs | 173.5 µs | 295.5 µs | 1.74 |
+| to_decimal | 256 | 143.9 µs | 30.0 µs | 32.1 µs | 969.1 µs | 4.79 |
+| from_decimal | 256 | 51.1 µs | 17.1 µs | 18.2 µs | 34.9 µs | 2.99 |
+| mul | 1024 | 282.6 µs | 94.9 µs | 96.9 µs | 238.0 µs | 2.98 |
+| sqr | 1024 | 190.5 µs | 63.5 µs | 65.1 µs | 236.5 µs | 3.00 |
+| div | 1024 | 593.9 µs | 178.6 µs | 177.8 µs | 1.76 ms | 3.32 |
+| gcd | 1024 | 3.65 ms | 1.45 ms | 1.46 ms | 2.68 ms | 2.51 |
+| to_decimal | 1024 | 1.08 ms | 232.6 µs | 231.9 µs | 15.01 ms | 4.63 |
+| from_decimal | 1024 | 446.3 µs | 123.7 µs | 128.7 µs | 432.6 µs | 3.61 |
+| mul | 4096 | 2.30 ms | 643.2 µs | 640.4 µs | 2.11 ms | 3.58 |
+| sqr | 4096 | 1.58 ms | 475.3 µs | 477.8 µs | 2.10 ms | 3.33 |
+| div | 4096 | 5.22 ms | 1.25 ms | 1.24 ms | 29.12 ms | 4.19 |
+| gcd | 4096 | 58.25 ms | 10.45 ms | 10.40 ms | 35.38 ms | 5.58 |
+| to_decimal | 4096 | 8.73 ms | 1.95 ms | 1.94 ms | 242.13 ms | 4.49 |
+| from_decimal | 4096 | 3.87 ms | 951.0 µs | 1.01 ms | 6.49 ms | 4.07 |
+| mul | 16384 | 17.97 ms | 3.09 ms | 3.07 ms | — | 5.82 |
+| sqr | 16384 | 13.77 ms | 2.02 ms | 2.02 ms | — | 6.83 |
+| div | 16384 | 43.24 ms | 7.56 ms | 7.51 ms | — | 5.72 |
+| to_decimal | 16384 | 71.28 ms | 14.36 ms | 13.98 ms | — | 4.96 |
+| from_decimal | 16384 | 30.78 ms | 6.74 ms | 6.99 ms | — | 4.57 |
+| factorial_10000 |  | 822.1 µs | 186.7 µs | 186.8 µs | — | 4.40 |
 
 What it says:
 
@@ -101,8 +101,9 @@ What it says:
   hand-written assembly (`mul_1`, `addmul_1`, `submul_1` with `mulx` and `adcx`/`adox`), where AlgebraicAL's are
   portable C++ that every compiler also evaluates during compilation. At 16384 limbs GMP's FFT (Schönhage–Strassen)
   widens the gap to 5–6 times, beyond Toom-3's reach; the radix conversions and the division follow the product.
-- **One-limb operations** cost 3 to 5 times GMP's: an `integer` owns a `std::vector`, allocated for each result,
-  where an `mpz_t` reuses its storage. A small-value representation (one or two limbs inline) is the remedy.
+- **One-limb operations** are within 1 to 3 times GMP's: an `integer` holds two limbs inside the object, so a result
+  below 2^128 allocates nothing (the GCD and the product of one-limb values match GMP's, which reuses an `mpz_t`'s
+  storage). Before that, with a `std::vector` allocated for each result, they cost 3 to 5 times GMP's.
 - **Boost.Multiprecision's `cpp_int`**, the other portable header-only library, matches AlgebraicAL's products up to
   1024 limbs and trails at 4096 (no Toom-3); it is slower for the division (3 times at 1024 limbs, 6 at 4096) and
   for decimal output (15 times at 1024, 30 at 4096), but its GCD leads from 1024 limbs (AlgebraicAL's Lehmer is
