@@ -41,7 +41,7 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks cmake/smoke -name '*.h
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check fuzz fuzz-build fuzz-long bench bench-build bench-compare \
+        headers-alone constexpr-check fuzz fuzz-build fuzz-long bench bench-build bench-compare compete compete-build \
         check-pins version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
@@ -67,6 +67,7 @@ help:
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
 	@echo "  make bench           The C++ benchmarks (benchmarks/bench_*.cpp), informational"
 	@echo "  make bench-compare   The drivers against the oracles, timed (informational)"
+	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit    Before each commit: format, headers, doc, coverage at 100 %"
@@ -289,6 +290,19 @@ bench-compare: bench-build
 	   echo "── $$script"; \
 	   $(PYRUN) $$script --driver $(BENCH_DIR)/fuzz/$${layer}_driver || exit 1; \
 	 done
+
+# The head-to-head campaign: benchmarks/compete/integer_runner against GMP, Boost.Multiprecision and FLINT, each
+# compiled in when CMake finds it; the table of medians and ratios by benchmarks/compete/report.py.
+COMPETE_DIR     := $(BUILD)/compete
+COMPETE_SAMPLES ?= 10
+compete-build:
+	$(CMAKE) -S . -B $(COMPETE_DIR) $(CMAKE_CXX) -DCMAKE_BUILD_TYPE=Release -DALGEBRAICAL_BUILD_TESTS=OFF \
+	    -DALGEBRAICAL_BUILD_COMPETE=ON -DSCIFORGE_INCLUDE_DIR=$(abspath $(SCIFORGE_INCLUDE))
+	$(CMAKE) --build $(COMPETE_DIR) --parallel $(JOBS)
+
+compete: compete-build
+	$(COMPETE_DIR)/compete/integer_runner $(COMPETE_SAMPLES) > $(COMPETE_DIR)/integer.json
+	$(PYRUN) benchmarks/compete/report.py $(COMPETE_DIR)/integer.json
 
 # Pin drift: one SciForge version across the workflows, CMake and pyproject's sciforge-build floor, and the sibling
 # checkout at that version (SciForge's tools/check-pins.sh). Skipped with a warning when the tool is absent.
