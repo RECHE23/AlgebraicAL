@@ -70,7 +70,7 @@ Two levels, as in GMP:
 
 - `algebraical::natural`: kernels on **spans of limbs** (little-endian `std::uint64_t` words), with no allocation of
   their own unless they say so. These are add and subtract with carry, multiplication by a limb, schoolbook
-  multiplication and squaring, Karatsuba and Toom-3, Knuth's division with a Möller–Granlund reciprocal and
+  multiplication and squaring, Karatsuba, Toom-3 and Schönhage–Strassen, Knuth's division with a Möller–Granlund reciprocal and
   division by halves above it, shifts and comparison.
   The upper layers (polynomials over Z, modular arithmetic) use them directly.
 - `algebraical::integer`: a signed value type over a normalised magnitude, with the operators of a built-in integer.
@@ -80,9 +80,10 @@ Two levels, as in GMP:
   binomial, and conversion to and from text in bases 2 to 36 and to `double`, correctly rounded.
 
 The algorithms grow as the benchmarks demand, each behind a size threshold that a benchmark sets. Karatsuba and
-Toom-3 multiplication, division by halves (its cost a product's), radix conversion by halves, half-GCD and a
-magnitude that keeps two limbs inside the object (`natural::limb_buffer`) are in; FFT multiplication and a
-subquadratic `gcdext` come next, in the order the comparison with GMP (`make compete`, recorded in BENCHMARKS.md)
+Toom-3 multiplication, Schönhage–Strassen's FFT (its roots powers of two in `Z / (2^N + 1)`, so the transforms only
+shift and add; the pointwise products recurse), division by halves (its cost a product's), radix conversion by
+halves, half-GCD and a magnitude that keeps two limbs inside the object (`natural::limb_buffer`) are in; faster
+kernels (the pointwise products bound the FFT) and a subquadratic `gcdext` come next, in the order the comparison with GMP (`make compete`, recorded in BENCHMARKS.md)
 ranks them.
 
 ### `rational`

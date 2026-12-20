@@ -70,16 +70,17 @@ const algebraical::integer x {f100.value()};
   limbs), `gcdext`, `lcm`, `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`,
   `binomial`.
 - **`algebraical::natural`**: the kernels on spans of limbs that the higher layers share, as GMP's `mpn`. They are
-  addition and subtraction with carry, products by a limb, schoolbook, Karatsuba and Toom-3 multiplication and
-  squaring, shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate, and
+  addition and subtraction with carry, products by a limb, schoolbook, Karatsuba, Toom-3 and Schönhage–Strassen
+  (FFT, past 12000 limbs) multiplication and squaring, shifts, and division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate, and
   division by halves, whose cost is a product's, past 32 limbs).
 - **Errors** are exceptions: `std::domain_error` for a division by zero or a root of a negative number,
   `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
   Reached during compilation, an exception is a compile error carrying its message.
 
-Products, divisions, conversions to and from text and the GCD are subquadratic (Toom-3 is the top product for now;
-`gcdext` still runs Lehmer's quadratic algorithm). An `integer` holds two limbs inside the object, so values below
-2^128 allocate nothing. FFT multiplication comes next, behind a threshold that a benchmark sets.
+Products, divisions, conversions to and from text and the GCD are subquadratic, and quasi-linear past 12000 limbs,
+where the product runs on Schönhage–Strassen's FFT (`gcdext` still runs Lehmer's quadratic algorithm). An `integer`
+holds two limbs inside the object, so values below 2^128 allocate nothing. Each algorithm sits behind a threshold
+that a benchmark sets.
 [BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
 
 ## The rational layer

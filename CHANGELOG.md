@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **Products past 12000 limbs run on Schönhage–Strassen's FFT** (squares past 14000): a negacyclic convolution over
+  `Z / (2^N' + 1)`, where every root of unity is a power of two, so the transforms only shift, add and subtract; the
+  pointwise products recurse from 6000 limbs. Portable and `constexpr`, like every kernel. Products, and the
+  division, the radix conversions and the GCD that rest on them, become quasi-linear: 1.4 times faster than Toom-3
+  at 16384 limbs, 2 at 65536.
+
 ## 2026.12.1 — 2026-12-20
 
 ### Changed

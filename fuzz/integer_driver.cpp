@@ -13,6 +13,8 @@
 //   bits a                                        bit_length popcount trailing_zeros, decimal
 //   gcd a b | lcm a b | gcdext a b                gcd | lcm | g s t
 //   hgcd a b top base                             gcd by half-GCD down to `top` limbs, base case below `base`
+//   fft a b k inner                               |a · b| by Schönhage–Strassen, transforms of 2^k (0: by size),
+//                                                 pointwise products recursing from `inner` limbs
 //   inverse a m                                   the inverse in [0, m), or `none`
 //   powmod a e m | pow a e                        a^e mod m | a^e, e decimal for pow
 //   isqrt a | iroot a k                           ⌊√a⌋ and the remainder | the k-th root truncated toward zero
@@ -78,6 +80,18 @@ namespace {
     }
     if (op == "mul") {
       return hex(arg(1) * arg(2));
+    }
+    if (op == "fft") {
+      const integer a {abs(arg(1))};
+      const integer b {abs(arg(2))};
+      if (a.is_zero() || b.is_zero()) {
+        return hex(integer {});
+      }
+      std::vector<algebraical::limb> product(a.limbs().size() + b.limbs().size(), 0);
+      const algebraical::natural::detail::fft_config config {.inner_threshold = count(f.at(4)),
+                                                             .max_log         = static_cast<unsigned>(count(f.at(3)))};
+      algebraical::natural::detail::mul_fft(product, a.limbs(), b.limbs(), config);
+      return hex(integer::from_limbs(product));
     }
     if (op == "sqr") {
       const integer a {arg(1)};

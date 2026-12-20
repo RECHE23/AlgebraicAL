@@ -46,6 +46,12 @@ namespace algebraical::natural {
   //!        (when the quotient is as long).
   inline constexpr std::size_t dc_division_threshold {32};
 
+  //! \brief The size of the shorter factor, in limbs, from which `mul` uses Schönhage–Strassen's FFT.
+  inline constexpr std::size_t fft_threshold {12000};
+
+  //! \brief The operand size, in limbs, from which `sqr` uses Schönhage–Strassen's FFT.
+  inline constexpr std::size_t fft_square_threshold {14000};
+
   //! \brief The size of `a` without its leading zero limbs.
   //! \param[in] a The number.
   //! \return The index past its most significant nonzero limb, 0 for zero.
@@ -345,6 +351,12 @@ namespace algebraical::natural {
                      const_limbs b);
 
   namespace detail {
+    constexpr void mul_fft(limbs       r,
+                           const_limbs a,
+                           const_limbs b);
+  } // namespace detail
+
+  namespace detail {
 
     //! \brief Karatsuba's product of `a` and `b`, sizes `h + m` and `h + k` with `0 < m, k <= h`:
     //!        `a·b = z2·B^2h + ((a0 + a1)(b0 + b1) - z0 - z2)·B^h + z0`.
@@ -411,8 +423,423 @@ namespace algebraical::natural {
       detail::sqr_karatsuba(r, a, (a.size() + 1) / 2);
       return;
     }
+    if (a.size() >= fft_square_threshold) {
+      detail::mul_fft(r, a, a);
+      return;
+    }
     detail::mul_toom3(r, a, a, (a.size() + 2) / 3, true);
   }
+
+  // Schönhage–Strassen multiplication: products modulo 2^(64n) + 1 by a negacyclic convolution, computed with a
+  // fast Fourier transform over the ring Z / (2^N' + 1), where 2 is a root of unity of order 2N'; every root is a
+  // power of two, so the transforms only shift, add and subtract. The pointwise products recurse while they are
+  // large, and run on mul below. Residues modulo 2^(64n) + 1 take n + 1 limbs, normalised into [0, 2^(64n)]: the top
+  // limb is 0, or 1 with every other limb 0. mul and sqr call it past fft_threshold and fft_square_threshold.
+
+  namespace detail {
+
+    //! \brief The parameters of a Schönhage–Strassen product: the tests force them low so that small operands take
+    //!        every path, during compilation too.
+    struct fft_config
+    {
+      std::size_t inner_threshold; //!< Pointwise products from this size (in limbs) recurse into the FFT.
+      unsigned    max_log;         //!< The largest transform length, as its logarithm; 0 picks it by size.
+    };
+
+    //! \brief The defaults.
+    inline constexpr fft_config fft_defaults {.inner_threshold = 6000, .max_log = 0};
+
+    //! \brief The transform length, as its logarithm, for residues of `n` limbs: about `√n` pieces, so that a piece
+    //!        and the inner ring grow alike (measured best from 4000 to 130000 limbs). \param[in] n The size. \return The logarithm.
+    [[nodiscard]] constexpr unsigned fft_log(std::size_t n) noexcept
+    {
+      const auto bits {static_cast<unsigned>(std::bit_width(n))};
+      return std::clamp((bits + 1U) / 2U, 2U, 16U);
+    }
+
+    //! \brief Folds the top limb into the others: `r = low − top (mod 2^(64n) + 1)`, normalised.
+    //! \param[in,out] r The residue, `n + 1` limbs, its top limb any value.
+    constexpr void fermat_normalize(limbs r) noexcept
+    {
+      const std::size_t n   {r.size() - 1};
+      const limb        top {r[n]};
+      if (top == 0) {
+        return;
+      }
+      r[n] = 0;
+      if (sub_1(r.first(n), r.first(n), top) != 0) {
+        // low − top + 2^(64n) wrapped: the residue is one more.
+        r[n] = add_1(r.first(n), r.first(n), 1);
+      }
+    }
+
+    //! \brief `r = x + y (mod 2^(64n) + 1)`. \param[out] r The sum; may be `x` or `y`. \param[in] x,y The residues.
+    constexpr void fermat_add(limbs       r,
+                              const_limbs x,
+                              const_limbs y) noexcept
+    {
+      (void)add_n(r, x, y);
+      fermat_normalize(r);
+    }
+
+    //! \brief `r = x − y (mod 2^(64n) + 1)`. \param[out] r The difference; may be `x` or `y`.
+    //! \param[in] x,y The residues.
+    constexpr void fermat_sub(limbs       r,
+                              const_limbs x,
+                              const_limbs y) noexcept
+    {
+      if (sub_n(r, x, y) != 0) {
+        // Wrapped modulo 2^(64(n + 1)): adding 2^(64n) + 1 there gives x − y + 2^(64n) + 1, nonnegative.
+        const std::size_t n {r.size() - 1};
+        r[n] += 1;
+        (void)add_1(r, r, 1);
+      }
+      fermat_normalize(r);
+    }
+
+    //! \brief `r = −r (mod 2^(64n) + 1)`. \param[in,out] r The residue.
+    constexpr void fermat_negate(limbs r) noexcept
+    {
+      // −r modulo 2^(64(n + 1)), then 2^(64n) + 1 added: 2^(64n) + 1 − r, from 1 to 2^(64n) + 1.
+      for (limb& w : r) {
+        w = ~w;
+      }
+      (void)add_1(r, r, 1);
+      r[r.size() - 1] += 1;
+      (void)add_1(r, r, 1);
+      fermat_normalize(r);
+    }
+
+    /*!
+     * \brief `r = x · 2^e (mod 2^(64n) + 1)`: `x · 2^e = c0 + c1 · 2^(64n)` for `e < 64n`, so `r = c0 − c1`, written
+     *        in one pass and subtracted in another; from `64n` up, `2^(64n) = −1` negates.
+     * \param[out] r       The product; it must not overlap `x`.
+     * \param[in]  x       The residue.
+     * \param[in]  e       The exponent, below `128n`.
+     * \param[out] scratch At least `n + 2` limbs.
+     */
+    constexpr void fermat_mul_2exp(limbs       r,
+                                   const_limbs x,
+                                   std::size_t e,
+                                   limbs       scratch) noexcept
+    {
+      const std::size_t n      {x.size() - 1};
+      const std::size_t bits   {n * limb_bits};
+      const bool        negate {e >= bits};
+      if (negate) {
+        e -= bits;
+      }
+      const std::size_t words {e / limb_bits};
+      const auto        shift {static_cast<unsigned>(e % limb_bits)};
+      // c0: the low n − words limbs of x, shifted, above `words` zero limbs; c1: the rest, in words + 2 limbs.
+      const std::size_t kept  {n - words};
+      std::fill(r.begin(), r.begin() + static_cast<std::ptrdiff_t>(words), limb {0});
+      r[n] = 0;
+      const limbs high {scratch.first(words + 2)};
+      if (shift == 0) {
+        std::ranges::copy(x.first(kept), r.begin() + static_cast<std::ptrdiff_t>(words));
+        std::ranges::copy(x.subspan(kept), high.begin());
+        high[words + 1] = 0;
+      }
+      else {
+        const limb carry {lshift(r.subspan(words, kept), x.first(kept), shift)};
+        high[words + 1] = lshift(high.first(words + 1), x.subspan(kept), shift);
+        high[0]        |= carry;
+      }
+      if (sub(r, r, high) != 0) {
+        // Wrapped modulo 2^(64(n + 1)): adding 2^(64n) + 1 there gives the residue.
+        r[n] += 1;
+        (void)add_1(r, r, 1);
+      }
+      fermat_normalize(r);
+      if (negate) {
+        fermat_negate(r);
+      }
+    }
+
+    //! \brief Folds a nonnegative number of any length into a residue: `v = Σ c_j · 2^(64nj) ≡ Σ (−1)^j c_j`.
+    //! \param[out] r       The residue, `n + 1` limbs.
+    //! \param[in]  v       The number.
+    //! \param[out] scratch `n + 1` limbs.
+    constexpr void fermat_fold(limbs       r,
+                               const_limbs v,
+                               limbs       scratch) noexcept
+    {
+      const std::size_t n {r.size() - 1};
+      std::ranges::fill(r, 0);
+      std::ranges::fill(scratch, 0);
+      bool odd {false};
+      for (std::size_t offset {0}; offset < v.size(); offset += n) {
+        const const_limbs chunk {v.subspan(offset, std::min(n, v.size() - offset))};
+        // Each chunk is below 2^(64n): the top limb counts the carries, far below 2^64.
+        (void)add(odd ? scratch : r, odd ? const_limbs {scratch} : const_limbs {r}, chunk);
+        odd = !odd;
+      }
+      fermat_normalize(r);
+      fermat_normalize(scratch);
+      fermat_sub(r, r, scratch);
+    }
+
+    constexpr void mul_fermat(limbs             r,
+                              const_limbs       x,
+                              const_limbs       y,
+                              const fft_config& config);
+
+    //! \brief `r = x · y (mod 2^(64n) + 1)` for one pointwise product: the FFT again past the configured size,
+    //!        otherwise the full product, folded.
+    //! \param[out] r      The product, `n + 1` limbs; it must overlap neither factor.
+    //! \param[in]  x,y    The residues; `y` may be `x`.
+    //! \param[in]  config The parameters.
+    constexpr void fermat_mul(limbs             r,
+                              const_limbs       x,
+                              const_limbs       y,
+                              const fft_config& config)
+    {
+      const std::size_t n {x.size() - 1};
+      // From 16 limbs, a transform of 4 pieces or more shrinks the ring: the recursion ends.
+      if (n >= std::max<std::size_t>(config.inner_threshold, 16)) {
+        mul_fermat(r, x, y, config);
+        return;
+      }
+      if (x[n] != 0 || y[n] != 0) {
+        // 2^(64n) = −1: the product is the other factor negated.
+        std::ranges::copy(x[n] != 0 ? y : x, r.begin());
+        fermat_negate(r);
+        return;
+      }
+      std::vector<limb> product(2 * n, 0);
+      if (x.data() == y.data()) {
+        sqr(product, x.first(n));
+      }
+      else {
+        mul(product, x.first(n), y.first(n));
+      }
+      std::vector<limb> scratch(n + 1, 0);
+      fermat_fold(r, product, scratch);
+    }
+
+    //! \brief The plan of one transform: `K = 2^k` pieces of `m` limbs, in the ring of `inner + 1` limbs.
+    struct fft_plan
+    {
+      unsigned    k;     //!< The logarithm of the length.
+      std::size_t m;     //!< The limbs of a piece.
+      std::size_t inner; //!< The limbs of the ring `Z / (2^(64·inner) + 1)`.
+    };
+
+    //! \brief The plan for residues of `n` limbs: the length divides `n` (pieces are whole limbs), and the ring holds
+    //!        a coefficient of the negacyclic convolution, below `K · 2^(2·64m)` in magnitude, with its sign:
+    //!        `64·inner >= 2·64m + k + 1`, a multiple of `K` (so that `θ = 2^(64·inner / K)` is a root of −1 of
+    //!        order `2K`), and of the next level's own length when it recurses.
+    //! \param[in] n      The size, at least 2.
+    //! \param[in] config The parameters.
+    //! \return The plan.
+    [[nodiscard]] constexpr fft_plan plan_fft(std::size_t       n,
+                                              const fft_config& config) noexcept
+    {
+      unsigned k               {config.max_log != 0 ? config.max_log : fft_log(n)};
+      k = std::min(k, static_cast<unsigned>(std::countr_zero(n)));
+      const std::size_t length {std::size_t {1} << k};
+      const std::size_t m      {n / length};
+      // The bits a coefficient needs, in limbs, rounded to a multiple of K / 64 limbs.
+      std::size_t inner        {((2 * m * limb_bits) + k + 1 + limb_bits - 1) / limb_bits};
+      std::size_t align        {std::max<std::size_t>(1, length / limb_bits)};
+      if (inner >= config.inner_threshold) {
+        // The next level splits it in 2^j pieces: j as wished, but no more than an eighth of it rounded up.
+        unsigned j {config.max_log != 0 ? config.max_log : fft_log(inner)};
+        while (j > 2 && (std::size_t {1} << j) > inner / 8) {
+          --j;
+        }
+        align = std::max(align, std::size_t {1} << j);
+      }
+      inner               = ((inner + align - 1) / align) * align;
+      return fft_plan {.k = k, .m = m, .inner = inner};
+    }
+
+    //! \brief The forward transform (Gentleman–Sande, decimation in frequency): natural order in, bit-reversed out.
+    //! \param[in,out] a       The `K` residues, `inner + 1` limbs each, in one vector.
+    //! \param[in]     plan    The plan.
+    //! \param[out]    tmp     `inner + 1` limbs.
+    //! \param[out]    scratch `2·inner + 2` limbs.
+    constexpr void fft_forward(std::vector<limb>& a,
+                               const fft_plan&    plan,
+                               limbs              tmp,
+                               limbs              scratch) noexcept
+    {
+      const std::size_t width  {plan.inner + 1};
+      const std::size_t length {std::size_t {1} << plan.k};
+      const std::size_t ring   {plan.inner * limb_bits};
+      for (std::size_t span {length}; span >= 2; span /= 2) {
+        const std::size_t half {span / 2};
+        // The root of order span is 2^(2·ring / span).
+        const std::size_t step {(2 * ring) / span};
+        for (std::size_t start {0}; start < length; start += span) {
+          for (std::size_t j {0}; j < half; ++j) {
+            const limbs u {limbs {a}.subspan((start + j) * width, width)};
+            const limbs v {limbs {a}.subspan((start + j + half) * width, width)};
+            fermat_sub(tmp, u, v);
+            fermat_add(u, u, v);
+            fermat_mul_2exp(v, tmp, j * step, scratch);
+          }
+        }
+      }
+    }
+
+    //! \brief The inverse transform (Cooley–Tukey, decimation in time) with the inverse roots: bit-reversed order
+    //!        in, natural out, scaled by `K`.
+    //! \param[in,out] a       The `K` residues.
+    //! \param[in]     plan    The plan.
+    //! \param[out]    tmp     `inner + 1` limbs.
+    //! \param[out]    scratch `2·inner + 2` limbs.
+    constexpr void fft_inverse(std::vector<limb>& a,
+                               const fft_plan&    plan,
+                               limbs              tmp,
+                               limbs              scratch) noexcept
+    {
+      const std::size_t width  {plan.inner + 1};
+      const std::size_t length {std::size_t {1} << plan.k};
+      const std::size_t ring   {plan.inner * limb_bits};
+      for (std::size_t span {2}; span <= length; span *= 2) {
+        const std::size_t half {span / 2};
+        const std::size_t step {(2 * ring) / span};
+        for (std::size_t start {0}; start < length; start += span) {
+          for (std::size_t j {0}; j < half; ++j) {
+            const limbs u {limbs {a}.subspan((start + j) * width, width)};
+            const limbs v {limbs {a}.subspan((start + j + half) * width, width)};
+            // v · ω^(−j), ω^(−j) = 2^(2·ring − j·step).
+            fermat_mul_2exp(tmp, v, j == 0 ? 0 : (2 * ring) - (j * step), scratch);
+            fermat_sub(v, u, tmp);
+            fermat_add(u, u, tmp);
+          }
+        }
+      }
+    }
+
+    //! \brief Splits `x` (a residue of `n + 1` limbs, top limb 0) into `K` pieces of `m` limbs, the i-th weighted by
+    //!        `θ^i`. \param[out] a The residues. \param[in] x The number. \param[in] plan The plan.
+    //! \param[out] tmp `inner + 1` limbs. \param[out] scratch `2·inner + 2` limbs.
+    constexpr void fft_split(std::vector<limb>& a,
+                             const_limbs        x,
+                             const fft_plan&    plan,
+                             limbs              tmp,
+                             limbs              scratch) noexcept
+    {
+      const std::size_t width  {plan.inner + 1};
+      const std::size_t length {std::size_t {1} << plan.k};
+      const std::size_t theta  {(plan.inner * limb_bits) >> plan.k};
+      for (std::size_t i {0}; i < length; ++i) {
+        const limbs piece {limbs {a}.subspan(i * width, width)};
+        std::ranges::fill(tmp, 0);
+        std::ranges::copy(x.subspan(i * plan.m, plan.m), tmp.begin());
+        fermat_mul_2exp(piece, tmp, i * theta, scratch);
+      }
+    }
+
+    /*!
+     * \brief `r = x · y (mod 2^(64n) + 1)` by Schönhage–Strassen: the negacyclic convolution of the weighted pieces,
+     *        through the transforms, the pointwise products, the inverse transform, the weights and `K` removed, then
+     *        the signed coefficients summed back at their offsets and folded.
+     * \param[out] r      The product, `n + 1` limbs; it must overlap neither factor.
+     * \param[in]  x,y    The residues, `n + 1` limbs, `n` even; `y` may be `x` (the square transforms once).
+     * \param[in]  config The parameters.
+     */
+    constexpr void mul_fermat(limbs             r,
+                              const_limbs       x,
+                              const_limbs       y,
+                              const fft_config& config)
+    {
+      const std::size_t n {x.size() - 1};
+      if (x[n] != 0 || y[n] != 0) {
+        std::ranges::copy(x[n] != 0 ? y : x, r.begin());
+        fermat_negate(r);
+        return;
+      }
+      const fft_plan    plan   {plan_fft(n, config)};
+      const std::size_t width  {plan.inner + 1};
+      const std::size_t length {std::size_t {1} << plan.k};
+      const std::size_t ring   {plan.inner * limb_bits};
+      std::vector<limb> tmp(width, 0);
+      std::vector<limb> scratch(2 * width, 0);
+      std::vector<limb> a(length * width, 0);
+      fft_split(a, x, plan, tmp, scratch);
+      fft_forward(a, plan, tmp, scratch);
+      const bool        square {x.data() == y.data()};
+      std::vector<limb> b;
+      if (!square) {
+        b.assign(length * width, 0);
+        fft_split(b, y, plan, tmp, scratch);
+        fft_forward(b, plan, tmp, scratch);
+      }
+      for (std::size_t i {0}; i < length; ++i) {
+        const limbs u {limbs {a}.subspan(i * width, width)};
+        if (square) {
+          fermat_mul(tmp, u, u, config);
+        }
+        else {
+          fermat_mul(tmp, u, const_limbs {b}.subspan(i * width, width), config);
+        }
+        std::ranges::copy(tmp, u.begin());
+      }
+      fft_inverse(a, plan, tmp, scratch);
+      // c_i = a_i · θ^(−i) / K = a_i · 2^(2·ring − i·ring / K − k), then summed at offset i·m by sign.
+      const std::size_t total {n + width + 1};
+      std::vector<limb> positive(total, 0);
+      std::vector<limb> negative(total, 0);
+      const std::size_t theta {ring >> plan.k};
+      for (std::size_t i {0}; i < length; ++i) {
+        const limbs u {limbs {a}.subspan(i * width, width)};
+        fermat_mul_2exp(tmp, u, (2 * ring) - (i * theta) - plan.k, scratch);
+        // A coefficient lies within ±2^(64·inner − 1): a residue past that is negative.
+        const bool below_zero {(tmp[plan.inner] | (tmp[plan.inner - 1] >> (limb_bits - 1))) != 0};
+        if (below_zero) {
+          fermat_negate(tmp);
+        }
+        detail::add_into(limbs {below_zero ? negative : positive}.subspan(i * plan.m), tmp);
+      }
+      std::vector<limb> low(n + 1, 0);
+      std::vector<limb> fold(n + 1, 0);
+      fermat_fold(r, positive, fold);
+      fermat_fold(low, negative, fold);
+      fermat_sub(r, r, low);
+    }
+
+    /*!
+     * \brief The product `r = a · b` by Schönhage–Strassen: modulo `2^(64n) + 1` for `n >= a.size() + b.size()`,
+     *        rounded so that the transform splits it, where nothing wraps.
+     * \param[out] r      The product, `a.size() + b.size()` limbs; it must overlap neither factor.
+     * \param[in]  a,b    The factors; `b` may be `a` (a square).
+     * \param[in]  config The parameters.
+     */
+    constexpr void mul_fft(limbs             r,
+                           const_limbs       a,
+                           const_limbs       b,
+                           const fft_config& config)
+    {
+      const std::size_t size   {a.size() + b.size()};
+      const unsigned    k      {config.max_log != 0 ? config.max_log : fft_log(size)};
+      const std::size_t length {std::size_t {1} << k};
+      const std::size_t n      {((size + length - 1) / length) * length};
+      std::vector<limb> x(n + 1, 0);
+      std::ranges::copy(a, x.begin());
+      std::vector<limb> product(n + 1, 0);
+      if (a.data() == b.data() && a.size() == b.size()) {
+        mul_fermat(product, x, x, config);
+      }
+      else {
+        std::vector<limb> y(n + 1, 0);
+        std::ranges::copy(b, y.begin());
+        mul_fermat(product, x, y, config);
+      }
+      std::ranges::copy(const_limbs {product}.first(size), r.begin());
+    }
+
+    //! \brief \ref mul_fft with the default parameters. \param[out] r The product. \param[in] a,b The factors.
+    constexpr void mul_fft(limbs       r,
+                           const_limbs a,
+                           const_limbs b)
+    {
+      mul_fft(r, a, b, fft_defaults);
+    }
+  } // namespace detail
 
   //! \brief The product `r = a · b`: the schoolbook product while the shorter factor is below
   //!        `karatsuba_threshold`; Karatsuba's above, Toom's 3-way from `toom3_threshold` when the factors split in
@@ -428,6 +855,10 @@ namespace algebraical::natural {
     const std::size_t nb {b.size()};
     if (nb < karatsuba_threshold) {
       mul_basecase(r, a, b);
+      return;
+    }
+    if (nb >= fft_threshold) {
+      detail::mul_fft(r, a, b);
       return;
     }
     const std::size_t k {(na + 2) / 3};
