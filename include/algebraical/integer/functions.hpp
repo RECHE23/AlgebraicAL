@@ -503,7 +503,18 @@ namespace algebraical {
   [[nodiscard]] constexpr integer gcd(const integer& a,
                                       const integer& b)
   {
-    return detail::lehmer_gcd(abs(a), abs(b), false).first;
+    const natural::const_limbs x {a.limbs()};
+    const natural::const_limbs y {b.limbs()};
+    if (x.size() > 1 && y.size() > 1) {
+      return detail::lehmer_gcd(abs(a), abs(b), false).first;
+    }
+    // An operand on one word (or zero): one reduction of the other, then the machine GCD; gcd(0, b) = |b|.
+    const natural::const_limbs small {x.size() <= 1 ? x : y};
+    const natural::const_limbs large {x.size() <= 1 ? y : x};
+    if (small.empty()) {
+      return integer::from_limbs(large);
+    }
+    return integer {std::gcd(small[0], natural::mod_1(large, small[0]))};
   }
 
   /*!

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "buffer.hpp"
 #include "natural.hpp"
 
 namespace algebraical {
@@ -115,7 +116,7 @@ namespace algebraical {
           const std::size_t begin {end - std::min(end, chunk.digits)};
           chunks[j] = read_chunk(digits.substr(begin, end - begin), base).value;
         }
-        magnitude_ = from_chunks(chunks, chunk.scale);
+        magnitude_.assign(from_chunks(chunks, chunk.scale));
       }
       negative_  = negative && !magnitude_.empty();
     }
@@ -130,7 +131,7 @@ namespace algebraical {
                                                       bool                 negative = false)
     {
       integer out;
-      out.magnitude_.assign(magnitude.begin(), magnitude.end());
+      out.magnitude_.assign(magnitude);
       out.negative_ = negative;
       out.trim();
       return out;
@@ -1072,7 +1073,7 @@ namespace algebraical {
           }
         }
         else {
-          std::vector<limb> sum(rhs.magnitude_.size() + 1, 0);
+          natural::limb_buffer sum(rhs.magnitude_.size() + 1, 0);
           sum.back() = natural::add(natural::limbs {sum}.first(rhs.magnitude_.size()), rhs.magnitude_, magnitude_);
           magnitude_ = std::move(sum);
           trim();
@@ -1084,7 +1085,7 @@ namespace algebraical {
         (void)natural::sub(magnitude_, magnitude_, rhs.magnitude_);
       }
       else {
-        std::vector<limb> difference(rhs.magnitude_.size(), 0);
+        natural::limb_buffer difference(rhs.magnitude_.size(), 0);
         (void)natural::sub(difference, rhs.magnitude_, magnitude_);
         magnitude_ = std::move(difference);
         negative_  = rhs_negative;
@@ -1200,13 +1201,13 @@ namespace algebraical {
         }
         (void)natural::add_1(x, x, 1);
       }
-      out.magnitude_ = std::move(x);
+      out.magnitude_.assign(x);
       out.trim();
       return out;
     }
 
-    std::vector<limb> magnitude_;          //!< The magnitude, normalised.
-    bool              negative_ {false};   //!< The sign; false for zero.
+    natural::limb_buffer magnitude_;        //!< The magnitude, normalised.
+    bool                 negative_ {false}; //!< The sign; false for zero.
   };
 
   struct quotient_remainder

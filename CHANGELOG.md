@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **`integer` keeps two limbs inside the object** (`natural::limb_buffer`, which replaces `std::vector` as the
+  magnitude's storage): a value below 2^128, and a product of two one-limb values, allocate nothing. One-limb
+  sums are three times faster, products and divisions twice, modular powers on 64 bits twice, rational sums and
+  products half as fast again. `sizeof(integer)` grows from 32 to 48 bytes.
+- **`gcd` with an operand on one word** reduces the other once and finishes with the machine GCD, without Lehmer's
+  setup: twice as fast on small values.
+
 ## 2026.12.0 — 2026-12-20
 
 ### Added

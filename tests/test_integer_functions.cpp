@@ -238,6 +238,7 @@ TEST(integer_functions_roots)
   EXPECT(algebraical::is_perfect_square(big * big));
   EXPECT(!algebraical::is_perfect_square(big * big + 1));
   EXPECT(!algebraical::is_perfect_square(17));
+  EXPECT(algebraical::is_perfect_square(36) && !algebraical::is_perfect_square(20));  // both 4 modulo 16
   EXPECT(!algebraical::is_perfect_square(big * big + 16));
   EXPECT(!algebraical::is_perfect_square(7));
   // The residues 4 and 9 modulo 16 pass the filter, as squares and as non-squares.

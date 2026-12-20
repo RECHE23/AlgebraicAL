@@ -6,6 +6,7 @@
 #ifndef ALGEBRAICAL_INTEGER_INTEGER_HPP
 #define ALGEBRAICAL_INTEGER_INTEGER_HPP
 
+#include "buffer.hpp"
 #include "functions.hpp"
 #include "natural.hpp"
 #include "value.hpp"
