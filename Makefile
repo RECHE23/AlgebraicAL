@@ -34,14 +34,14 @@ SCIFORGE_MAKE    ?= ../sciforge/make
 SCIFORGE_TOOLS   ?= ../sciforge/tools
 # The test sources built, a glob under tests/: TESTS='test_core_*.cpp' builds one layer's alone.
 TESTS ?= test_*.cpp
-FORMAT_FILES = $(shell find include tests fuzz benchmarks cmake/smoke -name '*.hpp' -o -name '*.cpp' 2>/dev/null)
+FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke -name '*.hpp' -o -name '*.cpp' 2>/dev/null)
 
 # A library listed in /etc/ld.so.preload loads ahead of GCC's ASan runtime, which then refuses to start unless told
 # that the order is expected; the sanitizers' findings are unaffected.
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check fuzz fuzz-build fuzz-long bench bench-build bench-compare compete compete-build \
+        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build bench-compare compete compete-build \
         check-pins version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
@@ -57,7 +57,9 @@ help:
 	@echo "  make coverage-gate   The coverage report at 100 % on every dimension"
 	@echo "  make constexpr-check The tests' static_asserts (the compile-time computations) under clang++ and g++-14 at -O0"
 	@echo "  make headers-alone   Each public header compiles alone, under clang++ and g++-14"
-	@echo "  make lint            clang-tidy over the test sources (lint-gate: fail on any warning)"
+	@echo "  make lint            clang-tidy over the test sources and the binding (lint-gate: fail on any warning)"
+	@echo "  make python          Build the Python extension in place (abi3)"
+	@echo "  make python-test     Run the Python binding's test suite"
 	@echo "  make misra           MISRA C++:2023-oriented analysis (SciForge's profile)"
 	@echo "  make format          Uncrustify, in place"
 	@echo "  make format-check    Uncrustify, dry run, non-zero on a difference"
@@ -177,8 +179,12 @@ always:
 # clang-tidy over the test sources and, through them, the headers (.clang-tidy's HeaderFilterRegex matches the absolute
 # include path, which a relative -Iinclude would not give).
 LINT_SOURCES = tests/main.cpp $(wildcard tests/$(TESTS))
+# The binding's unit (python/src) too, against the interpreter's headers and the limited API setup.py compiles it for.
+PYTHON_INCLUDE = $(shell $(PYTHON) -c 'import sysconfig; print(sysconfig.get_paths()["include"])')
 lint:
 	@ls $(LINT_SOURCES) | xargs -P $(JOBS) -I{} clang-tidy --quiet {} -- $(CXXSTD) -I$(CURDIR)/include -I$(SCIFORGE_INCLUDE)
+	@ls python/src/*.cpp | xargs -P $(JOBS) -I{} clang-tidy --quiet {} -- $(CXXSTD) -I$(CURDIR)/include \
+	    -I$(abspath $(SCIFORGE_INCLUDE)) -I$(PYTHON_INCLUDE) -DALGEBRAICAL_VERSION=0 -DPy_LIMITED_API=0x030B0000
 
 lint-gate:
 	@mkdir -p $(BUILD)
@@ -230,6 +236,14 @@ doc-check:
 	 fi
 
 # The workflows' syntax, expressions and run scripts: a workflow that does not parse runs nothing on its event.
+# Python binding (CPython Limited API, abi3), built in place for development. --force: build_ext tracks the .cpp, not
+# the headers it includes, and would keep a stale object.
+python:
+	SCIFORGE_INCLUDE=$(abspath $(SCIFORGE_INCLUDE)) $(PYTHON) setup.py -q build_ext --inplace --force
+
+python-test: python
+	$(PYRUN) -m unittest discover -s python/tests
+
 actionlint:
 	actionlint .github/workflows/*.yml
 
@@ -335,7 +349,7 @@ clean:
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
 QUALITY_COMMIT   := format-check version-check headers-alone doc coverage-gate
-QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize fuzz
+QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk
 

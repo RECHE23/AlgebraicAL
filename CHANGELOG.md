@@ -31,4 +31,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `kronecker`, `factor` (trial division, perfect powers, Pollard–Brent on one limb or in multiple precision),
   `perfect_power`, `totient`, `moebius`, `divisors`, `sqrt_mod` (Tonelli–Shanks) and `crt`. All `constexpr`, at
   100 % coverage, and fuzzed against SymPy (`fuzz/ntheory.py`, its oracle in `./.venv`).
+- **The Python binding**, `scilang-algebraical` (module `algebraical`): `algebraical.integer` (`iroot`,
+  `isqrt_rem`, `is_perfect_square`, `gcdext`), `algebraical.rational` (continued fractions, convergents,
+  `limit_denominator`, `simplest_between`, on `Fraction`) and `algebraical.ntheory` (the whole layer, on `int`), with
+  type annotations, the GIL released for long computations, the headers inside the package (`get_include()`), an abi3
+  wheel per platform and free-threaded wheels for 3.14t and 3.15t (`release.yml`, on a version tag, by PyPI's Trusted
+  Publishing); `make python`, `make python-test`.
 - **`make compete`**: the integer layer head to head against GMP, FLINT and Boost.Multiprecision.

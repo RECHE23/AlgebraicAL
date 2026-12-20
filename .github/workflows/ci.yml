@@ -2,8 +2,8 @@ name: CI
 
 # Every push to main and every pull request: format and MISRA, the suite under GCC 14 and Clang (with ASan and UBSan),
 # CMake's build, install and find_package smoke on Linux x86-64, Windows/MSVC and Linux arm64, the compile-time
-# computations and the coverage gate under Clang 21, and a short comparative fuzzing against CPython's int. Doc-only
-# pushes are skipped.
+# computations and the coverage gate under Clang 21, the Python binding and its wheels, and a short comparative fuzzing
+# of every layer against its oracle. Doc-only pushes are skipped.
 
 on:
   push:
@@ -46,6 +46,46 @@ jobs:
       runner-mode: hosted
       enable-windows-msvc: true
       enable-arm: true
+
+  # The abi3 binding and its unittest suite on {Linux, Windows} x {3.11, 3.14, 3.14t, 3.15}; 3.14t is free-threaded.
+  python:
+    uses: RECHE23/sciforge/.github/workflows/python-cpp.yml@v2026.10.7
+    with:
+      python-versions: '["3.11","3.14","3.14t","3.15"]'
+      sciforge-ref: v2026.10.7
+      deps: '[]'
+      runner-mode: hosted
+      enable-windows: true
+
+  # The cp311 abi3 wheels release.yml publishes, built and tested by cibuildwheel on every push: Linux (both libcs,
+  # both architectures), 32-bit Windows and Intel macOS; release.yml builds the rest of its matrix weekly.
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            build: cp311-manylinux_x86_64
+          - os: ubuntu-24.04-arm
+            build: cp311-manylinux_aarch64
+          - os: ubuntu-latest
+            build: cp311-musllinux_x86_64
+          - os: ubuntu-24.04-arm
+            build: cp311-musllinux_aarch64
+          - os: windows-latest
+            build: cp311-win32
+          - os: macos-latest
+            build: cp311-macosx_x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: "Build and test the ${{ matrix.build }} wheel (cibuildwheel)"
+        run: pipx run cibuildwheel==4.3.1 --output-dir wheelhouse
+        env:
+          CIBW_BUILD: ${{ matrix.build }}
+          CIBW_ARCHS_WINDOWS: x86
+          CIBW_ARCHS_MACOS: x86_64
 
   # Clang 21 beside GCC 14: the static_asserts of every test file under both at -O0 (within each compiler's default
   # limits of constant evaluation), each header alone, the suite, and LLVM's coverage at 100 % on every dimension

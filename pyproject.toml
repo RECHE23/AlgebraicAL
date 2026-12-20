@@ -1,8 +1,9 @@
 # Python distribution for AlgebraicAL. The version below is the project's single source: CMakeLists.txt and the
-# package's __init__.py derive or repeat it, and `make release` bumps it. The abi3 binding is not built yet; the C++
-# library is header-only and needs none of this (see the Makefile and CMakeLists.txt for the C++ workflows).
+# package's __init__.py derive or repeat it, and `make release` bumps it. Built from the repository root so that the
+# sdist is self-contained: it carries the C++ headers in include/ beside the binding in python/. The C++ library itself
+# is header-only and needs none of this (see the Makefile and CMakeLists.txt for the C++ workflows).
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools>=77", "sciforge-build>=2026.10.7"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -23,6 +24,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Mathematics",
     "Topic :: Software Development :: Libraries",
     "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
 ]
 
 [project.urls]
@@ -33,3 +36,16 @@ Issues = "https://github.com/RECHE23/AlgebraicAL/issues"
 [tool.setuptools]
 package-dir = { "" = "python" }
 packages = ["algebraical"]
+
+[tool.setuptools.package-data]
+algebraical = ["*.so", "*.pyd", "py.typed", "*.pyi"]
+
+# One abi3 wheel per platform (cp311: CPython 3.11 and later), and one per free-threaded CPython (3.14t, 3.15t),
+# which has no stable ABI.
+[tool.cibuildwheel]
+build = "cp311-* cp314t-* cp315t-*"
+build-frontend = "build"
+test-command = "python -m unittest discover -s {project}/python/tests"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

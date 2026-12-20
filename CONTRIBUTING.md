@@ -1,7 +1,7 @@
 # Contributing to AlgebraicAL
 
 AlgebraicAL is a header-only C++20 library for exact and algebraic computation, every algorithm `constexpr`; its abi3
-Python binding (`scilang-algebraical`) is planned. [docs/design.md](docs/design.md) is its contract: the layers, the constexpr rules, the
+Python binding is `scilang-algebraical` (module `algebraical`, sources in `python/`). [docs/design.md](docs/design.md) is its contract: the layers, the constexpr rules, the
 conventions and the quality bar. A few practices keep its answers right and its gates honest.
 
 ## Building and testing
@@ -48,6 +48,10 @@ make check-release  # before a release: the above and the long fuzzing
   identity, a quotient and remainder that recompose the dividend, a factorisation into primes), and prints the seed
   and the instance of a disagreement. Operands sit on either side of every algorithm threshold.
   `make fuzz` builds every driver and runs every campaign.
+- **The Python binding**: `python/src/_algebraical.cpp` on SciForge's binding substrate, the public modules in
+  `python/algebraical/` (typed, `mypy --strict` clean), and their `unittest` suite in `python/tests/`, self-contained
+  (no oracle needed). `make python` builds the extension in place, `make python-test` runs the suite; CI builds the
+  cp311 abi3 wheels on every push and `release.yml` publishes them on a version tag.
 - **Benchmarks**: `benchmarks/bench_<layer>.cpp` on `<sciforge/bench.hpp>` (`make bench`), and
   `benchmarks/bench_<layer>_compare.py --driver PATH` against the oracle (`make bench-compare`). They inform; they never
   gate.

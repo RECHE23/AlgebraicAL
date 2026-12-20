@@ -16,7 +16,8 @@ the constexpr rules and the quality bar.
 
 The layers `integer` and `rational` are complete, and `ntheory` has its first part; all are held to the ecosystem's
 bar (100 % coverage on every dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing
-against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding (`scilang-algebraical`) and the later layers are not written yet.
+against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding, `scilang-algebraical`, exposes them on Python's `int` and `Fraction`; the later layers are not
+written yet.
 
 | Layer | Contents | State |
 | --- | --- | --- |
@@ -114,6 +115,22 @@ static_assert(nt::factor(algebraical::integer {600851475143}).back().prime == 68
 ```
 
 ## Using it
+
+Python (3.11 and later, one abi3 wheel per platform, free-threaded wheels for 3.14t and 3.15t), on Python's own `int`
+and `fractions.Fraction`:
+
+```python
+from algebraical import integer, ntheory, rational
+
+ntheory.factor(2**64 + 1)                      # {274177: 1, 67280421310721: 1}
+ntheory.is_prime(2**127 - 1)                   # True
+ntheory.crt([2, 3, 2], [3, 5, 7])              # (23, 105)
+rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
+integer.iroot(10**100, 7)                      # 193069772888325
+```
+
+`factor`, `is_prime` on large numbers and the other long computations run without the GIL. The package also carries
+the headers: `algebraical.get_include()` is the directory to add to a C++ include path.
 
 C++: add `include/` to the include path, or, after `cmake --install`:
 
