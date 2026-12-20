@@ -289,7 +289,7 @@ namespace algebraical::ntheory::detail {
       for (std::uint64_t i {0}; i < count; ++i) {
         const std::uint64_t window {m + i};
         const std::uint64_t start  {(window * d) - half};
-        std::ranges::fill(prime, 1);
+        std::ranges::fill(prime, std::uint8_t {1});
         for (std::size_t s {0}; s < sieving.size(); ++s) {
           std::uint64_t& multiple {next_multiple[s]};
           for (; multiple < start + d; multiple += sieving[s]) {
