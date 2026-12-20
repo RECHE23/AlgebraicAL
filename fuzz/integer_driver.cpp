@@ -87,8 +87,8 @@ namespace {
       if (a.is_zero() || b.is_zero()) {
         return hex(integer {});
       }
-      std::vector<algebraical::limb> product(a.limbs().size() + b.limbs().size(), 0);
-      const algebraical::natural::detail::fft_config config {.inner_threshold = count(f.at(4)),
+      std::vector<algebraical::limb>                 product(a.limbs().size() + b.limbs().size(), 0);
+      const algebraical::natural::detail::fft_config config {.inner_threshold = static_cast<std::size_t>(count(f.at(4))),
                                                              .max_log         = static_cast<unsigned>(count(f.at(3)))};
       algebraical::natural::detail::mul_fft(product, a.limbs(), b.limbs(), config);
       return hex(integer::from_limbs(product));
@@ -136,7 +136,8 @@ namespace {
       return hex(algebraical::gcd(arg(1), arg(2)));
     }
     if (op == "hgcd") {
-      return hex(algebraical::detail::subquadratic_gcd(abs(arg(1)), abs(arg(2)), count(f.at(3)), count(f.at(4))));
+      return hex(algebraical::detail::subquadratic_gcd(abs(arg(1)), abs(arg(2)), static_cast<std::size_t>(count(f.at(3))),
+                                                       static_cast<std::size_t>(count(f.at(4)))));
     }
     if (op == "lcm") {
       return hex(algebraical::lcm(arg(1), arg(2)));
