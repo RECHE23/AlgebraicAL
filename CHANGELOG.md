@@ -21,3 +21,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `double` (correctly rounded), and `freeze_integer`. Its functions are `pow`, `pow_mod`, `gcd` (Lehmer's, each
   matrix applied in one pass of 128-bit accumulators), `gcdext`, `lcm`, `mod_inverse`, `isqrt`, `isqrt_rem`,
   `iroot`, `is_perfect_square`, `factorial` and `binomial`. Everything is `constexpr`, held at 100 % coverage and against CPython's `int`.
+- **`algebraical::rational`**: an exact canonical fraction over `integer`, with Henrici's sum and product, the
+  order by cross products, text (`a/b` in bases 2 to 36, decimal notation in base 10), `from_double` (exact) and
+  `to_double` (correctly rounded, ties to even). Its functions are `abs`, `pow`, `floor`, `ceil`, `trunc`, `round`,
+  `continued_fraction`, `from_continued_fraction`, `convergents`, `limit_denominator` and `simplest_between`. All
+  `constexpr`, at 100 % coverage, and fuzzed against `fractions.Fraction` (`fuzz/rational.py`).
+- **`make compete`**: the integer layer head to head against GMP, FLINT and Boost.Multiprecision.

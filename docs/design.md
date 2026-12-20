@@ -79,23 +79,34 @@ Two levels, as in GMP:
   powers, GCD (Lehmer) with Bézout coefficients, integer roots, factorial, binomial, and conversion to and from text
   in bases 2 to 36 and to `double`, correctly rounded.
 
-The algorithms grow as the benchmarks demand: Toom–Cook and FFT multiplication, Newton and divide-and-conquer
-division, half-GCD and subquadratic radix conversion are planned, each behind a size threshold that a benchmark sets.
+The algorithms grow as the benchmarks demand, each behind a size threshold that a benchmark sets. Karatsuba and
+Toom-3 multiplication, division by halves (its cost a product's) and radix conversion by halves are in; FFT
+multiplication, half-GCD and a representation of small values without heap memory come next, in the order the
+comparison with GMP (`make compete`, recorded in BENCHMARKS.md) ranks them.
+
+### `rational`
+
+A `rational` is canonical: a numerator and a positive denominator with no common factor, zero being 0/1, so equality
+is equality of the terms. Sums and products follow Henrici (the GCDs taken of the operands' terms before the
+products, not of the result). It converts from built-in integers and `integer`, from text (`a/b` in bases 2 to 36,
+decimal notation in base 10) and exactly from `double`, and back to `double` correctly rounded (ties to even, through
+the subnormals and the overflow). Its functions are the four roundings to an integer, `pow`, continued fractions and
+convergents, `limit_denominator` (Python's semantics, ties to the convergent) and `simplest_between` (Stern–Brocot).
+The oracle is `fractions.Fraction`.
 
 ### Later layers, in order
 
-1. `rational`: canonical fractions over `integer`; continued fractions, best rational approximation.
-2. `ntheory`: deterministic Miller–Rabin below 2⁶⁴ and BPSW above, Pollard–Brent rho, ECM, then the quadratic sieve;
+1. `ntheory`: deterministic Miller–Rabin below 2⁶⁴ and BPSW above, Pollard–Brent rho, ECM, then the quadratic sieve;
    Jacobi symbol, modular square roots (Tonelli–Shanks, Cipolla), CRT, segmented sieves, the arithmetic functions.
-3. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
+2. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
    extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
-4. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then
+3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then
    division and pseudo-division, subresultant and modular GCD, square-free decomposition, factorisation over GF(p)
    (Cantor–Zassenhaus) and over Z (Hensel lifting, then van Hoeij with LLL), resultants, real root isolation
    (Descartes, VCA). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
-5. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
+4. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
    inverse, Hermite and Smith normal forms, LLL, characteristic polynomial.
-6. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
+5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 
 ## The constexpr contract

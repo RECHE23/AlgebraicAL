@@ -14,15 +14,15 @@ the constexpr rules and the quality bar.
 
 ## Status
 
-The first layer, `integer`, is complete and held to the ecosystem's bar (100 % coverage on every dimension, Clang and
-GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int`). The Python binding
-(`scilang-algebraic`) and the later layers are not written yet.
+The layers `integer` and `rational` are complete and held to the ecosystem's bar (100 % coverage on every dimension,
+Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int` and
+`fractions.Fraction`). The Python binding (`scilang-algebraic`) and the later layers are not written yet.
 
 | Layer | Contents | State |
 | --- | --- | --- |
 | `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
-| `rational` | canonical fractions, continued fractions | planned |
+| `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality, factorisation, modular roots, CRT, sieves | planned |
 | `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
@@ -78,6 +78,22 @@ const algebraical::integer x {f100.value()};
 Products, divisions and conversions to and from text are subquadratic (Toom-3 is the top product for now); the GCD
 is still quadratic. FFT multiplication and half-GCD come next, each behind a threshold that a benchmark sets.
 [BENCHMARKS.md](https://github.com/RECHE23/AlgebraicAL/blob/main/BENCHMARKS.md) records where the layer stands against CPython's `int`.
+
+## The rational layer
+
+- **`algebraical::rational`**: a canonical fraction (coprime terms, positive denominator), so `==` compares terms.
+  It converts implicitly from the built-in integers and `integer`; `rational(n, d)` reduces and throws
+  `std::domain_error` on a zero denominator. Text is `a/b` in bases 2 to 36, or decimal notation in base 10
+  (`-1.25`, `6.02e23`). `from_double` is exact; `to_double` is correctly rounded, ties to even.
+- **Functions:** `abs`, `pow` (negative exponents too), `floor`, `ceil`, `trunc`, `round` (ties to even),
+  `continued_fraction`, `from_continued_fraction`, `convergents`, `limit_denominator` (as Python's) and
+  `simplest_between` (the rational of smallest denominator in a closed interval).
+
+```cpp
+using algebraical::rational;
+static_assert(algebraical::limit_denominator(rational::from_double(3.141592653589793), 1000) == rational(355, 113));
+static_assert(rational {"0.1"} + rational(1, 5) == rational(3, 10));
+```
 
 ## Using it
 

@@ -7,5 +7,6 @@
 
 #include "core/core.hpp"
 #include "integer/integer.hpp"
+#include "rational/rational.hpp"
 
 #endif // ALGEBRAICAL_ALGEBRAICAL_HPP
