@@ -1,22 +1,28 @@
 /*!
  * \file montgomery.hpp
- * \brief Arithmetic modulo an odd `n` of `k` limbs in Montgomery's form, for the algorithms that multiply modulo one
- *        `n` many times (the elliptic-curve method): a residue `x` is held as `x · R mod n`, `R = 2^(64k)`, so that
- *        a product needs no division, only Montgomery's reduction (REDC), interleaved with the product limb by limb
- *        (the CIOS form: `k + 2` limbs of scratch, `2k² + k` limb products).
+ * \brief Arithmetic modulo `n`: in Montgomery's form for an odd `n` of `k` limbs (`montgomery_ring`), by a product
+ *        and a division otherwise (`division_ring`, the same interface). Montgomery's form serves for the algorithms
+ *        that multiply modulo one `n` many times (`pow_mod`, the primality tests, the elliptic-curve method): a
+ *        residue `x` is held as `x · R mod n`, `R = 2^(64k)`, so that a product needs no division, only Montgomery's
+ *        reduction (REDC), interleaved with the product limb by limb (the CIOS form: `k + 2` limbs of scratch, `2k² +
+ *        k` limb products).
  */
-#ifndef ALGEBRAICAL_NTHEORY_MONTGOMERY_HPP
-#define ALGEBRAICAL_NTHEORY_MONTGOMERY_HPP
+#ifndef ALGEBRAICAL_INTEGER_MONTGOMERY_HPP
+#define ALGEBRAICAL_INTEGER_MONTGOMERY_HPP
 
 #include <algorithm>
 #include <cstddef>
 #include <vector>
 
 #include "../core/limb.hpp"
-#include "../integer/natural.hpp"
-#include "../integer/value.hpp"
+#include "natural.hpp"
+#include "value.hpp"
 
-namespace algebraical::ntheory::detail {
+namespace algebraical::detail {
+
+  //! \brief The largest modulus, in limbs, on Montgomery's arithmetic: past it, its quadratic products lose to a
+  //!        product by Karatsuba's or Toom's method and a division.
+  inline constexpr std::size_t montgomery_limbs {28};
 
   /*!
    * \brief The arithmetic modulo an odd `n > 1` of `k` limbs, residues in Montgomery's form as spans of `k` limbs,
@@ -25,6 +31,9 @@ namespace algebraical::ntheory::detail {
   class montgomery_ring
   {
   public:
+
+    using residue = std::vector<limb>; //!< A residue, `k` limbs.
+
 
     //! \brief The ring modulo `n`. \param[in] n The modulus, odd, above 1.
     constexpr explicit montgomery_ring(const integer& n)
@@ -129,6 +138,23 @@ namespace algebraical::ntheory::detail {
       }
     }
 
+    //! \brief `r = r / 2`, as `r` or `r + n` is even. \param[in,out] r The residue.
+    constexpr void half(natural::limbs r) const noexcept
+    {
+      limb carry {0};
+      if ((r[0] & 1U) != 0) {
+        carry = natural::add_n(r, r, limbs_);
+      }
+      (void)natural::rshift(r, r, 1U);
+      r.back() |= carry << (limb_bits - 1);
+    }
+
+    //! \brief Whether a residue is zero. \param[in] x The residue. \return Whether every limb is.
+    [[nodiscard]] static constexpr bool is_zero(natural::const_limbs x) noexcept
+    {
+      return std::ranges::all_of(x, [](limb word) { return word == 0; });
+    }
+
   private:
 
     //! \brief `x · y + z + carry`, which fits two limbs: the low limb returned, the high one into `carry`.
@@ -169,6 +195,75 @@ namespace algebraical::ntheory::detail {
     limb              inverse_; //!< `−n⁻¹ mod 2^64`.
     std::vector<limb> product_; //!< Scratch: the running product, `k + 2` limbs.
   };
-} // namespace algebraical::ntheory::detail
 
-#endif // ALGEBRAICAL_NTHEORY_MONTGOMERY_HPP
+  /*!
+   * \brief The arithmetic modulo `n` on integers, a product then a division: \ref
+   *        algebraical::detail::montgomery_ring's interface, for the moduli past its quadratic product's reach.
+   */
+  struct division_ring
+  {
+    using residue = integer; //!< A residue, in `[0, n)`.
+
+    integer modulus;         //!< `n`.
+
+    //! \brief The residue of `x`. \param[in] x The value, in `[0, n)`. \return It.
+    [[nodiscard]] static constexpr integer from(const integer& x)
+    {
+      return x;
+    }
+
+    //! \brief `r = a · b`. \param[out] r The product. \param[in] a,b The factors.
+    constexpr void mul(integer&       r,
+                       const integer& a,
+                       const integer& b) const
+    {
+      r = (a * b) % modulus;
+    }
+
+    //! \brief `r = a²`. \param[out] r The square. \param[in] a The residue.
+    constexpr void sqr(integer&       r,
+                       const integer& a) const
+    {
+      r = (a * a) % modulus;
+    }
+
+    //! \brief `r = a + b`. \param[out] r The sum. \param[in] a,b The addends.
+    constexpr void add(integer&       r,
+                       const integer& a,
+                       const integer& b) const
+    {
+      r = a + b;
+      if (r >= modulus) {
+        r -= modulus;
+      }
+    }
+
+    //! \brief `r = a − b`. \param[out] r The difference. \param[in] a,b The operands.
+    constexpr void sub(integer&       r,
+                       const integer& a,
+                       const integer& b) const
+    {
+      r = a - b;
+      if (r.is_negative()) {
+        r += modulus;
+      }
+    }
+
+    //! \brief `r = r / 2`. \param[in,out] r The residue.
+    constexpr void half(integer& r) const
+    {
+      if (r.is_odd()) {
+        r += modulus;
+      }
+      r >>= 1;
+    }
+
+    //! \brief Whether a residue is zero. \param[in] x The residue. \return Whether it is.
+    [[nodiscard]] static constexpr bool is_zero(const integer& x) noexcept
+    {
+      return x.is_zero();
+    }
+  };
+} // namespace algebraical::detail
+
+#endif // ALGEBRAICAL_INTEGER_MONTGOMERY_HPP

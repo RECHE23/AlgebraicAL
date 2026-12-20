@@ -66,9 +66,10 @@ const algebraical::integer x {f100.value()};
   ceiling or the Euclidean rule. `>>` floors, and `&`, `|`, `^` and `~` act on the infinite two's complement, as in
   Python and GMP. It converts from and to text in bases 2 to 36, from and to the built-in integers (`fits<T>`,
   `to<T>`), and from and to `double`, correctly rounded.
-- **Functions:** `pow`, `pow_mod` (negative exponents through the inverse), `gcd` (Lehmer, then half-GCD past 700
-  limbs), `gcdext` (likewise past 200 limbs, Euclid's coefficients either way), `lcm`, `mod_inverse`, `isqrt`,
-  `isqrt_rem`, `iroot`, `is_perfect_square`, `factorial`, `binomial`.
+- **Functions:** `pow`, `pow_mod` (Montgomery's form for an odd modulus up to 28 limbs, fixed windows; negative
+  exponents through the inverse), `gcd` (Lehmer, then half-GCD past 700 limbs), `gcdext` (likewise past 200 limbs,
+  Euclid's coefficients either way), `lcm`, `mod_inverse`, `isqrt`, `isqrt_rem`, `iroot`, `is_perfect_square`,
+  `factorial`, `binomial`.
 - **`algebraical::natural`**: the kernels on spans of limbs that the higher layers share, as GMP's `mpn`. They are
   addition and subtraction with carry, products by a limb, schoolbook, Karatsuba, Toom-3, Toom-4 and
   Schönhage–Strassen (FFT, past 12000 limbs) multiplication and squaring, Hensel's exact division, shifts, and

@@ -9,7 +9,6 @@
 #include "ecm.hpp"
 #include "factor.hpp"
 #include "modular.hpp"
-#include "montgomery.hpp"
 #include "primes.hpp"
 
 #endif // ALGEBRAICAL_NTHEORY_NTHEORY_HPP

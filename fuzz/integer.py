@@ -222,6 +222,8 @@ def make_case(rng):
         return f"inverse {hx(a)} {hx(m)}", expected
     if op == "powmod":
         a, e, m = signed(rng, 8), signed(rng, 2), natural(rng, 8)
+        if rng.randrange(3) == 0:  # every window width, odd moduli about Montgomery's 28 limbs
+            e, m = natural(rng, 12), limbs_value(rng, rng.choice([1, 2, 4, 27, 28, 29, 32])) | 1
         if m <= 0:
             return f"powmod {hx(a)} {hx(e)} {hx(m)}", "error: domain"
         try:

@@ -8,6 +8,7 @@
 
 #include "buffer.hpp"
 #include "functions.hpp"
+#include "montgomery.hpp"
 #include "natural.hpp"
 #include "value.hpp"
 

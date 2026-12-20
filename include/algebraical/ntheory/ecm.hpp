@@ -27,11 +27,13 @@
 
 #include "../core/random.hpp"
 #include "../integer/functions.hpp"
+#include "../integer/montgomery.hpp"
 #include "../integer/value.hpp"
-#include "montgomery.hpp"
 #include "primes.hpp"
 
 namespace algebraical::ntheory::detail {
+
+  using algebraical::detail::montgomery_ring;
 
   //! \brief A point of a curve by its `x`-coordinate in projective form, `x = X / Z`, residues in Montgomery's form.
   struct ecm_point

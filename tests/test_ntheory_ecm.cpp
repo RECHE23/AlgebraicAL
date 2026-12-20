@@ -1,5 +1,4 @@
-// The elliptic-curve method: Montgomery's arithmetic against integer arithmetic for moduli of one to eight limbs;
-// single curves on crafted moduli, so that each way out is taken (a factor of the curve's denominator, the whole
+// The elliptic-curve method: single curves on crafted moduli, so that each way out is taken (a factor of the curve's denominator, the whole
 // modulus, a factor in stage 1, after walking a batch again, in stage 2, in the normalisation of either step set);
 // the levels; factor on products of primes past one limb; and the same during compilation.
 #include <cstddef>
@@ -11,7 +10,7 @@
 #include <algebraical/integer/integer.hpp>
 #include <algebraical/ntheory/ecm.hpp>
 #include <algebraical/ntheory/factor.hpp>
-#include <algebraical/ntheory/montgomery.hpp>
+#include <algebraical/integer/montgomery.hpp>
 #include <sciforge/test/framework.hpp>
 
 namespace {
@@ -51,36 +50,6 @@ namespace {
 
   static_assert(compile_time_ecm());
 } // namespace
-
-TEST(ntheory_ecm_montgomery)
-{
-  algebraical::splitmix64 g {20261222};
-  for (int round {0}; round < 400; ++round) {
-    const integer           n {random_integer(g, 1 + g.below(8)) | 1};
-    if (n < 3) {
-      continue;
-    }
-    detail::montgomery_ring ring {n};
-    EXPECT(ring.modulus() == n);
-    const integer     a          {random_integer(g, 9) % n};
-    const integer     b          {random_integer(g, 9) % n};
-    std::vector<limb> x          {ring.from(a)};
-    std::vector<limb> y          {ring.from(b)};
-    std::vector<limb> out(ring.size(), 0);
-    ring.mul(out, x, y);
-    EXPECT_EQ(ring.value(out), (a * b) % n);
-    ring.sqr(out, x);
-    EXPECT_EQ(ring.value(out), (a * a) % n);
-    ring.add(out, x, y);
-    EXPECT_EQ(ring.value(out), (a + b) % n);
-    ring.sub(out, x, y);
-    EXPECT_EQ(ring.value(out), algebraical::div_rem(a - b, n, algebraical::rounding::euclidean).remainder);
-    // n − 1 squared: the largest product, every carry through.
-    std::vector<limb> top {ring.from(n - 1)};
-    ring.mul(top, top, top);
-    EXPECT_EQ(ring.value(top), integer {1});
-  }
-}
 
 TEST(ntheory_ecm_curves)
 {

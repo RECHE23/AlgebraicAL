@@ -22,6 +22,7 @@
 
 #include "../core/limb.hpp"
 #include "natural.hpp"
+#include "montgomery.hpp"
 #include "value.hpp"
 
 namespace algebraical {
@@ -1017,6 +1018,58 @@ namespace algebraical {
     return div_rem(e.s, m, rounding::euclidean).remainder;
   }
 
+  namespace detail {
+
+    //! \brief The window of `pow_mod_window`, in bits, for an exponent of `bits` bits: the table's `2^w`
+    //!        products against one product every `w` bits. \param[in] bits The exponent's length. \return `w`.
+    [[nodiscard]] constexpr std::size_t pow_window(std::size_t bits) noexcept
+    {
+      std::size_t window {1};
+      for (const std::size_t from : {24U, 80U, 240U, 672U}) {
+        window += static_cast<std::size_t>(bits >= from);
+      }
+      return window;
+    }
+
+    /*!
+     * \brief `base^exponent` in an arithmetic modulo `n`, by fixed windows from the top: `w` squarings, then one
+     *        product by the table's entry for the next `w` bits of the exponent.
+     * \param[in,out] ring     The arithmetic.
+     * \param[in]     base     The base, in `[0, n)`.
+     * \param[in]     exponent The exponent, nonnegative.
+     * \return The power, as a residue.
+     */
+    template <typename Ring>
+    [[nodiscard]] constexpr typename Ring::residue pow_mod_window(Ring&          ring,
+                                                                  const integer& base,
+                                                                  const integer& exponent)
+    {
+      using residue = typename Ring::residue;
+      const std::size_t    bits              {exponent.bit_length()};
+      const std::size_t    window            {pow_window(bits)};
+      std::vector<residue> table(std::size_t {1} << window);
+      table[0] = ring.from(integer {1});
+      table[1] = ring.from(base);
+      for (std::size_t i {2}; i < table.size(); ++i) {
+        table[i] = table[1];
+        ring.mul(table[i], table[i - 1], table[1]);
+      }
+      residue result {table[0]};
+      // The digits of w bits, the top one possibly shorter.
+      for (std::size_t top {((bits + window - 1) / window) * window}; top > 0; top -= window) {
+        std::size_t digit {0};
+        for (std::size_t j {0}; j < window; ++j) {
+          ring.sqr(result, result);
+          digit = (digit << 1U) | static_cast<std::size_t>(exponent.test_bit(top - 1 - j));
+        }
+        if (digit != 0) {
+          ring.mul(result, result, table[digit]);
+        }
+      }
+      return result;
+    }
+  } // namespace detail
+
   /*!
    * \brief `base^exponent mod modulus`, in `[0, modulus)`; a negative exponent raises the inverse of `base`.
    * \param[in] base     The base.
@@ -1044,16 +1097,14 @@ namespace algebraical {
       }
       b = std::move(*inverse);
     }
-    integer           result {1};
-    const std::size_t bits   {exponent.bit_length()};
-    const integer     e      {abs(exponent)};
-    for (std::size_t k {bits}; k > 0; --k) {
-      result = (result * result) % modulus;
-      if (e.test_bit(k - 1)) {
-        result = (result * b) % modulus;
-      }
+    // Montgomery's form for the odd moduli it serves; a product and a division otherwise.
+    const integer e {abs(exponent)};
+    if (modulus.is_odd() && modulus.limbs().size() <= detail::montgomery_limbs) {
+      detail::montgomery_ring ring {modulus};
+      return ring.value(detail::pow_mod_window(ring, b, e));
     }
-    return result;
+    detail::division_ring ring {.modulus = modulus};
+    return detail::pow_mod_window(ring, b, e);
   }
 
   /*!

@@ -23,6 +23,7 @@
 
 #include "../core/limb.hpp"
 #include "../integer/functions.hpp"
+#include "../integer/montgomery.hpp"
 #include "../integer/natural.hpp"
 #include "../integer/value.hpp"
 
@@ -191,16 +192,6 @@ namespace algebraical::ntheory {
     {
       return (x * y) % n;
     }
-
-    //! \brief `x / 2 mod n` for an odd `n` and `x` in `[0, n)`. \param[in] x,n The value and the modulus.
-    [[nodiscard]] constexpr integer half_mod(integer        x,
-                                             const integer& n)
-    {
-      if (x.is_odd()) {
-        x += n;
-      }
-      return x >> 1;
-    }
   } // namespace detail
 
   /*!
@@ -281,12 +272,75 @@ namespace algebraical::ntheory {
   namespace detail {
 
     /*!
-     * \brief The strong Lucas probable-prime test with Selfridge's parameters: `D` the first of 5, -7, 9, -11, …
-     *        with `(D / n) = -1`, `P = 1` and `Q = (1 − D) / 4`.
-     * \param[in] n The candidate: odd, above 1000, with no factor below 1000 and not a perfect square.
+     * \brief The strong Lucas test on `n + 1 = k · 2^s` in an arithmetic modulo `n`: `(U_k, V_k, Q^k)` by doubling
+     *        and incrementing from the top bit of `k`, then `V` doubled up to `s − 1` times.
+     * \param[in,out] ring The arithmetic modulo `n`.
+     * \param[in]     n    The candidate.
+     * \param[in]     d    Selfridge's `D`, reduced into `[0, n)`.
+     * \param[in]     q    `Q = (1 − D) / 4`, reduced into `[0, n)`.
      * \return False when the test proves `n` composite.
      */
-    [[nodiscard]] constexpr bool strong_lucas_probable_prime(const integer& n)
+    template <typename Ring>
+    [[nodiscard]] constexpr bool lucas_sequence(Ring&          ring,
+                                                const integer& n,
+                                                const integer& d,
+                                                const integer& q)
+    {
+      using value = typename Ring::residue;
+      const integer     n_plus_one {n + 1};
+      const std::size_t s          {n_plus_one.trailing_zeros()};
+      const integer     k          {n_plus_one >> s};
+      value             u          {ring.from(integer {1})};
+      value             v          {u};
+      value             q_power    {ring.from(q)};
+      const value       q_base     {q_power};
+      const value       d_value    {ring.from(d)};
+      value             scratch    {u};
+      value             other      {u};
+      for (std::size_t bit {k.bit_length() - 1}; bit > 0; --bit) {
+        // Doubling: U_2j = U_j V_j, V_2j = V_j² − 2 Q^j, Q^2j = (Q^j)².
+        ring.mul(u, u, v);
+        ring.sqr(scratch, v);
+        ring.sub(scratch, scratch, q_power);
+        ring.sub(v, scratch, q_power);
+        ring.sqr(q_power, q_power);
+        if (k.test_bit(bit - 1)) {
+          // Increment, P = 1: U_j+1 = (U_j + V_j) / 2, V_j+1 = (D U_j + V_j) / 2, Q^j+1 = Q · Q^j.
+          ring.add(other, u, v);
+          ring.half(other);
+          ring.mul(scratch, d_value, u);
+          ring.add(v, scratch, v);
+          ring.half(v);
+          std::swap(u, other);
+          ring.mul(q_power, q_power, q_base);
+        }
+      }
+      if (Ring::is_zero(u) || Ring::is_zero(v)) {
+        return true;
+      }
+      for (std::size_t r {1}; r < s; ++r) {
+        ring.sqr(scratch, v);
+        ring.sub(scratch, scratch, q_power);
+        ring.sub(v, scratch, q_power);
+        if (Ring::is_zero(v)) {
+          return true;
+        }
+        ring.sqr(q_power, q_power);
+      }
+      return false;
+    }
+
+    /*!
+     * \brief The strong Lucas probable-prime test with Selfridge's parameters: `D` the first of 5, -7, 9, -11, …
+     *        with `(D / n) = -1`, `P = 1` and `Q = (1 − D) / 4`; in Montgomery's form up to `montgomery_limbs`.
+     * \param[in] n                The candidate: odd, above 1000, with no factor below 1000 and not a perfect
+     *                             square.
+     * \param[in] montgomery_limbs The largest modulus, in limbs, on Montgomery's arithmetic.
+     * \return False when the test proves `n` composite.
+     */
+    [[nodiscard]] constexpr bool strong_lucas_probable_prime(
+      const integer& n,
+      std::size_t    montgomery_limbs = algebraical::detail::montgomery_limbs)
     {
       // The search ends since n is not a square, within a few dozen tries in practice. A symbol 0, a factor shared
       // with |D|, needs |D| above 1000; the test stays sound if the search passes one, as any D with (D / n) = -1
@@ -295,41 +349,15 @@ namespace algebraical::ntheory {
       while (jacobi(integer {d}, n) != -1) {
         d = d > 0 ? -(d + 2) : -d + 2;
       }
-      const integer big_d          {d};
-      const integer q              {div_rem(integer {1 - d}, integer {4}, rounding::floor).quotient};
-      const integer q_mod          {div_rem(q, n, rounding::euclidean).remainder};
-      const integer d_mod          {div_rem(big_d, n, rounding::euclidean).remainder};
-      // n + 1 = k · 2^s, k odd; (U, V, Q^j) at j = 1, then by the bits of k from the second one down.
-      const integer     n_plus_one {n + 1};
-      const std::size_t s          {n_plus_one.trailing_zeros()};
-      const integer     k          {n_plus_one >> s};
-      integer           u          {1};
-      integer           v          {1};
-      integer           q_power    {q_mod};
-      for (std::size_t bit {k.bit_length() - 1}; bit > 0; --bit) {
-        // Doubling: U_2j = U_j V_j, V_2j = V_j^2 − 2 Q^j, Q^2j = (Q^j)^2.
-        u       = mul_mod(u, v, n);
-        v       = div_rem((v * v) - (q_power << 1), n, rounding::euclidean).remainder;
-        q_power = mul_mod(q_power, q_power, n);
-        if (k.test_bit(bit - 1)) {
-          // Increment, P = 1: U_j+1 = (U_j + V_j) / 2, V_j+1 = (D U_j + V_j) / 2, Q^j+1 = Q · Q^j.
-          integer next_u {half_mod((u + v) % n, n)};
-          v       = half_mod(((d_mod * u) + v) % n, n);
-          u       = std::move(next_u);
-          q_power = mul_mod(q_power, q_mod, n);
-        }
+      const integer q     {div_rem(integer {1 - d}, integer {4}, rounding::floor).quotient};
+      const integer q_mod {div_rem(q, n, rounding::euclidean).remainder};
+      const integer d_mod {div_rem(integer {d}, n, rounding::euclidean).remainder};
+      if (n.limbs().size() <= montgomery_limbs) {
+        algebraical::detail::montgomery_ring ring {n};
+        return lucas_sequence(ring, n, d_mod, q_mod);
       }
-      if (u.is_zero() || v.is_zero()) {
-        return true;
-      }
-      for (std::size_t r {1}; r < s; ++r) {
-        v = div_rem((v * v) - (q_power << 1), n, rounding::euclidean).remainder;
-        if (v.is_zero()) {
-          return true;
-        }
-        q_power = mul_mod(q_power, q_power, n);
-      }
-      return false;
+      algebraical::detail::division_ring ring {.modulus = n};
+      return lucas_sequence(ring, n, d_mod, q_mod);
     }
 
     /*!

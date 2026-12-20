@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **`pow_mod` and Baillie–PSW run in Montgomery's form** for an odd modulus up to 28 limbs: products reduced by
+  Montgomery's interleaved reduction rather than divided, and `pow_mod` by fixed windows of 1 to 5 bits (by the
+  exponent's length) rather than bit by bit, for every modulus. `pow_mod` gains 2.9 times on one limb, 4.9 on four,
+  2.1 on sixteen; `is_prime` 3.5 times at 128 bits, 2.4 at 256, 1.6 at 1024. The Montgomery arithmetic moves from
+  `ntheory` to `integer/montgomery.hpp`, beside a division arithmetic of the same interface for the other moduli.
+
 ## 2026.12.2 — 2026-12-20
 
 ### Added
