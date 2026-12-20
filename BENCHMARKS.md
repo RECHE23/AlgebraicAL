@@ -97,7 +97,7 @@ above 1, GMP is faster.
 
 What it says:
 
-- **GMP and FLINT** (whose `fmpz` runs on GMP's `mpn`) lead by 1.5 to 3 times up to 4096 limbs: their kernels are
+- **GMP and FLINT** (whose `fmpz` runs on GMP's `mpn`) lead by 1.5 to 4 times up to 4096 limbs: their kernels are
   hand-written assembly (`mul_1`, `addmul_1`, `submul_1` with `mulx` and `adcx`/`adox`), where AlgebraicAL's are
   portable C++ that every compiler also evaluates during compilation. At 16384 limbs GMP's FFT (Schönhage–Strassen)
   widens the gap to 5–6 times, beyond Toom-3's reach; the radix conversions and the division follow the product.
