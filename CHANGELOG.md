@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.2 — 2026-12-20
+
 ### Added
 
 - **`factor` splits cofactors past one limb by Lenstra's elliptic-curve method** (`ecm.hpp`), where it ran Pollard's
