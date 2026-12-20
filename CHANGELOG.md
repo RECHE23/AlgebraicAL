@@ -14,6 +14,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   pointwise products recurse from 6000 limbs. Portable and `constexpr`, like every kernel. Products, and the
   division, the radix conversions and the GCD that rest on them, become quasi-linear: 1.15 times faster than
   Toom-3 at 16384 limbs, 1.5 times at 65536 (the pointwise products, on the portable kernels, bound the gain).
+- **Faster kernels under every product.** With a 128-bit type (GCC and Clang), `mul_1` and `addmul_1` accumulate
+  `a·b + r + carry` in one double word; the schoolbook square takes its first row by `mul_1` and doubles and adds
+  the diagonal in one pass (the full product below five limbs); Toom's 4-way product joins from 400 limbs (squares
+  from 480), its interpolation and Toom-3's dividing by Hensel's exact division rather than a long division.
+  Products, squares and divisions gain 7 to 20 % from 32 limbs to 4096 (GCC).
 
 ## 2026.12.1 — 2026-12-20
 

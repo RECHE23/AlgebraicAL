@@ -42,6 +42,13 @@ namespace algebraical::natural {
   //! \brief The operand size, in limbs, from which `sqr` uses Toom's 3-way method rather than Karatsuba's.
   inline constexpr std::size_t toom3_square_threshold {160};
 
+  //! \brief The size of the shorter factor, in limbs, from which `mul` uses Toom's 4-way method rather than
+  //!        Toom's 3-way, the factors balanced enough to split in four.
+  inline constexpr std::size_t toom4_threshold {400};
+
+  //! \brief The operand size, in limbs, from which `sqr` uses Toom's 4-way method rather than Toom's 3-way.
+  inline constexpr std::size_t toom4_square_threshold {480};
+
   //! \brief The divisor size, in limbs, from which `divrem` divides by halves rather than by Knuth's algorithm D
   //!        (when the quotient is as long).
   inline constexpr std::size_t dc_division_threshold {32};
@@ -182,7 +189,53 @@ namespace algebraical::natural {
     return sub_1(r.subspan(b.size()), a.subspan(b.size()), borrow);
   }
 
-  //! \brief `r = a · b` for a limb `b`.
+  namespace detail {
+
+    //! \brief \ref algebraical::natural::mul_1 in the portable form: the double-limb product and a compared carry,
+    //!        which every compiler builds and the tests compare with the 128-bit form.
+    //! \param[out] r The product's low `a.size()` limbs; may be `a` itself.
+    //! \param[in]  a The number.
+    //! \param[in]  b The limb.
+    //! \return The product's high limb.
+    constexpr limb mul_1_portable(limbs       r,
+                                  const_limbs a,
+                                  limb        b) noexcept
+    {
+      limb carry {0};
+      for (std::size_t i {0}; i < a.size(); ++i) {
+        const double_limb product {mul_wide(a[i], b)};
+        const limb        low     {product.low + carry};
+        carry = product.high + static_cast<limb>(low < carry);
+        r[i]  = low;
+      }
+      return carry;
+    }
+
+    //! \brief \ref algebraical::natural::addmul_1 in the portable form.
+    //! \param[in,out] r The accumulator, at least `a.size()` limbs; it must not overlap `a`.
+    //! \param[in]     a The number.
+    //! \param[in]     b The limb.
+    //! \return The carry out of `r[a.size() - 1]`, a full limb.
+    constexpr limb addmul_1_portable(limbs       r,
+                                     const_limbs a,
+                                     limb        b) noexcept
+    {
+      limb carry {0};
+      for (std::size_t i {0}; i < a.size(); ++i) {
+        const double_limb product {mul_wide(a[i], b)};
+        const limb        low     {product.low + carry};
+        limb              high    {product.high + static_cast<limb>(low < carry)};
+        const limb        sum     {r[i] + low};
+        high += static_cast<limb>(sum < low);
+        r[i]  = sum;
+        carry = high;
+      }
+      return carry;
+    }
+  } // namespace detail
+
+  //! \brief `r = a · b` for a limb `b`. With a 128-bit type, `a[i] · b + carry` runs in one accumulator, which
+  //!        cannot overflow (`(2^64 − 1)² + 2^64 − 1 < 2^128`); otherwise \ref detail::mul_1_portable.
   //! \param[out] r The product's low `a.size()` limbs; may be `a` itself.
   //! \param[in]  a The number.
   //! \param[in]  b The limb.
@@ -191,17 +244,22 @@ namespace algebraical::natural {
                        const_limbs a,
                        limb        b) noexcept
   {
+#if defined(__SIZEOF_INT128__)
     limb carry {0};
     for (std::size_t i {0}; i < a.size(); ++i) {
-      const double_limb product {mul_wide(a[i], b)};
-      const limb        low     {product.low + carry};
-      carry = product.high + static_cast<limb>(low < carry);
-      r[i]  = low;
+      const auto sum {(static_cast<algebraical::detail::uint128>(a[i]) * b) + carry};
+      r[i]  = static_cast<limb>(sum);
+      carry = static_cast<limb>(sum >> limb_bits);
     }
     return carry;
+#else
+    return detail::mul_1_portable(r, a, b);
+#endif
   }
 
-  //! \brief `r += a · b` over `a.size()` limbs of `r`, for a limb `b`.
+  //! \brief `r += a · b` over `a.size()` limbs of `r`, for a limb `b`. With a 128-bit type,
+  //!        `a[i] · b + r[i] + carry` runs in one accumulator, which cannot overflow
+  //!        (`(2^64 − 1)² + 2 · (2^64 − 1) = 2^128 − 1`); otherwise \ref detail::addmul_1_portable.
   //! \param[in,out] r The accumulator, at least `a.size()` limbs; it must not overlap `a`.
   //! \param[in]     a The number.
   //! \param[in]     b The limb.
@@ -210,20 +268,21 @@ namespace algebraical::natural {
                           const_limbs a,
                           limb        b) noexcept
   {
+#if defined(__SIZEOF_INT128__)
     limb carry {0};
     for (std::size_t i {0}; i < a.size(); ++i) {
-      const double_limb product {mul_wide(a[i], b)};
-      const limb        low     {product.low + carry};
-      limb              high    {product.high + static_cast<limb>(low < carry)};
-      const limb        sum     {r[i] + low};
-      high += static_cast<limb>(sum < low);
-      r[i]  = sum;
-      carry = high;
+      const auto sum {(static_cast<algebraical::detail::uint128>(a[i]) * b) + r[i] + carry};
+      r[i]  = static_cast<limb>(sum);
+      carry = static_cast<limb>(sum >> limb_bits);
     }
     return carry;
+#else
+    return detail::addmul_1_portable(r, a, b);
+#endif
   }
 
-  //! \brief `r -= a · b` over `a.size()` limbs of `r`, for a limb `b`.
+  //! \brief `r -= a · b` over `a.size()` limbs of `r`, for a limb `b`. It keeps the double-limb form on every
+  //!        target: a 128-bit accumulator measured slower here, the subtraction's borrow breaking its chain.
   //! \param[in,out] r The minuend, at least `a.size()` limbs; it must not overlap `a`.
   //! \param[in]     a The number.
   //! \param[in]     b The limb.
@@ -303,25 +362,41 @@ namespace algebraical::natural {
     }
   }
 
-  //! \brief The schoolbook square `r = a²`: each cross product once, doubled, then the diagonal squares added.
+  //! \brief The schoolbook square `r = a²`: each cross product once (the first row by `mul_1`, so nothing is
+  //!        cleared first), then one pass that doubles them and adds the diagonal squares. From two to four limbs the
+  //!        full product is faster, its rows longer than the triangle's.
   //! \param[out] r The square, `2 · a.size()` limbs; it must not overlap `a`.
   //! \param[in]  a The number, not empty.
   constexpr void sqr_basecase(limbs       r,
                               const_limbs a) noexcept
   {
     const std::size_t n {a.size()};
-    for (limb& x : r.first(2 * n)) {
-      x = 0;
+    if (n == 1) {
+      const double_limb square {mul_wide(a[0], a[0])};
+      r[0] = square.low;
+      r[1] = square.high;
+      return;
     }
-    for (std::size_t i {0}; i + 1 < n; ++i) {
-      r[n + i] = addmul_1(r.subspan((2 * i) + 1), a.subspan(i + 1), a[i]);
+    if (n <= 4) {
+      mul_basecase(r, a, a);
+      return;
     }
-    r[(2 * n) - 1] = lshift(r.first((2 * n) - 1), r.first((2 * n) - 1), 1U);
-    limb carry {0};
+    r[0] = 0;
+    r[n] = mul_1(r.subspan(1, n - 1), a.subspan(1), a[0]);
+    for (std::size_t i {1}; i + 1 < n; ++i) {
+      r[n + i] = addmul_1(r.subspan((2 * i) + 1, n - i - 1), a.subspan(i + 1), a[i]);
+    }
+    r[(2 * n) - 1] = 0;
+    // r = 2r + Σ a[i]² · B^(2i): each pair of limbs doubled, the bit shifted out of it carried into the next pair.
+    limb shifted {0};
+    limb carry   {0};
     for (std::size_t i {0}; i < n; ++i) {
       const double_limb square {mul_wide(a[i], a[i])};
-      r[2 * i]       = add_with_carry(r[2 * i], square.low, carry);
-      r[(2 * i) + 1] = add_with_carry(r[(2 * i) + 1], square.high, carry);
+      const limb        low    {r[2 * i]};
+      const limb        high   {r[(2 * i) + 1]};
+      r[2 * i]       = add_with_carry((low << 1U) | shifted, square.low, carry);
+      r[(2 * i) + 1] = add_with_carry((high << 1U) | (low >> (limb_bits - 1)), square.high, carry);
+      shifted        = high >> (limb_bits - 1);
     }
   }
 
@@ -406,10 +481,23 @@ namespace algebraical::natural {
                              const_limbs       b,
                              const std::size_t k,
                              bool              square);
+
+    //! \brief Toom's 4-way product (or square) of `a` and `b`, split in quarters of `k` limbs, evaluated at 0, ±1,
+    //!        ±2, 3 and ∞, then interpolated through the even and odd parts, every intermediate nonnegative.
+    //! \param[out] r      The product, `a.size() + b.size()` limbs.
+    //! \param[in]  a,b    The factors, `a.size() >= b.size() > 3k`; equal when `square`.
+    //! \param[in]  k      The size of a quarter, `⌈a.size() / 4⌉`.
+    //! \param[in]  square Whether `b` is `a`, the evaluations and products then those of a square.
+    constexpr void mul_toom4(limbs             r,
+                             const_limbs       a,
+                             const_limbs       b,
+                             const std::size_t k,
+                             bool              square);
   } // namespace detail
 
   //! \brief The square `r = a²`: the schoolbook square below `karatsuba_square_threshold`, Karatsuba's above,
-  //!        Toom's 3-way from `toom3_square_threshold`.
+  //!        Toom's 3-way from `toom3_square_threshold`, Toom's 4-way from `toom4_square_threshold`, Schönhage and
+  //!        Strassen's from `fft_square_threshold`.
   //! \param[out] r The square, `2 · a.size()` limbs; it must not overlap `a`.
   //! \param[in]  a The number, not empty.
   constexpr void sqr(limbs       r,
@@ -423,11 +511,15 @@ namespace algebraical::natural {
       detail::sqr_karatsuba(r, a, (a.size() + 1) / 2);
       return;
     }
-    if (a.size() >= fft_square_threshold) {
-      detail::mul_fft(r, a, a);
+    if (a.size() < toom4_square_threshold) {
+      detail::mul_toom3(r, a, a, (a.size() + 2) / 3, true);
       return;
     }
-    detail::mul_toom3(r, a, a, (a.size() + 2) / 3, true);
+    if (a.size() < fft_square_threshold) {
+      detail::mul_toom4(r, a, a, (a.size() + 3) / 4, true);
+      return;
+    }
+    detail::mul_fft(r, a, a);
   }
 
   // Schönhage–Strassen multiplication: products modulo 2^(64n) + 1 by a negacyclic convolution, computed with a
@@ -842,8 +934,9 @@ namespace algebraical::natural {
   } // namespace detail
 
   //! \brief The product `r = a · b`: the schoolbook product while the shorter factor is below
-  //!        `karatsuba_threshold`; Karatsuba's above, Toom's 3-way from `toom3_threshold` when the factors split in
-  //!        three, and for factors of unequal sizes a sum of balanced products.
+  //!        `karatsuba_threshold`; Karatsuba's above, Toom's 3-way from `toom3_threshold` and 4-way from
+  //!        `toom4_threshold` when the factors split in three or four, Schönhage and Strassen's from
+  //!        `fft_threshold`, and for factors of unequal sizes a sum of balanced products.
   //! \param[out] r The product, `a.size() + b.size()` limbs; it must overlap neither factor.
   //! \param[in]  a,b The factors, `a.size() >= b.size() >= 1`.
   //! \throws std::bad_alloc when a temporary of the subquadratic products cannot be allocated.
@@ -859,6 +952,11 @@ namespace algebraical::natural {
     }
     if (nb >= fft_threshold) {
       detail::mul_fft(r, a, b);
+      return;
+    }
+    const std::size_t quarter {(na + 3) / 4};
+    if (nb >= toom4_threshold && nb > 3 * quarter) {
+      detail::mul_toom4(r, a, b, quarter, false);
       return;
     }
     const std::size_t k {(na + 2) / 3};
@@ -977,6 +1075,34 @@ namespace algebraical::natural {
 
   namespace detail {
 
+    //! \brief `q = a / d` for an odd limb `d` that divides `a` exactly, by Hensel's division: each quotient limb is
+    //!        the running limb times `d`'s inverse modulo 2^64, and the high half of its product by `d` the borrow
+    //!        into the next; one multiplication per limb where a division takes several.
+    //! \param[out] q The quotient, `a.size()` limbs; may be `a` itself.
+    //! \param[in]  a The dividend, a multiple of `d`.
+    //! \param[in]  d The divisor, odd.
+    constexpr void divexact_1(limbs       q,
+                              const_limbs a,
+                              limb        d) noexcept
+    {
+      // Newton's iteration doubles the correct low bits of the inverse: d·d ≡ 1 modulo 8 gives three, five steps 96.
+      limb inverse {d};
+      for (int step {0}; step < 5; ++step) {
+        inverse *= 2 - (d * inverse);
+      }
+      limb borrow {0};
+      for (std::size_t i {0}; i < a.size(); ++i) {
+        const limb x        {a[i]};
+        const limb quotient {(x - borrow) * inverse};
+        const limb carry    {static_cast<limb>(x < borrow)};
+        q[i]   = quotient;
+        borrow = mul_wide(quotient, d).high + carry;
+      }
+    }
+  } // namespace detail
+
+  namespace detail {
+
     //! \brief The values of `a0 + a1·X + a2·X²` at 1, −1 and 2, each `k + 1` limbs, the one at −1 as a magnitude
     //!        and a sign.
     struct toom3_values
@@ -1092,7 +1218,7 @@ namespace algebraical::natural {
       const bool negative {va.negative != vb.negative};
       // Bodrato's interpolation, every intermediate nonnegative (c_i the product's coefficients):
       sub_signed(two, minus_one, negative);  // r(2) − r(−1) = 3·(c1 + c2 + 3c3 + 5c4)
-      (void)divrem_1(two, two, 3);           // c1 + c2 + 3c3 + 5c4
+      divexact_1(two, two, 3);               // c1 + c2 + 3c3 + 5c4
       std::vector<limb> half(one);
       sub_signed(half, minus_one, negative); // r(1) − r(−1) = 2·(c1 + c3)
       (void)rshift(half, half, 1U);          // c1 + c3
@@ -1109,6 +1235,184 @@ namespace algebraical::natural {
       add_into(r.subspan(k), c1.first(normalized_size(c1)));
       add_into(r.subspan(2 * k), limbs {one}.first(normalized_size(one)));
       add_into(r.subspan(3 * k), limbs {two}.first(normalized_size(two)));
+    }
+
+    //! \brief The values of `a0 + a1·X + a2·X² + a3·X³` at ±1, ±2 and 3, each `k + 1` limbs, those at −1 and −2
+    //!        as a magnitude and a sign.
+    struct toom4_values
+    {
+      std::vector<limb> at_one;                  //!< The value at 1.
+      std::vector<limb> at_minus_one;            //!< The magnitude of the value at −1.
+      std::vector<limb> at_two;                  //!< The value at 2.
+      std::vector<limb> at_minus_two;            //!< The magnitude of the value at −2.
+      std::vector<limb> at_three;                //!< The value at 3.
+      bool              negative_one {false};    //!< Whether the value at −1 is negative.
+      bool              negative_two {false};    //!< Whether the value at −2 is negative.
+    };
+
+    //! \brief `r = |even − odd|` and `r' = even + odd`, two values of `k + 1` limbs.
+    //! \param[out] sum        `even + odd`.
+    //! \param[out] difference `|even − odd|`.
+    //! \param[in]  even,odd   The even and odd parts, `k + 1` limbs each.
+    //! \return Whether `even − odd` is negative.
+    constexpr bool toom4_pair(limbs       sum,
+                              limbs       difference,
+                              const_limbs even,
+                              const_limbs odd) noexcept
+    {
+      (void)add_n(sum, even, odd);
+      const bool negative {compare(even, odd) < 0};
+      if (negative) {
+        (void)sub_n(difference, odd, even);
+      }
+      else {
+        (void)sub_n(difference, even, odd);
+      }
+      return negative;
+    }
+
+    //! \brief Evaluates a factor split in quarters of `k` limbs.
+    //! \param[in] a The factor, more than `3k` limbs and at most `4k`.
+    //! \param[in] k The size of a quarter.
+    //! \return Its values at ±1, ±2 and 3, each below 40·B^k.
+    constexpr toom4_values toom4_evaluate(const_limbs       a,
+                                          const std::size_t k)
+    {
+      const const_limbs a0 {a.first(k)};
+      const const_limbs a1 {a.subspan(k, k)};
+      const const_limbs a2 {a.subspan(2 * k, k)};
+      const const_limbs a3 {a.subspan(3 * k)};
+      toom4_values      v  {.at_one       = std::vector<limb>(k + 1, 0),
+                            .at_minus_one = std::vector<limb>(k + 1, 0),
+                            .at_two       = std::vector<limb>(k + 1, 0),
+                            .at_minus_two = std::vector<limb>(k + 1, 0),
+                            .at_three     = std::vector<limb>(k + 1, 0),
+                            .negative_one = false,
+                            .negative_two = false};
+      // ±1: (a0 + a2) ± (a1 + a3).
+      std::vector<limb> even(k + 1, 0);
+      std::vector<limb> odd(k + 1, 0);
+      even[k]        = add(limbs {even}.first(k), a0, a2);
+      odd[k]         = add(limbs {odd}.first(k), a1, a3);
+      v.negative_one = toom4_pair(v.at_one, v.at_minus_one, even, odd);
+      // ±2: (a0 + 4·a2) ± 2·(a1 + 4·a3).
+      std::ranges::fill(even, 0);
+      std::ranges::copy(a2, even.begin());
+      (void)lshift(even, even, 2U);
+      (void)add(even, even, a0);
+      std::ranges::fill(odd, 0);
+      std::ranges::copy(a3, odd.begin());
+      (void)lshift(odd, odd, 2U);
+      (void)add(odd, odd, a1);
+      (void)lshift(odd, odd, 1U);
+      v.negative_two = toom4_pair(v.at_two, v.at_minus_two, even, odd);
+      // 3: ((3·a3 + a2)·3 + a1)·3 + a0.
+      const limbs three {v.at_three};
+      std::ranges::copy(a3, three.begin());
+      (void)mul_1(three, three, 3);
+      (void)add(three, three, a2);
+      (void)mul_1(three, three, 3);
+      (void)add(three, three, a1);
+      (void)mul_1(three, three, 3);
+      (void)add(three, three, a0);
+      return v;
+    }
+
+    //! \brief `x ← x − m·y` for a small limb `m`, a result the caller knows to be nonnegative.
+    //! \param[in,out] x The minuend, longer than `y`.
+    //! \param[in]     y The subtrahend's factor.
+    //! \param[in]     m The multiplier.
+    constexpr void submul_small(limbs       x,
+                                const_limbs y,
+                                limb        m) noexcept
+    {
+      const limb borrow {submul_1(x.first(y.size()), y, m)};
+      (void)sub_1(x.subspan(y.size()), x.subspan(y.size()), borrow);
+    }
+
+    constexpr void mul_toom4(limbs             r,
+                             const_limbs       a,
+                             const_limbs       b,
+                             const std::size_t k,
+                             bool              square)
+    {
+      const toom4_values va          {toom4_evaluate(a, k)};
+      toom4_values       evaluated_b {};
+      if (!square) {
+        evaluated_b = toom4_evaluate(b, k);
+      }
+      const toom4_values& vb {square ? va : evaluated_b};
+      // r(0) = a0·b0 in r[0, 2k) and r(∞) = a3·b3 in r[6k, …), the middle zero.
+      toom3_point_product(r.first(2 * k), a.first(k), b.first(k), square);
+      for (limb& x : r.subspan(2 * k, 4 * k)) {
+        x = 0;
+      }
+      const limbs infinity {r.subspan(6 * k)};
+      if (square) {
+        sqr(infinity, a.subspan(3 * k));
+      }
+      else {
+        mul(infinity, a.subspan(3 * k), b.subspan(3 * k));
+      }
+      const std::size_t width {(2 * k) + 2};
+      std::vector<limb> one(width, 0);
+      std::vector<limb> minus_one(width, 0);
+      std::vector<limb> two(width, 0);
+      std::vector<limb> minus_two(width, 0);
+      std::vector<limb> three(width, 0);
+      toom3_point_product(one, va.at_one, vb.at_one, square);
+      toom3_point_product(minus_one, va.at_minus_one, vb.at_minus_one, square);
+      toom3_point_product(two, va.at_two, vb.at_two, square);
+      toom3_point_product(minus_two, va.at_minus_two, vb.at_minus_two, square);
+      toom3_point_product(three, va.at_three, vb.at_three, square);
+      const bool        negative_one {va.negative_one != vb.negative_one};
+      const bool        negative_two {va.negative_two != vb.negative_two};
+      const const_limbs c0           {r.first(2 * k)};
+      const const_limbs c6           {infinity.first(normalized_size(infinity))};
+      // The odd parts (c_i the product's coefficients), from the differences at ±1 and ±2:
+      std::vector<limb> odd_one(one);
+      sub_signed(odd_one, minus_one, negative_one);                  // r(1) − r(−1) = 2·(c1 + c3 + c5)
+      (void)rshift(odd_one, odd_one, 1U);                            // c1 + c3 + c5
+      std::vector<limb> odd_two(two);
+      sub_signed(odd_two, minus_two, negative_two);                  // r(2) − r(−2) = 4·(c1 + 4c3 + 16c5)
+      (void)rshift(odd_two, odd_two, 2U);                            // c1 + 4c3 + 16c5
+      // The even parts, then c2 and c4:
+      (void)sub(one, one, odd_one);                                  // c0 + c2 + c4 + c6
+      (void)sub(one, one, c0);
+      (void)sub(one, one, c6);                                       // c2 + c4
+      (void)sub(two, two, odd_two);
+      (void)sub(two, two, odd_two);                                  // c0 + 4c2 + 16c4 + 64c6
+      (void)sub(two, two, c0);
+      submul_small(two, c6, 64);                                     // 4c2 + 16c4
+      submul_small(two, limbs {one}.first(normalized_size(one)), 4); // 12c4
+      (void)rshift(two, two, 2U);
+      divexact_1(two, two, 3);                                       // c4
+      const limbs c4 {two};
+      const limbs c2 {one};
+      (void)sub(c2, c2, c4);                                         // c2
+      // The value at 3, its even part removed, then the odd coefficients:
+      (void)sub(three, three, c0);
+      submul_small(three, limbs {c2}.first(normalized_size(c2)), 9);
+      submul_small(three, limbs {c4}.first(normalized_size(c4)), 81);
+      submul_small(three, c6, 729);                 // 3c1 + 27c3 + 243c5
+      divexact_1(three, three, 3);                  // c1 + 9c3 + 81c5
+      (void)sub(three, three, odd_one);             // 8c3 + 80c5
+      (void)rshift(three, three, 3U);               // c3 + 10c5
+      (void)sub(odd_two, odd_two, odd_one);         // 3c3 + 15c5
+      divexact_1(odd_two, odd_two, 3);              // c3 + 5c5
+      (void)sub(three, three, odd_two);             // 5c5
+      divexact_1(three, three, 5);                  // c5
+      const limbs c5 {three};
+      submul_small(odd_two, limbs {c5}.first(normalized_size(c5)), 5);
+      const limbs c3 {odd_two};                     // c3
+      (void)sub(odd_one, odd_one, c3);
+      (void)sub(odd_one, odd_one, c5);
+      const limbs c1 {odd_one};                     // c1
+      add_into(r.subspan(k), c1.first(normalized_size(c1)));
+      add_into(r.subspan(2 * k), c2.first(normalized_size(c2)));
+      add_into(r.subspan(3 * k), c3.first(normalized_size(c3)));
+      add_into(r.subspan(4 * k), c4.first(normalized_size(c4)));
+      add_into(r.subspan(5 * k), c5.first(normalized_size(c5)));
     }
   } // namespace detail
 

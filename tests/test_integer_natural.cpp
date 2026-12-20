@@ -1,6 +1,7 @@
-// The natural-number kernels: carries through runs of all-ones limbs, the products by a limb, the shifts, Karatsuba
-// and Toom-3 against the schoolbook product on either side of every threshold, and the divisions (Knuth's and by
-// halves) by their certificates, with operands that force the quotient corrections.
+// The natural-number kernels: carries through runs of all-ones limbs, the products by a limb, the shifts, Karatsuba,
+// Toom-3 and Toom-4 against the schoolbook product on either side of every threshold, Hensel's exact division, and
+// the divisions (Knuth's and by halves) by their certificates, with operands that force the quotient corrections.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -180,6 +181,20 @@ TEST(integer_natural_products_by_a_limb)
     EXPECT_EQ(carry, borrow);
     EXPECT(acc2 == before);
   }
+  // The 128-bit accumulators against the portable forms, all-ones operands included (every carry at its largest).
+  for (int k {0}; k < 200; ++k) {
+    const limb_vector a    {random_limbs(g, 1 + g.below(9))};
+    const limb        b    {k % 5 == 0 ? limb_max : g.next()};
+    const limb_vector r0   {random_limbs(g, a.size())};
+    limb_vector       fast {r0};
+    limb_vector       slow {r0};
+    EXPECT_EQ(natural::mul_1(fast, a, b), natural::detail::mul_1_portable(slow, a, b));
+    EXPECT(fast == slow);
+    fast = r0;
+    slow = r0;
+    EXPECT_EQ(natural::addmul_1(fast, a, b), natural::detail::addmul_1_portable(slow, a, b));
+    EXPECT(fast == slow);
+  }
 }
 
 TEST(integer_natural_shifts)
@@ -255,10 +270,71 @@ TEST(integer_natural_toom3_against_schoolbook)
   EXPECT(s == reference_product(ones, ones));
 }
 
+TEST(integer_natural_toom4_against_schoolbook)
+{
+  algebraical::splitmix64 g {17};
+  // Toom-4 called directly with small quarters, so that every shape is quick: a short top quarter, a shorter
+  // factor just past three quarters, the values at −1 and −2 of either sign (random halves, and all ones), squares.
+  for (int round {0}; round < 300; ++round) {
+    const std::size_t na {13 + g.below(round < 200 ? 50 : 300)};
+    const std::size_t k  {(na + 3) / 4};
+    if (na <= 3 * k) {
+      continue;
+    }
+    const std::size_t nb {(3 * k) + 1 + g.below(na - (3 * k))};
+    limb_vector       a  {random_limbs(g, na)};
+    limb_vector       b  {random_limbs(g, nb)};
+    if (round % 7 == 0) {
+      a = limb_vector(na, limb_max);
+      b = limb_vector(nb, limb_max);
+    }
+    limb_vector r(na + nb, 0);
+    natural::detail::mul_toom4(r, a, b, k, false);
+    EXPECT(r == reference_product(a, b));
+    limb_vector s(2 * na, 0);
+    natural::detail::mul_toom4(s, a, a, k, true);
+    EXPECT(s == reference_product(a, a));
+  }
+  // Through mul and sqr on either side of the thresholds, and a shape that splits in three but not in four.
+  const std::size_t shapes[][2] {{natural::toom4_threshold, natural::toom4_threshold},
+    {natural::toom4_threshold + 5, natural::toom4_threshold}, {700, 470}, {1000, 760}};
+  for (const auto& shape : shapes) {
+    const limb_vector a {random_limbs(g, shape[0])};
+    const limb_vector b {random_limbs(g, shape[1])};
+    EXPECT(product(a, b) == reference_product(a, b));
+  }
+  for (const std::size_t n : {natural::toom4_square_threshold - 1, natural::toom4_square_threshold + 3}) {
+    const limb_vector a {random_limbs(g, n)};
+    limb_vector       s(2 * n, 0);
+    natural::sqr(s, a);
+    EXPECT(s == reference_product(a, a));
+  }
+}
+
+TEST(integer_natural_exact_division)
+{
+  // Hensel's exact division against the quotient's product, on multiples of small odd divisors and of large ones.
+  algebraical::splitmix64 g {19};
+  for (int round {0}; round < 200; ++round) {
+    const limb        d {round % 3 == 0 ? (g.next() | 1U) : limb {3 + (2 * g.below(20))}};
+    const limb_vector q {random_limbs(g, 1 + g.below(12))};
+    limb_vector       a(q.size() + 1, 0);
+    a[q.size()] = natural::mul_1(natural::limbs {a}.first(q.size()), q, d);
+    limb_vector quotient(a.size(), limb_max);
+    natural::detail::divexact_1(quotient, a, d);
+    EXPECT(std::equal(q.begin(), q.end(), quotient.begin()));
+    EXPECT_EQ(quotient[q.size()], limb {0});
+    // In place.
+    natural::detail::divexact_1(a, a, d);
+    EXPECT(a == quotient);
+  }
+}
+
 TEST(integer_natural_squares)
 {
   algebraical::splitmix64 g {13};
-  for (const std::size_t n : {std::size_t {1}, std::size_t {2}, std::size_t {47}, std::size_t {48},
+  for (const std::size_t n : {std::size_t {1}, std::size_t {2}, std::size_t {4}, std::size_t {5}, std::size_t {47},
+                              std::size_t {48},
                               std::size_t {49}, std::size_t {97}, std::size_t {150}}) {
     const limb_vector a {random_limbs(g, n)};
     limb_vector       s(2 * n, 0);

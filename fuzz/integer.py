@@ -2,11 +2,11 @@
 
 Each case is one line of fuzz/integer_driver.cpp's format (see the comment at the top of that file). The operands are
 random and adversarial: sizes on either side of the Karatsuba thresholds (32 limbs for products, 48 for squares), of
-Toom-3's (128 and 160) and of division by halves (32), limbs of all ones and of zeros, powers of two and their
-neighbours, divisors whose top limbs force the quotient correction of the long division, dividends b · B^k − 1 whose
-every block's remainder nears the divisor, consecutive Fibonacci numbers for the GCD, half-GCD and Schönhage–Strassen
-with their thresholds forced low, and every sign. Answers that have certificates are also checked against them:
-Bézout's identity and bounds for gcdext, the root's bounds for isqrt and iroot.
+Toom-3's (128 and 160), of Toom-4's (400 and 480) and of division by halves (32), limbs of all ones and of zeros,
+powers of two and their neighbours, divisors whose top limbs force the quotient correction of the long division,
+dividends b · B^k − 1 whose every block's remainder nears the divisor, consecutive Fibonacci numbers for the GCD,
+half-GCD and Schönhage–Strassen with their thresholds forced low, and every sign. Answers that have certificates are
+also checked against them: Bézout's identity and bounds for gcdext, the root's bounds for isqrt and iroot.
 
 CPython's int is the oracle and is always present. The campaign is a pure function of --seed. A disagreement prints
 the seed, the case number and the operation line (one operation is already minimal), then exits with status 1:
@@ -42,7 +42,8 @@ def in_base(x, base):
 # Operands
 # ---------------------------------------------------------------------------------------------------------------------
 
-SIZES = [0, 1, 1, 2, 2, 3, 4, 5, 8, 16, 31, 32, 33, 47, 48, 49, 63, 64, 65, 97, 127, 128, 130, 159, 160, 200, 300]
+SIZES = [0, 1, 1, 2, 2, 3, 4, 5, 8, 16, 31, 32, 33, 47, 48, 49, 63, 64, 65, 97, 127, 128, 130, 159, 160, 200, 300, 399,
+         400, 405, 479, 480, 600]
 
 
 def limbs_value(rng, n):
