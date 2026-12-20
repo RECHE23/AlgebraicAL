@@ -16,7 +16,6 @@
 #include <array>
 #include <cstddef>
 #include <memory>
-#include <utility>
 
 #include "../core/limb.hpp"
 #include "natural.hpp"
@@ -41,8 +40,11 @@ namespace algebraical::natural {
     using iterator        = limb*;        //!< A mutable iterator, contiguous.
     using const_iterator  = const limb*;  //!< A constant iterator, contiguous.
 
-    //! \brief Empty.
-    constexpr limb_buffer() noexcept = default;
+    //! \brief Empty. Every member is initialised here rather than by a defaulted constructor: MSVC's constant
+    //!        evaluation reads the default member initialisers of a defaulted one as uninitialised.
+    // NOLINTNEXTLINE(modernize-use-equals-default,readability-redundant-member-init): MSVC, as above
+    constexpr limb_buffer() noexcept : heap_ {nullptr}, size_ {0}, capacity_ {inline_capacity}, local_ {0, 0}
+    {}
 
     /*!
      * \brief `count` copies of `value`.
@@ -50,7 +52,8 @@ namespace algebraical::natural {
      * \param[in] value The limb.
      */
     constexpr limb_buffer(std::size_t count,
-                          limb        value)
+                          limb        value) :
+      limb_buffer()
     {
       assign(count, value);
     }
@@ -59,19 +62,22 @@ namespace algebraical::natural {
      * \brief A copy of `x`.
      * \param[in] x The limbs.
      */
-    constexpr explicit limb_buffer(const_limbs x)
+    constexpr explicit limb_buffer(const_limbs x) :
+      limb_buffer()
     {
       assign(x);
     }
 
     //! \brief A copy. \param[in] other The buffer.
-    constexpr limb_buffer(const limb_buffer& other)
+    constexpr limb_buffer(const limb_buffer& other) :
+      limb_buffer()
     {
       assign(other.view());
     }
 
     //! \brief Takes `other`'s limbs, leaving it empty. \param[in,out] other The buffer.
-    constexpr limb_buffer(limb_buffer&& other) noexcept
+    constexpr limb_buffer(limb_buffer&& other) noexcept :
+      limb_buffer()
     {
       take(other);
     }
@@ -307,19 +313,23 @@ namespace algebraical::natural {
     {
       size_ = other.size_;
       if (other.heap_ != nullptr) {
-        heap_           = std::exchange(other.heap_, nullptr);
-        capacity_       = std::exchange(other.capacity_, inline_capacity);
+        heap_           = other.heap_;
+        capacity_       = other.capacity_;
+        other.heap_     = nullptr;
+        other.capacity_ = inline_capacity;
       }
       else {
-        local_ = other.local_;
+        local_[0] = other.local_[0];
+        local_[1] = other.local_[1];
       }
       other.size_ = 0;
     }
 
-    limb*                              heap_     {nullptr};           //!< The heap storage, or none.
-    std::size_t                        size_     {0};                 //!< The count of limbs.
-    std::size_t                        capacity_ {inline_capacity};   //!< The count held without allocating.
-    std::array<limb, inline_capacity>  local_    {};                  //!< The limbs, while they fit.
+    // Initialised by the default constructor, which every other one delegates to.
+    limb*                             heap_;     //!< The heap storage, or none.
+    std::size_t                       size_;     //!< The count of limbs.
+    std::size_t                       capacity_; //!< The count held without allocating.
+    std::array<limb, inline_capacity> local_;    //!< The limbs, while they fit.
   };
 } // namespace algebraical::natural
 
