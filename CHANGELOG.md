@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.3 — 2026-12-21
+
 ### Added
 
 - **The self-initialising quadratic sieve (SIQS)** (`ntheory/qs.hpp`), wired into `factor` beside ECM: Knuth and
