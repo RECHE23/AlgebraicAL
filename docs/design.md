@@ -57,7 +57,7 @@ license, and **usable during compilation**. A factorisation, a resultant or a Gr
 | `ntheory` | `algebraical::ntheory` | PARI, FLINT | SymPy, CPython |
 | `rational` | `algebraical` | GMP's `mpq` | `fractions.Fraction` |
 | `real` | `algebraical::real` | MPFR, Arb | mpmath at higher precision |
-| `field` | `algebraical::field` | FLINT, NTL | python-flint, brute force for small fields |
+| `field` | `algebraical` | FLINT, NTL | SymPy, brute force for small moduli |
 | `poly` | `algebraical::poly` | FLINT, NTL | SymPy, python-flint |
 | `matrix` | `algebraical::matrix` | FLINT, LinBox | SymPy |
 
@@ -128,12 +128,31 @@ Pohlig–Hellman over the primes `q` of the base's order, each digit by baby ste
 `√q` powers, so that it stays `constexpr`) up to `q = 2^32`, by Pollard's rho with Floyd's cycle finding past it.
 Segmented sieves, Cipolla and the arithmetic functions beyond φ and μ come next.
 
+### `field`
+
+`zmod` is a value type, as `integer` and `rational` are, in namespace `algebraical` (not `algebraical::field`, which
+would collide with the `field` concept to come). Each residue carries its modulus: an expression reads as with a
+number, and mixing moduli is an error the type catches rather than a silent reduction modulo one of them. The
+residue is held as its plain value, not in Montgomery's form: one product of two residues is one product and one
+division either way, and the conversion into the form would cost as much again. Montgomery's form pays when many
+products share one modulus, so it stays where they do: `pow` (through `pow_mod`), and the kernels of the layers above,
+which will run on `montgomery_ring` and `division_ring` directly over arrays of residues rather than on `zmod`, whose
+copies of the modulus would weigh on a polynomial's every coefficient.
+
+A square root modulo any `n` factors it; modulo each `p^k`, `a = p^v · u` with `u` a unit has a root only for `v`
+even, `p^(v/2)` times a root of `u` modulo `p^(k − v)`. That one comes from Tonelli–Shanks modulo `p`, lifted by
+Newton's iteration (each step doubling the exponent, `2r` a unit) for an odd `p`; modulo `2^k` a unit has a root
+only when it is 1 modulo 8 (from `k = 3`), and a root `r` modulo `2^i` gives one modulo `2^(i + 1)`, `r` or
+`r + 2^(i − 1)`. The CRT joins the prime powers; the root returned is the smaller of it and its opposite, so modulo a
+prime the same as `sqrt_mod`'s.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
-   extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
+2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
+   `poly`, whose irreducible polynomials they need); the `ring` and `field` concepts the algorithms are written
+   against (`zmod` is in).
 3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then
    division and pseudo-division, subresultant and modular GCD, square-free decomposition, factorisation over GF(p)
    (Cantor–Zassenhaus) and over Z (Hensel lifting, then van Hoeij with LLL), resultants, real root isolation

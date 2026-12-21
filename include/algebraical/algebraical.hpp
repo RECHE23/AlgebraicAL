@@ -6,6 +6,7 @@
 #define ALGEBRAICAL_ALGEBRAICAL_HPP
 
 #include "core/core.hpp"
+#include "field/field.hpp"
 #include "integer/integer.hpp"
 #include "ntheory/ntheory.hpp"
 #include "rational/rational.hpp"

@@ -12,6 +12,7 @@
 //   totient n | moebius n                         φ(n) | μ(n)
 //   divisors n                                    the divisors, ascending
 //   sqrtmod a p                                   the smaller square root of a modulo the prime p, or `none`
+//   zsqrt a n                                     a square root of a modulo any n, in [0, n/2], or `none`
 //   crt r1 m1 r2 m2 …                             the combined residue and modulus, or `none`
 //   sieve n                                       the count and the sum of the primes up to n
 //   order a n | isroot a n                        the multiplicative order | 1 or 0, a primitive root
@@ -27,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include <algebraical/field/field.hpp>
 #include <algebraical/ntheory/ntheory.hpp>
 
 namespace {
@@ -118,6 +120,10 @@ namespace {
     if (op == "log") {
       const std::optional<integer> log {nt::discrete_log(n, m, integer {f.at(3)})};
       return log ? log->to_string() : "none";
+    }
+    if (op == "zsqrt") {
+      const std::optional<algebraical::zmod> root {sqrt(algebraical::zmod {n, m})};
+      return root ? root->value().to_string() : "none";
     }
     if (op == "sqrtmod") {
       const std::optional<integer> root {nt::sqrt_mod(n, m)};

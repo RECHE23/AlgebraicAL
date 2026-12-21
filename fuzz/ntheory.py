@@ -6,7 +6,9 @@ above the trial-division bound of 1000, repeated factors, squares and higher pow
 pseudoprimes, moduli with a deep 2-adic order for the square roots, systems of congruences with shared factors, and the
 multiplicative group: orders, primitive roots and discrete logarithms modulo primes, prime powers, twice them, powers
 of two and products, the groups' primes below 2^32 so that SymPy answers quickly; a base that shares a factor with
-the modulus is checked by brute force below 5000, where SymPy fails.
+the modulus is checked by brute force below 5000, where SymPy fails. Square roots modulo any n (the field layer's
+zmod) are checked as roots, in [0, n/2], and against SymPy's is_quad_residue when there is none, on values that share
+a prime power with n among others.
 Factorisations are kept within quick reach: Pollard's rho on one limb, the self-initialising quadratic sieve up to
 290 bits (with an ECM pretest past 165 bits) and the elliptic-curve method past it, checked against SymPy on smaller
 composites and against known prime products up to 300 bits across every threshold.
@@ -72,6 +74,37 @@ def candidate(rng):
 def smallest_root(a, p):
     roots = sqrt_mod(a, p, all_roots=True)
     return str(min(roots)) if roots else "none"
+
+
+class SquareRoot:
+    """The expected answer to `zsqrt a n`: any root of a modulo n in [0, n/2], or none when a is no square."""
+
+    def __init__(self, a, n):
+        self.a, self.n = a % n, n
+        self.exists = sympy.ntheory.residue_ntheory.is_quad_residue(self.a, n)
+
+    def matches(self, got):
+        if got == "none" or not self.exists:
+            return got == "none" and not self.exists
+        r = int(got)
+        return 0 <= r <= self.n // 2 and (r * r - self.a) % self.n == 0
+
+    def __str__(self):
+        return f"a root of {self.a} modulo {self.n} in [0, n/2]" if self.exists else "none"
+
+
+def square_root_case(rng):
+    n = composite(rng) if rng.randrange(2) else rng.choice([2 ** rng.randrange(1, 140), rng.randrange(1, 5000),
+                                                             prime(rng, 40) ** rng.randrange(1, 5)])
+    kind = rng.randrange(4)
+    a = rng.randrange(n)
+    if kind > 0:
+        r = rng.randrange(n)
+        if kind > 1:  # a root sharing a prime power with n: a not a unit
+            p = rng.choice(list(factorint(n)) or [1])
+            r *= p ** rng.randrange(1, 4)
+        a = r * r * (rng.choice(list(factorint(n)) or [1]) if kind == 3 else 1)
+    return f"zsqrt {a} {n}", SquareRoot(a, n)
 
 
 def group_modulus(rng):
@@ -152,8 +185,8 @@ def known_factor_case(rng):
 
 def make_case(rng):
     op = rng.choice(["isprime", "isprime", "isprime", "next", "prev", "jacobi", "kronecker", "factor", "factor",
-                     "power", "totient", "moebius", "divisors", "sqrtmod", "sqrtmod", "crt", "sieve", "order",
-                     "isroot", "root", "log", "log"])
+                     "power", "totient", "moebius", "divisors", "sqrtmod", "sqrtmod", "zsqrt", "zsqrt", "crt",
+                     "sieve", "order", "isroot", "root", "log", "log"])
     if op in ("order", "isroot", "root", "log"):
         return group_case(rng, op)
     if op == "isprime":
@@ -191,6 +224,8 @@ def make_case(rng):
                 nextprime(rng.randrange(2, 3000)) ** rng.randrange(1, 3) for _ in range(rng.randrange(1, 4)))
             return f"divisors {n}", " ".join(str(d) for d in sympy.divisors(n))
         return f"{op} {n}", str(totient(n) if op == "totient" else mobius(n))
+    if op == "zsqrt":
+        return square_root_case(rng)
     if op == "sqrtmod":
         p = rng.choice([prime(rng, rng.choice([2, 8, 31, 64, 65, 127])), 998244353, 2013265921, 18446744069414584321,
                         3 * 2**30 + 1])
@@ -244,10 +279,10 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if got != expected:
+            if not (expected.matches(got) if isinstance(expected, SquareRoot) else got == expected):
                 print(f"fuzz/ntheory.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
-                print(f"  expected: {expected[:4000]}")
+                print(f"  expected: {str(expected)[:4000]}")
                 print(f"  got:      {got[:4000]}")
                 return 1
         done += len(cases)

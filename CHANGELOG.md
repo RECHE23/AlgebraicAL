@@ -7,6 +7,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **The field layer begins: `algebraical::zmod`** (`field/zmod.hpp`, `field/functions.hpp`), a residue modulo any
+  positive `n`, an element of `Z/nZ` (of `GF(p)` modulo a prime) that carries its modulus: the ring operators, also
+  with integers, division by a unit, `inverse`, `pow` (in Montgomery's form for an odd modulus, negative exponents
+  too), construction from a rational, and an error for residues of two moduli. `sqrt` takes any modulus: Tonelli–Shanks
+  modulo each prime, Hensel's lifting to its power (bit by bit modulo `2^k`), values that share primes with `n`, then
+  the CRT. `order`, `is_primitive_root` and `log` reach the multiplicative group. `constexpr`, tested against brute
+  force below 300 and fuzzed against SymPy on composite moduli.
+
 ## 2026.12.3 — 2026-12-21
 
 ### Added

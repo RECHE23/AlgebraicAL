@@ -24,8 +24,8 @@ written yet.
 | `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
-| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | quadratic sieve in |
-| `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
+| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
+| `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
 | `real` | correctly rounded multiprecision floats, balls | planned |
@@ -122,6 +122,25 @@ In `algebraical::ntheory`:
 namespace nt = algebraical::ntheory;
 static_assert(nt::is_prime((algebraical::integer {1} << 61U) - 1));
 static_assert(nt::factor(algebraical::integer {600851475143}).back().prime == 6857);
+```
+
+## The field layer
+
+In `algebraical`:
+
+- **`algebraical::zmod`**: a residue modulo any positive `n`, its value in `[0, n)`: an element of `Z/nZ`, of the
+  field `GF(p)` when `n` is prime. It carries its modulus, so it reads as a number (`x * y + 1`, `x / y`, `x == 3`);
+  residues of two moduli in one operation throw `std::domain_error`, as does division by a non-unit. It is made from
+  an integer or a rational (the numerator times the denominator's inverse).
+- **Functions:** `inverse`, `pow` (in Montgomery's form for an odd modulus; negative exponents power the inverse),
+  `sqrt` for any modulus (Tonelli–Shanks modulo each prime, Hensel's lifting to its power, the 2-adic case bit by bit,
+  values sharing primes with `n` too, then the CRT: the smaller root modulo a prime, a root in `[0, n/2]` otherwise),
+  `order`, `is_primitive_root`, `log` (the least exponent, as `discrete_log`).
+
+```cpp
+using algebraical::zmod;
+static_assert(pow(*sqrt(zmod(121, 504)), 2) == 121);
+static_assert(zmod(algebraical::rational(1, 3), 7) == 5);
 ```
 
 ## Using it
