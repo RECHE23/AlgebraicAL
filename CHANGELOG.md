@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **The multiplicative group modulo `n`** (`ntheory/multiplicative.hpp`, and in Python): `multiplicative_order`,
+  `is_primitive_root`, `primitive_root` (the least, or nothing when the group is not cyclic) and `discrete_log`, the
+  least `x` with `base^x ≡ a (mod n)` for any modulus and any base, coprime to `n` or not. The logarithm splits by the
+  CRT over the prime powers of `n` and by Pohlig–Hellman over the primes of the base's order, each digit by baby steps
+  and giant steps up to 2^32 and by Pollard's rho past it: a 40-bit prime order in about a second. Fuzzed against
+  SymPy, and against brute force for the bases SymPy cannot take.
+
 ### Changed
 
 - **`pow_mod` and Baillie–PSW run in Montgomery's form** for an odd modulus up to 28 limbs: products reduced by

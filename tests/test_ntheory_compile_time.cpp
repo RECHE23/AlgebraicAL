@@ -27,12 +27,32 @@ namespace {
            nt::sqrt_mod(integer {100}, p) == integer {10} && nt::totient(integer {1000000}) == 400000;
   }
 
+  // 7681 = 15 · 2^9 + 1 has the least primitive root 17: the logarithm of 17^1234 back, by Pohlig–Hellman over 2^9,
+  // 3 and 5.
+  constexpr bool logarithm()
+  {
+    const integer p {7681};
+    return nt::primitive_root(p) == integer {17} &&
+           nt::discrete_log(algebraical::pow_mod(integer {17}, integer {1234}, p), integer {17}, p) == integer {1234};
+  }
+
+  // A base sharing a factor with the modulus; an order.
+  constexpr bool orders()
+  {
+    return nt::discrete_log(integer {8}, integer {2}, integer {12}) == integer {3} &&
+           nt::multiplicative_order(integer {2}, integer {1009}) == integer {504};
+  }
+
   static_assert(mersenne());
   static_assert(small_results());
+  static_assert(logarithm());
+  static_assert(orders());
 } // namespace
 
 TEST(ntheory_compile_time)
 {
   EXPECT(mersenne());
   EXPECT(small_results());
+  EXPECT(logarithm());
+  EXPECT(orders());
 }

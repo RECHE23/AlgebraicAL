@@ -24,7 +24,7 @@ written yet.
 | `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
-| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM), Jacobi, modular square roots, CRT, sieve | ECM in |
+| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | logarithms in |
 | `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
@@ -111,6 +111,10 @@ In `algebraical::ntheory`:
   limb and Lenstra's elliptic-curve method past it, whose cost follows the factor found: on average 0.1 s for a factor
   of 15 digits, 1.5 s for 20, 10 s for 25), `perfect_power`, `totient`, `moebius`, `divisors`.
 - **Modular:** `sqrt_mod` (Tonelli–Shanks modulo a prime), `crt` (any moduli, coprime or not).
+- **The multiplicative group modulo `n`:** `multiplicative_order`, `is_primitive_root`, `primitive_root` (the least),
+  `discrete_log` (the least `x` with `base^x ≡ a (mod n)`, for any modulus and any base: the CRT over the prime powers
+  of `n`, Pohlig–Hellman over the primes of the base's order, baby steps and giant steps for each digit, Pollard's rho
+  past 2^32; its time the square root of the largest such prime).
 
 ```cpp
 namespace nt = algebraical::ntheory;
@@ -129,6 +133,7 @@ from algebraical import integer, ntheory, rational
 ntheory.factor(2**64 + 1)                      # {274177: 1, 67280421310721: 1}
 ntheory.is_prime(2**127 - 1)                   # True
 ntheory.crt([2, 3, 2], [3, 5, 7])              # (23, 105)
+ntheory.discrete_log(13, 3, 998244353)         # 834170439, the least x with 3^x ≡ 13
 rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 integer.iroot(10**100, 7)                      # 193069772888325
 ```

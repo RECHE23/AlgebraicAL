@@ -146,5 +146,38 @@ class TestModular(unittest.TestCase):
             self.assertEqual(ntheory.crt(residues, moduli), None if found is None else (found, lcm))
 
 
+class TestGroup(unittest.TestCase):
+    def test_small(self):
+        for n in range(1, 30):
+            units = [a for a in range(n) if math.gcd(a, n) == 1]
+            orders = {}
+            for a in units:
+                k, x = 1, a % n
+                while x != 1 % n:
+                    x, k = x * a % n, k + 1
+                orders[a] = k
+                self.assertEqual(ntheory.multiplicative_order(a, n), k)
+                self.assertEqual(ntheory.is_primitive_root(a, n), k == len(units))
+            roots = [a for a in units if orders[a] == len(units)]
+            self.assertEqual(ntheory.primitive_root(n), 0 if n == 1 else (roots[0] if roots else None))
+            for a in range(n):
+                for b in range(n):
+                    found = next((x for x in range(2 * n + 2) if pow(b, x, n) == a), None)
+                    self.assertEqual(ntheory.discrete_log(a, b, n), found)
+
+    def test_large(self):
+        p = 2**127 - 1
+        g = ntheory.primitive_root(2**61 - 1)
+        self.assertEqual(g, 37)
+        x = 1234567890123456789
+        self.assertEqual(ntheory.discrete_log(pow(3, x, 998244353), 3, 998244353), x % 998244352)
+        self.assertEqual(ntheory.multiplicative_order(2, p), 127)
+        self.assertIsNone(ntheory.primitive_root(2**20))
+        with self.assertRaises(ValueError):
+            ntheory.multiplicative_order(2, 4)
+        with self.assertRaises(ValueError):
+            ntheory.discrete_log(1, 2, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

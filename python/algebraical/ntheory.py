@@ -1,9 +1,13 @@
 """Number theory on Python's ``int``: primality (Miller–Rabin with a deterministic set of bases below 2**64,
-Baillie–PSW above), the primes, factorisation (trial division, perfect powers, Pollard–Brent), the arithmetic
-functions, the Jacobi and Kronecker symbols, square roots modulo a prime and the Chinese remainder theorem.
+Baillie–PSW above), the primes, factorisation (trial division, perfect powers, Pollard–Brent on one limb, the
+elliptic-curve method past it), the arithmetic functions, the Jacobi and Kronecker symbols, square roots modulo a
+prime, the Chinese remainder theorem, and the multiplicative group modulo ``n``: orders, primitive roots and discrete
+logarithms.
 
-``factor`` is quick while the second-largest prime factor stays below about 2**50 and slow past it (the
-elliptic-curve method is to come); it runs without the GIL, so other threads keep going meanwhile.
+``factor`` takes about 0.1 s for a factor of 15 digits, 1.5 s for 20 and 10 s for 25 (the second-largest prime factor
+decides). The orders, primitive roots and logarithms factor ``n`` and the ``p − 1`` of its primes; a logarithm takes
+the square root of the largest prime of the base's order in time. All run without the GIL, so other threads keep going
+meanwhile.
 """
 from collections.abc import Iterable
 from typing import Optional, SupportsIndex
@@ -11,7 +15,8 @@ from typing import Optional, SupportsIndex
 from algebraical import _algebraical
 
 __all__ = ["is_prime", "next_prime", "prev_prime", "primes_up_to", "jacobi", "kronecker", "factor", "perfect_power",
-           "totient", "moebius", "divisors", "sqrt_mod", "crt"]
+           "totient", "moebius", "divisors", "sqrt_mod", "crt", "multiplicative_order", "is_primitive_root",
+           "primitive_root", "discrete_log"]
 
 
 def is_prime(n: SupportsIndex) -> bool:
@@ -120,3 +125,41 @@ def crt(residues: Iterable[SupportsIndex], moduli: Iterable[SupportsIndex]) -> O
     if len(residues) != len(moduli):
         raise ValueError("crt: as many residues as moduli are needed")
     return _algebraical.crt(list(zip(residues, moduli)))
+
+
+def multiplicative_order(a: SupportsIndex, n: SupportsIndex) -> int:
+    """Return the multiplicative order of ``a`` modulo ``n``: the least ``k > 0`` with ``a**k ≡ 1 (mod n)``; 1 modulo 1.
+
+    Raises:
+        ValueError: ``n`` is not positive, or ``a`` shares a factor with it.
+    """
+    return _algebraical.multiplicative_order(a, n)
+
+
+def is_primitive_root(a: SupportsIndex, n: SupportsIndex) -> bool:
+    """Return whether ``a`` is a primitive root modulo ``n``: coprime to ``n``, of order ``totient(n)``.
+
+    Raises:
+        ValueError: ``n`` is not positive.
+    """
+    return _algebraical.is_primitive_root(a, n)
+
+
+def primitive_root(n: SupportsIndex) -> Optional[int]:
+    """Return the least primitive root modulo ``n`` (0 modulo 1), or ``None`` when there is none: one exists exactly
+    for 1, 2, 4, ``p**k`` and ``2 * p**k``, ``p`` an odd prime.
+
+    Raises:
+        ValueError: ``n`` is not positive.
+    """
+    return _algebraical.primitive_root(n)
+
+
+def discrete_log(a: SupportsIndex, base: SupportsIndex, n: SupportsIndex) -> Optional[int]:
+    """Return the least ``x >= 0`` with ``base**x ≡ a (mod n)``, for any modulus and any base (coprime to ``n`` or
+    not), or ``None`` when there is none. SymPy's ``discrete_log(n, a, base)`` takes the modulus first.
+
+    Raises:
+        ValueError: ``n`` is not positive.
+    """
+    return _algebraical.discrete_log(a, base, n)

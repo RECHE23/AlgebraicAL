@@ -108,13 +108,22 @@ one limb and by the elliptic-curve method past it: Montgomery curves in Suyama's
 1 by Montgomery's ladder with a GCD every 64 primes (a batch that reaches every factor at once is walked again prime
 by prime), stage 2 by the standard continuation with `D = 2310` and every point normalised by batch inversion (one
 product a prime), residues in Montgomery's form (`algebraical::detail::montgomery_ring`, the interleaved CIOS
-product). The quadratic sieve comes next; then discrete logarithms, primitive roots, Cipolla and the arithmetic
-functions beyond φ and μ.
+product).
+
+The multiplicative group modulo `n` rests on the factors of `n` and of the `p − 1` of its primes, so on `factor`:
+the group's order, from which an element's order comes by taking each prime out while the power stays 1. A discrete
+logarithm to a base sharing primes with `n` tries the powers below `n`'s bit length one by one; past them, the base's
+powers hold all of `n`'s part on its primes, which divides out, and the base is coprime to what remains. A coprime
+base's logarithm splits by the CRT over the prime powers `p^k` of `n`, whose groups are cyclic but at 2, so that a
+value of order dividing the base's is one of its powers (at 2, baby steps and giant steps decide it); each splits by
+Pohlig–Hellman over the primes `q` of the base's order, each digit by baby steps and giant steps (a sorted table of
+`√q` powers, so that it stays `constexpr`) up to `q = 2^32`, by Pollard's rho with Floyd's cycle finding past it.
+The quadratic sieve comes next; then Cipolla and the arithmetic functions beyond φ and μ.
 
 ### Later layers, in order
 
-1. `ntheory`, its second part: the quadratic sieve; discrete logarithms, primitive roots, segmented sieves (ECM is
-   in).
+1. `ntheory`, its second part: the quadratic sieve; segmented sieves (ECM, discrete logarithms and primitive roots
+   are in).
 2. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
    extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
 3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then

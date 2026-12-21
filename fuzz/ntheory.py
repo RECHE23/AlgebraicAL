@@ -3,7 +3,10 @@
 Each case is one line of fuzz/ntheory_driver.cpp's format (see the comment at the top of that file). The operands are
 random and adversarial: primes and composites from one bit to a few hundred, products of chosen primes (many just
 above the trial-division bound of 1000, repeated factors, squares and higher powers), Carmichael numbers and strong
-pseudoprimes, moduli with a deep 2-adic order for the square roots, and systems of congruences with shared factors.
+pseudoprimes, moduli with a deep 2-adic order for the square roots, systems of congruences with shared factors, and the
+multiplicative group: orders, primitive roots and discrete logarithms modulo primes, prime powers, twice them, powers
+of two and products, the groups' primes below 2^32 so that SymPy answers quickly; a base that shares a factor with
+the modulus is checked by brute force below 5000, where SymPy fails.
 Factorisations are kept within quick reach (every prime factor but the largest below 2^48): Pollard's rho on one
 limb, the elliptic-curve method past it, on products of two or three primes of 33 to 48 bits among others.
 
@@ -21,7 +24,8 @@ import sys
 try:
     import sympy
     from sympy.functions.combinatorial.numbers import jacobi_symbol, mobius, totient
-    from sympy.ntheory import factorint, isprime, nextprime, perfect_power, prevprime, primerange, sqrt_mod
+    from sympy.ntheory import (discrete_log, factorint, is_primitive_root, isprime, n_order, nextprime, perfect_power,
+                               prevprime, primerange, primitive_root, sqrt_mod)
     from sympy.ntheory.modular import solve_congruence
 except ImportError:  # pragma: no cover
     sympy = None
@@ -69,9 +73,72 @@ def smallest_root(a, p):
     return str(min(roots)) if roots else "none"
 
 
+def group_modulus(rng):
+    # A modulus whose group's primes stay below 2^32: primes and their powers, twice them, powers of two, products.
+    kind = rng.randrange(6)
+    if kind == 0:
+        return prime(rng, rng.choice([2, 8, 16, 24, 32, 33]))
+    if kind == 1:  # 2^k · c + 1, prime: a smooth group of 2^40 to 2^64 elements
+        while True:
+            p = (rng.randrange(1, 1 << 16) << rng.randrange(24, 48)) + 1
+            if isprime(p):
+                return p
+    if kind == 2:
+        p = prime(rng, rng.choice([2, 4, 8, 12]))
+        return p ** rng.randrange(2, 6) * rng.choice([1, 1, 2])
+    if kind == 3:
+        return 1 << rng.randrange(1, 70)
+    if kind == 4:
+        return math.prod(prime(rng, rng.randrange(2, 24)) for _ in range(rng.randrange(2, 4)))
+    return rng.randrange(2, 1 << 32)
+
+
+def least_log(a, b, n):
+    # The least x with b^x ≡ a (mod n), by brute force: the powers repeat within n steps of the first n.
+    power = 1 % n
+    for x in range(2 * n + 2):
+        if power == a % n:
+            return str(x)
+        power = power * b % n
+    return "none"
+
+
+def group_case(rng, op):
+    n = group_modulus(rng)
+    a = rng.randrange(-n, 2 * n)
+    if op == "order":
+        return f"order {a} {n}", str(n_order(a % n, n)) if math.gcd(a, n) == 1 else "error: domain"
+    if op == "isroot":
+        if rng.randrange(2):
+            root = primitive_root(n)
+            a = root if root is not None else a
+        return f"isroot {a} {n}", "1" if math.gcd(a, n) == 1 and is_primitive_root(a % n, n) else "0"
+    if op == "root":
+        root = primitive_root(n)
+        return f"root {n}", str(root) if root is not None else "none"
+    b = rng.randrange(-n, 2 * n)
+    if rng.randrange(3) == 0:  # a base that shares a factor with a small modulus
+        n = rng.randrange(2, 5000)
+        b = rng.randrange(n) * math.gcd(n, rng.choice([2, 6, 30, n]))
+        a = pow(b, rng.randrange(40), n) if rng.randrange(2) else rng.randrange(n)
+        return f"log {a} {b} {n}", least_log(a, b, n)
+    while math.gcd(b, n) != 1:
+        b += 1
+    if rng.randrange(3):
+        a = pow(b, rng.getrandbits(n.bit_length() + 2), n)
+    try:
+        expected = str(discrete_log(n, a % n, b % n))
+    except ValueError:
+        expected = "none"
+    return f"log {a} {b} {n}", expected
+
+
 def make_case(rng):
     op = rng.choice(["isprime", "isprime", "isprime", "next", "prev", "jacobi", "kronecker", "factor", "factor",
-                     "power", "totient", "moebius", "divisors", "sqrtmod", "sqrtmod", "crt", "sieve"])
+                     "power", "totient", "moebius", "divisors", "sqrtmod", "sqrtmod", "crt", "sieve", "order",
+                     "isroot", "root", "log", "log"])
+    if op in ("order", "isroot", "root", "log"):
+        return group_case(rng, op)
     if op == "isprime":
         n = candidate(rng) * rng.choice([1, 1, 1, -1])
         return f"isprime {n}", "1" if isprime(n) else "0"

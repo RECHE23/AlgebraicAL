@@ -14,6 +14,9 @@
 //   sqrtmod a p                                   the smaller square root of a modulo the prime p, or `none`
 //   crt r1 m1 r2 m2 …                             the combined residue and modulus, or `none`
 //   sieve n                                       the count and the sum of the primes up to n
+//   order a n | isroot a n                        the multiplicative order | 1 or 0, a primitive root
+//   root n                                        the least primitive root, or `none`
+//   log a b n                                     the least x with b^x ≡ a (mod n), or `none`
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -82,6 +85,10 @@ namespace {
       const nt::integer_power power {nt::perfect_power(n)};
       return power.base.to_string() + " " + std::to_string(power.exponent);
     }
+    if (op == "root") {
+      const std::optional<integer> root {nt::primitive_root(n)};
+      return root ? root->to_string() : "none";
+    }
     if (op == "totient") {
       return nt::totient(n).to_string();
     }
@@ -101,6 +108,16 @@ namespace {
     }
     if (op == "kronecker") {
       return std::to_string(nt::kronecker(n, m));
+    }
+    if (op == "order") {
+      return nt::multiplicative_order(n, m).to_string();
+    }
+    if (op == "isroot") {
+      return nt::is_primitive_root(n, m) ? "1" : "0";
+    }
+    if (op == "log") {
+      const std::optional<integer> log {nt::discrete_log(n, m, integer {f.at(3)})};
+      return log ? log->to_string() : "none";
     }
     if (op == "sqrtmod") {
       const std::optional<integer> root {nt::sqrt_mod(n, m)};

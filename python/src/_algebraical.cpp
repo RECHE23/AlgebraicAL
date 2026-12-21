@@ -443,6 +443,36 @@ namespace {
                       });
   }
 
+  integer multiplicative_order(const integer& a,
+                               const integer& n)
+  {
+    return translated([&] { return computed(true, [&] { return nt::multiplicative_order(a, n); }); });
+  }
+
+  bool is_primitive_root(const integer& a,
+                         const integer& n)
+  {
+    return translated([&] { return computed(true, [&] { return nt::is_primitive_root(a, n); }); });
+  }
+
+  PyObject* primitive_root(const integer& n)
+  {
+    return translated([&] {
+                        const std::optional<integer> root {computed(true, [&] { return nt::primitive_root(n); })};
+                        return root ? to_python(*root) : Py_NewRef(Py_None);
+                      });
+  }
+
+  PyObject* discrete_log(const integer& a,
+                         const integer& base,
+                         const integer& n)
+  {
+    return translated([&] {
+                        const std::optional<integer> log {computed(true, [&] { return nt::discrete_log(a, base, n); })};
+                        return log ? to_python(*log) : Py_NewRef(Py_None);
+                      });
+  }
+
   // The CRT of the pairs (residue, modulus) of an iterable: (residue, modulus), or None when they contradict.
   PyObject* crt(PyObject* pairs)
   {
@@ -498,4 +528,9 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&divisors>("divisors", "divisors(n) -> list[int]", sb::arg("n"));
   m.def<&sqrt_mod>("sqrt_mod", "sqrt_mod(a, p) -> int | None", sb::arg("a"), sb::arg("p"));
   m.def<&crt>("crt", "crt(pairs) -> (int, int) | None", sb::arg("pairs"));
+  m.def<&multiplicative_order>("multiplicative_order", "multiplicative_order(a, n) -> int", sb::arg("a"), sb::arg("n"));
+  m.def<&is_primitive_root>("is_primitive_root", "is_primitive_root(a, n) -> bool", sb::arg("a"), sb::arg("n"));
+  m.def<&primitive_root>("primitive_root", "primitive_root(n) -> int | None", sb::arg("n"));
+  m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
+                       sb::arg("n"));
 }
