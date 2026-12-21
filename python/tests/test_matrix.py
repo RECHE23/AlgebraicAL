@@ -101,5 +101,36 @@ class MatrixTest(unittest.TestCase):
             matrix.det([[1]], modulus=0)
 
 
+class LatticeTest(unittest.TestCase):
+    def test_hermite_smith(self):
+        rng = random.Random(8)
+        for _ in range(60):
+            rows, columns = rng.randint(1, 5), rng.randint(1, 5)
+            a = random_matrix(rng, rows, columns, rng.randint(0, min(rows, columns)))
+            h, u = matrix.hermite_with_transform(a)
+            self.assertEqual(h, matrix.hermite(a))
+            self.assertEqual(mul(u, a), h)
+            self.assertIn(cofactor(u), (1, -1))
+            s = matrix.smith(a)
+            diagonal = [s[k][k] for k in range(min(rows, columns))]
+            self.assertEqual(sum(1 for x in diagonal if x), matrix.rank(a))
+            for x, y in zip(diagonal, diagonal[1:]):
+                self.assertTrue(x == 0 and y == 0 or x and y % x == 0)
+        self.assertEqual(matrix.smith([[2, 0], [0, 3]]), [[1, 0], [0, 6]])
+
+    def test_lll(self):
+        knapsack = [[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]]
+        self.assertEqual(matrix.lll(knapsack), [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]])
+        b, u = matrix.lll_with_transform(knapsack, delta="99/100")
+        self.assertEqual(mul(u, knapsack), b)
+        self.assertEqual(b, matrix.lll(knapsack, Fraction(99, 100)))
+        with self.assertRaises(ValueError):
+            matrix.lll([[1, 2], [2, 4]])
+        with self.assertRaises(ValueError):
+            matrix.lll(knapsack, delta=Fraction(1, 4))
+        with self.assertRaises(TypeError):
+            matrix.hermite([[Fraction(1, 2)]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 """Exact linear algebra: products, determinants, ranks, reduced row echelon forms, kernels, inverses and solutions of
-linear systems.
+linear systems; over the integers, the Hermite and Smith normal forms and the LLL reduction of lattice bases.
 
 A matrix is a sequence of its rows, each a sequence of entries, all of one length (``[[1, 2], [3, 4]]``; ``[]`` is the
 0 × 0 matrix). The ring follows from the arguments, as in :mod:`algebraical.poly`:
@@ -14,6 +14,7 @@ A matrix is a sequence of its rows, each a sequence of entries, all of one lengt
     matrix.inverse([[2, 1], [1, 3]])                       # [[Fraction(3, 5), Fraction(-1, 5)], [...]]
     matrix.kernel([[1, 2, 3], [4, 5, 6]])                  # [[Fraction(1, 1), Fraction(-2, 1), Fraction(1, 1)]]
     matrix.det([[1, 2], [3, 4]], modulus=7)                # 5
+    matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]
 
 Rows of different lengths, or shapes that do not fit, raise ``ValueError``; so does a singular matrix where a regular
 one is needed, and a pivot that is not a unit modulo a composite.
@@ -31,7 +32,8 @@ Entry = Union[Rational, int, float, Decimal, str]
 Rows = Iterable[Iterable[Entry]]
 Matrix = list[list[Any]]  # list[list[int]] over the integers and the residues, list[list[Fraction]] over the rationals
 
-__all__ = ["mul", "det", "rank", "rref", "kernel", "inverse", "solve"]
+__all__ = ["mul", "det", "rank", "rref", "kernel", "inverse", "solve", "hermite", "hermite_with_transform", "smith",
+           "lll", "lll_with_transform"]
 
 _INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
 
@@ -145,3 +147,51 @@ def solve(a: Rows, b: Union[Rows, Iterable[Entry]], modulus: Optional[SupportsIn
     ring = _Ring((a, right), modulus, field=True)  # type: ignore[arg-type]
     out = ring.matrix(_algebraical.mat_solve(ring.kind, ring.modulus, *ring.inputs))
     return [row[0] for row in out] if vector else out
+
+
+def _integers(a: Iterable[Iterable[SupportsIndex]]) -> list[list[int]]:
+    return [[operator.index(c) for c in row] for row in a]
+
+
+def hermite(a: Iterable[Iterable[SupportsIndex]]) -> list[list[int]]:
+    """Return the Hermite normal form of an integer matrix, the row echelon form of its row lattice: each pivot
+    positive, the entries above it in ``[0, pivot)``, the zero rows last. Two matrices have one row lattice exactly
+    when their forms are equal."""
+    return _algebraical.mat_hermite(_integers(a), False)  # type: ignore[no-any-return]
+
+
+def hermite_with_transform(a: Iterable[Iterable[SupportsIndex]]) -> tuple[list[list[int]], list[list[int]]]:
+    """Return ``(h, u)``: the Hermite normal form and a unimodular ``u`` with ``u · a = h``."""
+    return _algebraical.mat_hermite(_integers(a), True)  # type: ignore[no-any-return]
+
+
+def smith(a: Iterable[Iterable[SupportsIndex]]) -> list[list[int]]:
+    """Return the Smith normal form of an integer matrix: diagonal, ``d_1 | d_2 | …`` nonnegative (the invariant
+    factors, then zeros)."""
+    return _algebraical.mat_smith(_integers(a))
+
+
+def _delta(delta: Union[Rational, int, str]) -> Fraction:
+    return _fraction(delta)  # type: ignore[arg-type]
+
+
+def lll(a: Iterable[Iterable[SupportsIndex]], delta: Union[Rational, str] = Fraction(3, 4)) -> list[list[int]]:
+    """Return the LLL-reduced basis of the lattice spanned by the rows of ``a`` (exact integer arithmetic, Cohen's
+    algorithm 2.6.7): size-reduced and satisfying Lovász's condition with ``delta``.
+
+    Raises:
+        ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
+    """
+    d = _delta(delta)
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, False)  # type: ignore[no-any-return]
+
+
+def lll_with_transform(a: Iterable[Iterable[SupportsIndex]],
+                       delta: Union[Rational, str] = Fraction(3, 4)) -> tuple[list[list[int]], list[list[int]]]:
+    """Return ``(b, u)``: the LLL-reduced basis and the unimodular ``u`` with ``u · a = b``.
+
+    Raises:
+        ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
+    """
+    d = _delta(delta)
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, True)  # type: ignore[no-any-return]

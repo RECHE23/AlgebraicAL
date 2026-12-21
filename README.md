@@ -28,7 +28,7 @@ written yet.
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
-| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems in |
+| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, balls | planned |
 
 ## Quick start
@@ -182,11 +182,17 @@ const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x
 - **Over a field (Q, GF(p)):** `rref` (the reduced row echelon form and its pivot columns), `rank`, `determinant`,
   `kernel` (a basis as columns), `inverse` and `solve` (`A · X = B`). Modulo a composite they work until a pivot is
   not a unit, which throws. `trace` over every ring.
+- **Lattices over Z:** `hermite_form` (the row Hermite normal form, unique for a row lattice) and
+  `hermite_with_transform` (with the unimodular `U`, `U · A = H`), `smith_form` (the invariant factors on the
+  diagonal), and `lll` / `lll_with_transform`: Lenstra, Lenstra and Lovász's reduction in exact integer arithmetic
+  (Cohen's integral algorithm), the same basis as the textbook algorithm on fractions for any `δ` in `(1/4, 1)`.
 
 ```cpp
 using imatrix = algebraical::matrix<algebraical::integer>;
 static_assert(determinant(imatrix {{2, -1, 0}, {-1, 2, -1}, {0, -1, 2}}) == 4);
 static_assert(rank(imatrix {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}) == 2);
+static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
+              imatrix {{0, 9, -2, 7}, {1, 1, -9, -6}, {1, -3, -8, 8}});
 ```
 
 ## Using it
@@ -207,6 +213,7 @@ poly.factor([-1, 0, 0, 0, 1])                  # (1, [([-1, 1], 1), ([1, 1], 1),
 poly.roots([-4, 8, -5, 1], modulus=5)          # [(1, 1), (2, 2)]: (x − 1)(x − 2)² modulo 5
 matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
 matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
+matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]
 ```
 
 `algebraical.poly` takes a polynomial as its coefficients from the constant up; the ring is the residues when

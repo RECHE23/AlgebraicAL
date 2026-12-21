@@ -935,6 +935,45 @@ namespace {
                                        });
                       });
   }
+
+  // The Hermite normal form over the integers: its rows, with the transform's when `transform`.
+  PyObject* mat_hermite(PyObject* a,
+                        bool      transform)
+  {
+    return translated([&]() -> PyObject* {
+                        const auto x {matrix_of<integer_ring>(a, integer {})};
+                        if (!transform) {
+                          return rows_of<integer_ring>(computed(heavy(x), [&] { return algebraical::hermite_form(x); }));
+                        }
+                        const auto out {computed(heavy(x), [&] { return algebraical::hermite_with_transform(x); })};
+                        return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
+                      });
+  }
+
+  PyObject* mat_smith(PyObject* a)
+  {
+    return translated([&] {
+                        const auto x {matrix_of<integer_ring>(a, integer {})};
+                        return rows_of<integer_ring>(computed(heavy(x), [&] { return algebraical::smith_form(x); }));
+                      });
+  }
+
+  // The LLL reduction with δ = numerator / denominator: its rows, with the transform's when `transform`.
+  PyObject* mat_lll(PyObject*      a,
+                    const integer& numerator,
+                    const integer& denominator,
+                    bool           transform)
+  {
+    return translated([&]() -> PyObject* {
+                        const auto     x {matrix_of<integer_ring>(a, integer {})};
+                        const rational delta {numerator, denominator};
+                        if (!transform) {
+                          return rows_of<integer_ring>(computed(true, [&] { return algebraical::lll(x, delta); }));
+                        }
+                        const auto out {computed(true, [&] { return algebraical::lll_with_transform(x, delta); })};
+                        return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -998,6 +1037,11 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                      sb::arg("modulus"), sb::arg("a"));
   m.def<&mat_solve>("mat_solve", "mat_solve(ring, modulus, a, b) -> list[list]", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
+  m.def<&mat_hermite>("mat_hermite", "mat_hermite(a, transform) -> list[list] | (list[list], list[list])",
+                      sb::arg("a"), sb::arg("transform"));
+  m.def<&mat_smith>("mat_smith", "mat_smith(a) -> list[list]", sb::arg("a"));
+  m.def<&mat_lll>("mat_lll", "mat_lll(a, numerator, denominator, transform) -> list[list] | (list[list], list[list])",
+                  sb::arg("a"), sb::arg("numerator"), sb::arg("denominator"), sb::arg("transform"));
   m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
                        sb::arg("n"));
 }

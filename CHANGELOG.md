@@ -7,6 +7,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Lattices over Z** (`matrix/lattice.hpp`): `hermite_form` and `hermite_with_transform` (the row Hermite normal
+  form, by Bézout's row combinations, with the unimodular `U` such that `U · A = H`), `smith_form` (the invariant
+  factors), and `lll` / `lll_with_transform`, Lenstra, Lenstra and Lovász's reduction in exact integer arithmetic
+  (Cohen's integral algorithm 2.6.7) for any `δ` in `(1/4, 1)`. `constexpr`, 100 % covered, fuzzed: the Hermite form
+  against a reference by another algorithm, the Smith form against SymPy's invariant factors, LLL against SymPy's
+  algorithm basis for basis, every transform by its product and its determinant ±1. The fuzzing found that SymPy
+  1.14's LLL rounds `μ` through a float, wrong past 2^53; its oracle makes that rounding exact.
+- **Python:** `algebraical.matrix.hermite`, `hermite_with_transform`, `smith`, `lll` and `lll_with_transform`.
+
 ## 2026.12.5 — 2026-12-21
 
 ### Added

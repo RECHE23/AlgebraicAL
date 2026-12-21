@@ -219,8 +219,21 @@ column, 1 there, minus the form's entries at the pivots), the inverse and the so
 nonzero entry of its column: exact arithmetic needs no partial pivoting for stability, and over residues modulo a
 composite the elimination works until a pivot is not a unit, where `zmod` throws. The fuzzing compares every
 operation with SymPy's `DomainMatrix` over Z, Q and `GF(p)`, and with a reference written in the campaign (the same
-pivot rule) modulo composites. Next: Hermite and Smith normal forms, then LLL (for van Hoeij's factorisation), the
-characteristic polynomial, and multimodular determinants for large entries.
+pivot rule) modulo composites.
+
+The lattice reductions over Z are sequences of unimodular row operations. The Hermite normal form folds the rows
+below each pivot into it by the transform `(s, t; −y/g, x/g)` of Bézout's coefficients, of determinant 1, then
+reduces the rows above modulo the positive pivot; the same operations on the identity give `U` with `U · A = H`. The
+form is unique, so equal forms mean equal lattices, which the tests and the fuzzing use to check LLL; the entries of
+the rows below a pivot are not reduced on the way (a modular algorithm, Domich, Kannan and Trotter's, will bound them
+by the determinant). The Smith form alternates the Hermite forms of the matrix and of its transpose until it is
+diagonal, then replaces each pair of diagonal entries by their gcd and lcm. LLL is Cohen's integral version
+(algorithm 2.6.7): the Gram determinants `d_i` and `λ_{k,j} = d_{j+1} · μ_{k,j}` stay integers, every division is
+exact, and the size reductions round `μ` to `⌊μ + 1/2⌋` exactly; it makes the exchanges and reductions of the
+textbook algorithm on fractions, so the basis is the one SymPy's `DomainMatrix.lll` gives, except where SymPy's own
+rounding (`math.floor` on its rationals, through a float) is wrong, past 2^53, which the fuzzing found: its oracle is
+SymPy's code with that rounding made exact. Next: the modular Hermite form, LLL on floating-point Gram–Schmidt for
+large dimensions, van Hoeij's factorisation, the characteristic polynomial and multimodular determinants.
 
 ### Later layers, in order
 
@@ -232,9 +245,9 @@ characteristic polynomial, and multimodular determinants for large entries.
    real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant GCD and resultant, the square-free decomposition, factorisation over GF(p), Z and Q, roots over GF(p)
    and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
-4. `matrix`: Hermite and Smith normal forms, LLL, the characteristic polynomial, multimodular determinants (the
-   dense type over Z, Q and GF(p), Bareiss's determinant and rank, the reduced row echelon form, the kernel, the
-   inverse and the solution of systems are in).
+4. `matrix`: the modular Hermite form, floating-point LLL, the characteristic polynomial, multimodular
+   determinants (the dense type over Z, Q and GF(p), Bareiss's determinant and rank, the reduced row echelon form,
+   the kernel, the inverse, the solution of systems, the Hermite and Smith forms and exact LLL are in).
 5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 

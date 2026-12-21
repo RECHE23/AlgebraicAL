@@ -35,9 +35,20 @@ namespace {
     return determinant(m) == zmod(5, 7) && inverse(m) * m == matrix<zmod>::identity(2, integer {7});
   }
 
+  // A Hermite form with its transform, a Smith form, and an LLL reduction (SymPy's documented knapsack).
+  constexpr bool lattices()
+  {
+    const imatrix a        {{2, 3}, {4, 5}};
+    const auto    hermite  {hermite_with_transform(a)};
+    const imatrix knapsack {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}};
+    return hermite.form == imatrix {{2, 0}, {0, 1}} && hermite.transform * a == hermite.form &&
+           smith_form(imatrix {{2, 0}, {0, 3}}) == imatrix {{1, 0}, {0, 6}} && lll(knapsack)(0, 1) == 9;
+  }
+
   static_assert(integers());
   static_assert(rationals());
   static_assert(residues());
+  static_assert(lattices());
 } // namespace
 
 TEST(matrix_compile_time)
@@ -45,4 +56,5 @@ TEST(matrix_compile_time)
   EXPECT(integers());
   EXPECT(rationals());
   EXPECT(residues());
+  EXPECT(lattices());
 }

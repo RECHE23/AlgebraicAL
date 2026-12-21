@@ -10,5 +10,6 @@
 
 #include "dense.hpp"
 #include "functions.hpp"
+#include "lattice.hpp"
 
 #endif // ALGEBRAICAL_MATRIX_MATRIX_HPP

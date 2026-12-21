@@ -6,6 +6,14 @@ residues modulo composites. The matrices are random and adversarial: shapes up t
 entries from 0 to 200 bits, low ranks (products of thin random factors), zero columns and rows, rows repeated, and
 square systems that are singular only modulo the prime.
 
+The lattice reductions run over Z: the Hermite normal form against a reference written here by another algorithm
+(Euclid's repeated division at each pivot; the form is unique), the Smith normal form against SymPy's invariant
+factors, and the LLL reduction against SymPy's (the textbook algorithm on fractions, whose exchanges and size
+reductions the library's integral version makes too, so the bases are equal) on independent rows, knapsack lattices
+and parameters from just above 1/4 to just below 1; each transform is checked by its product and its determinant ±1.
+SymPy 1.14 rounds `μ` with `math.floor`, which takes its rationals through a float and is wrong past 2^53 (once in
+seven at 10^16); the oracle is SymPy's own LLL code with that one rounding made exact.
+
 SymPy's DomainMatrix is the oracle over Z, Q and GF(p): determinants, ranks, reduced row echelon forms and their
 pivots, inverses and solutions; the kernel's basis is read from SymPy's reduced form (1 at each free column, minus
 the form's entries at the pivots), the one basis with that shape. Over a composite modulus, the ring operators are
@@ -26,13 +34,26 @@ from fractions import Fraction
 try:
     import sympy
     from sympy import GF, QQ, ZZ
+    from sympy.matrices.normalforms import invariant_factors
     from sympy.polys.matrices import DomainMatrix
 except ImportError:  # pragma: no cover
     sympy = None
 
+
+def exact_lll():
+    """SymPy's LLL with `⌊μ + 1/2⌋` computed exactly: its `math.floor` goes through a float on SymPy's rationals."""
+    import inspect  # pylint: disable=import-outside-toplevel
+    import sympy.polys.matrices.lll as module  # pylint: disable=import-outside-toplevel
+
+    namespace = dict(module.__dict__)
+    namespace["mfloor"] = lambda q: q.numerator // q.denominator
+    exec(inspect.getsource(module._ddm_lll), namespace)  # pylint: disable=exec-used,protected-access
+    return lambda a, delta: namespace["_ddm_lll"](a.rep.to_ddm(), delta=delta)[0]
+
 PRIMES = [2, 3, 5, 7, 101, 65537, 2**61 - 1, 2**64 - 59, 2**89 - 1]
 COMPOSITES = [4, 6, 12, 30, 64, 2**64, 1000003 * 1000033]
 ERROR = "error: domain"
+LLL = None
 SHAPE = "error: argument"
 
 
@@ -282,7 +303,124 @@ def expected_for(ring, op, a, b=None):
     return write(ring, kernel_of(ring, a, form, pivots))
 
 
+# ---- lattices over Z
+
+
+def hermite_reference(a):
+    """The row Hermite normal form by Euclid's repeated division at each pivot (not Bézout's combinations)."""
+    rows, columns, entries = a
+    m = [list(entries[i * columns:(i + 1) * columns]) for i in range(rows)]
+    r = 0
+    for c in range(columns):
+        if r == rows:
+            break
+        while True:
+            nonzero = [i for i in range(r, rows) if m[i][c]]
+            if not nonzero:
+                break
+            p = min(nonzero, key=lambda i: abs(m[i][c]))
+            m[r], m[p] = m[p], m[r]
+            for i in range(r + 1, rows):
+                q = m[i][c] // m[r][c]
+                if q:
+                    m[i] = [x - q * y for x, y in zip(m[i], m[r])]
+            if all(m[i][c] == 0 for i in range(r + 1, rows)):
+                break
+        if m[r][c] == 0:
+            continue
+        if m[r][c] < 0:
+            m[r] = [-x for x in m[r]]
+        for i in range(r):
+            q = m[i][c] // m[r][c]
+            m[i] = [x - q * y for x, y in zip(m[i], m[r])]
+        r += 1
+    return (rows, columns, [x for row in m for x in row])
+
+
+def parse_matrix(text):
+    shape, _, body = text.partition(":")
+    rows, columns = (int(t) for t in shape.split("x"))
+    return (rows, columns, [int(t) for t in body.split(",")] if body else [])
+
+
+def integer_product(u, a):
+    m, k, n = u[0], u[1], a[1]
+    return (m, n, [sum(u[2][i * k + t] * a[2][t * n + j] for t in range(k)) for i in range(m) for j in range(n)])
+
+
+class Reduction:
+    """The expected form of a reduction, and a transform U checked by U · A = form and det U = ±1."""
+
+    def __init__(self, ring, a, form):
+        self.ring, self.a, self.form = ring, a, form
+
+    def __str__(self):
+        return self.form
+
+    def matches(self, got):
+        if self.form.startswith("error"):
+            return got == self.form
+        parts = got.split(" ; ")
+        if len(parts) != 2 or parts[0] != self.form:
+            return False
+        u = parse_matrix(parts[1])
+        size = self.a[0]
+        if u[:2] != (size, size) or write(self.ring, integer_product(u, self.a)) != self.form:
+            return False
+        return size == 0 or abs(int(Ring("Z").dm(u).det())) == 1
+
+
+def lattice_matrix(rng, rows, columns):
+    if rng.random() < 0.25 and rows >= 2:  # a knapsack lattice: the identity beside a column of large weights
+        bits = rng.choice([10, 30, 60])
+        weights = [rng.randint(1, 2**bits) for _ in range(rows)]
+        scale = rng.choice([1, 2**10])
+        return (rows, rows + 1, [int(i == j) if j < rows else scale * weights[i]
+                                 for i in range(rows) for j in range(rows + 1)])
+    bits = rng.choice([2, 4, 8, 20, 40])
+    return (rows, columns, [rng.randint(-(2**bits), 2**bits) for _ in range(rows * columns)])
+
+
+def lattice_case(rng, op):
+    ring = Ring("Z")
+    if op == "hnf":
+        a = random_matrix(rng, ring, rng.randint(0, 6),
+                          rng.randint(0, 6))
+        a = (a[0], a[1], [x % 2**20 - 2**19 if abs(x) > 2**20 else x for x in a[2]])
+        return f"hnf Z {write(ring, a)}", Reduction(ring, a, write(ring, hermite_reference(a)))
+    if op == "smith":
+        a = random_matrix(rng, ring, rng.randint(0, 5), rng.randint(0, 5))
+        a = (a[0], a[1], [x % 2**12 - 2**11 if abs(x) > 2**12 else x for x in a[2]])
+        rows, columns = a[0], a[1]
+        factors = [abs(int(f)) for f in invariant_factors(Ring("Z").dm(a).to_Matrix())] if rows and columns else []
+        factors += [0] * (min(rows, columns) - len(factors))
+        return f"smith Z {write(ring, a)}", write(ring, (rows, columns, [factors[i] if i == j else 0
+                                                                          for i in range(rows)
+                                                                          for j in range(columns)]))
+    rows = rng.randint(0, 6)
+    columns = rows + rng.randint(0, 3) if rng.random() < 0.9 else max(rows - 1, 0)
+    a = lattice_matrix(rng, rows, columns)
+    if rows >= 2 and rng.random() < 0.1:  # a dependent row
+        i, k = rng.sample(range(rows), 2)
+        a[2][k * a[1]:(k + 1) * a[1]] = [2 * x for x in a[2][i * a[1]:(i + 1) * a[1]]]
+    delta = rng.choice([Fraction(3, 4), Fraction(3, 4), Fraction(99, 100), Fraction(1, 2), Fraction(26, 100),
+                        Fraction(1, 4), Fraction(1)])
+    line = f"lll Z {write(ring, a)} {delta.numerator}/{delta.denominator}"
+    if not Fraction(1, 4) < delta < 1:
+        return line, Reduction(ring, a, SHAPE)
+    independent = rows == 0 or (rows <= a[1] and Ring("Q").dm((rows, a[1], [Fraction(x) for x in a[2]])).rank() == rows)
+    if not independent:
+        return line, Reduction(ring, a, ERROR)
+    if rows == 0:
+        return line, Reduction(ring, a, write(ring, a))
+    reduced = LLL(ring.dm(a), QQ(delta.numerator, delta.denominator))
+    out = [int(c) for row in reduced for c in row]
+    return line, Reduction(ring, a, write(ring, (rows, a[1], out)))
+
+
 def make_case(rng):
+    if rng.random() < 0.3:
+        return lattice_case(rng, rng.choice(["hnf", "smith", "lll", "lll"]))
     op = rng.choice(["add", "sub", "mul", "transpose", "trace", "det", "det", "rank", "rank", "rref", "rref", "kernel",
                      "inv", "inv", "solve", "solve"])
     field_only = op in ("rref", "kernel", "inv", "solve")
@@ -323,6 +461,8 @@ def main():
         return 0
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)  # determinants of 200-bit entries reach thousands of digits
+    global LLL  # pylint: disable=global-statement
+    LLL = exact_lll()
     rng = random.Random(args.seed)
     done = 0
     while done < args.iterations:
@@ -339,7 +479,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if got != expected:
+            if not (expected.matches(got) if isinstance(expected, Reduction) else got == expected):
                 print(f"fuzz/matrix.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")

@@ -1,0 +1,448 @@
+/*!
+ * \file lattice.hpp
+ * \brief Integer matrices as lattices: the Hermite normal form (with its unimodular transform), the Smith normal form,
+ *        and Lenstra, Lenstra and Lovász's reduction of a basis (with its transform).
+ *
+ *        Its one key idea: every reduction is a sequence of unimodular row operations, carried out on the integers
+ *        alone. The Hermite form combines two rows by their Bézout coefficients, a 2 × 2 transform of determinant 1;
+ *        the reduction of a basis is Cohen's integral version (algorithm 2.6.7), which keeps the Gram determinants
+ *        `d_i` and `λ_{k,j} = d_{j+1} · μ_{k,j}` as integers where the textbook algorithm keeps the Gram–Schmidt
+ *        coefficients `μ` as fractions, and makes the same exchanges and the same size reductions (`μ` rounded to
+ *        `⌊μ + 1/2⌋`).
+ */
+#ifndef ALGEBRAICAL_MATRIX_LATTICE_HPP
+#define ALGEBRAICAL_MATRIX_LATTICE_HPP
+
+#include <algorithm>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "../integer/functions.hpp"
+#include "../integer/value.hpp"
+#include "../rational/value.hpp"
+#include "dense.hpp"
+
+namespace algebraical {
+
+  //! \brief A reduced form and the unimodular transform that gives it: `transform · input = form`.
+  struct unimodular_reduction
+  {
+    matrix<integer> form;      //!< The reduced matrix.
+    matrix<integer> transform; //!< The unimodular matrix, of the input's row count, with `transform · input = form`.
+  };
+
+  namespace detail {
+
+    //! \brief Rows of integers, row by row, of a width, with the operations of the reductions on two of them.
+    struct integer_rows
+    {
+      std::vector<integer> values; //!< The entries, row by row.
+      std::size_t          width;  //!< The row length.
+
+      //! \brief The entry at a row and a column. \param[in] i,j The index. \return It.
+      [[nodiscard]] constexpr integer& at(std::size_t i,
+                                          std::size_t j)
+      {
+        return values[(i * width) + j];
+      }
+
+      //! \brief `row_i ← row_i − q · row_r`. \param[in] i,r The rows. \param[in] q The factor.
+      constexpr void subtract(std::size_t    i,
+                              std::size_t    r,
+                              const integer& q)
+      {
+        for (std::size_t j {0}; j < width; ++j) {
+          at(i, j) -= q * at(r, j);
+        }
+      }
+
+      //! \brief `(row_r, row_i) ← (s · row_r + t · row_i, u · row_r + v · row_i)`. \param[in] r,i The rows.
+      //! \param[in] s,t,u,v The transform.
+      constexpr void combine(std::size_t    r,
+                             std::size_t    i,
+                             const integer& s,
+                             const integer& t,
+                             const integer& u,
+                             const integer& v)
+      {
+        for (std::size_t j {0}; j < width; ++j) {
+          integer top {(s * at(r, j)) + (t * at(i, j))};
+          at(i, j) = (u * at(r, j)) + (v * at(i, j));
+          at(r, j) = std::move(top);
+        }
+      }
+
+      //! \brief Negates a row. \param[in] r The row.
+      constexpr void negate(std::size_t r)
+      {
+        for (std::size_t j {0}; j < width; ++j) {
+          at(r, j) = -at(r, j);
+        }
+      }
+
+      //! \brief Exchanges two rows. \param[in] r,i The rows.
+      constexpr void exchange(std::size_t r,
+                              std::size_t i)
+      {
+        for (std::size_t j {0}; j < width; ++j) {
+          std::swap(at(r, j), at(i, j));
+        }
+      }
+    };
+
+    //! \brief The identity's entries, row by row. \param[in] size The size. \return Them.
+    [[nodiscard]] constexpr integer_rows identity_rows(std::size_t size)
+    {
+      integer_rows out {.values = std::vector<integer>(size * size), .width = size};
+      for (std::size_t k {0}; k < size; ++k) {
+        out.at(k, k) = integer {1};
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The Hermite normal form by Bézout's row combinations: for each column, the rows below the current one are
+     *        folded into it by the transform `(s, t; −y/g, x/g)` of determinant 1, which leaves their GCD `g` at the
+     *        pivot and zeros below; the pivot is made positive and the rows above are reduced modulo it.
+     * \param[in] a         The matrix.
+     * \param[in] transform Whether to carry the unimodular transform (the identity's rows, operated on alike).
+     * \return The form and the transform (empty when not carried).
+     */
+    [[nodiscard]] constexpr unimodular_reduction hermite(const matrix<integer>& a,
+                                                         bool                   transform)
+    {
+      const std::size_t m {a.rows()};
+      const std::size_t n {a.columns()};
+      integer_rows      h {.values                                              = a.entries(), .width = n};
+      integer_rows      u {transform ? identity_rows(m) : integer_rows {.values = {}, .width = 0}};
+      std::size_t       r {0};
+      for (std::size_t c {0}; c < n && r < m; ++c) {
+        for (std::size_t i {r + 1}; i < m; ++i) {
+          if (!h.at(i, c).is_zero()) {
+            const integer x {h.at(r, c)};
+            const integer y {h.at(i, c)};
+            const bezout  e {gcdext(x, y)};
+            const integer p {x / e.gcd};
+            const integer q {-(y / e.gcd)};
+            h.combine(r, i, e.s, e.t, q, p);
+            if (transform) {
+              u.combine(r, i, e.s, e.t, q, p);
+            }
+          }
+        }
+        if (!h.at(r, c).is_zero()) {
+          if (h.at(r, c).is_negative()) {
+            h.negate(r);
+            if (transform) {
+              u.negate(r);
+            }
+          }
+          for (std::size_t i {0}; i < r; ++i) {
+            const integer quotient {div_rem(h.at(i, c), h.at(r, c), rounding::floor).quotient};
+            h.subtract(i, r, quotient);
+            if (transform) {
+              u.subtract(i, r, quotient);
+            }
+          }
+          ++r;
+        }
+      }
+      matrix<integer> form {m, n, std::move(h.values), {}};
+      if (!transform) {
+        return {.form = std::move(form), .transform = matrix<integer> {}};
+      }
+      return {.form = std::move(form), .transform = matrix<integer> {m, m, std::move(u.values), {}}};
+    }
+
+    //! \brief Whether every entry off the diagonal is zero. \param[in] a The matrix. \return Whether it is.
+    [[nodiscard]] constexpr bool is_diagonal(const matrix<integer>& a)
+    {
+      for (std::size_t i {0}; i < a.rows(); ++i) {
+        for (std::size_t j {0}; j < a.columns(); ++j) {
+          if (i != j && !a(i, j).is_zero()) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    //! \brief Throws unless `1/4 < δ < 1`. \param[in] delta `δ`. \throws std::invalid_argument when not.
+    constexpr void require_lll_parameter(const rational& delta)
+    {
+      if (delta <= rational {1, 4} || delta >= rational {1}) {
+        throw std::invalid_argument {"lll: the parameter must lie in (1/4, 1)"};
+      }
+    }
+
+    //! \brief Throws for linearly dependent rows. \param[in] d A Gram determinant. \throws std::domain_error if 0.
+    constexpr void require_independent(const integer& d)
+    {
+      if (d.is_zero()) {
+        throw std::domain_error {"lll: the rows are linearly dependent"};
+      }
+    }
+
+    /*!
+     * \brief Cohen's integral reduction (algorithm 2.6.7), its indices from 1 as in the book: `d[0] = 1`, `d[i]` the
+     *        Gram determinant of the first `i` rows, `λ(k, j) = d[j] · μ_{k,j}` for `j < k`.
+     */
+    class lll_reduction
+    {
+    public:
+
+      //! \brief The reduction of a basis. \param[in] a The basis, its rows independent. \param[in] delta `δ`.
+      //! \param[in] transform Whether to carry the transform.
+      constexpr lll_reduction(const matrix<integer>& a,
+                              const rational&        delta,
+                              bool                   transform)
+        : m_ {a.rows()}
+          , b_ {.values                                                     = a.entries(), .width = a.columns()}
+          , h_ {transform ? identity_rows(a.rows()) : integer_rows {.values = {}, .width = 0}}
+          , d_(a.rows() + 1)
+          , lambda_(a.rows() * a.rows())
+          , numerator_ {delta.numerator()}
+          , denominator_ {delta.denominator()}
+          , transform_ {transform}
+      {}
+
+      //! \brief Runs the reduction. \throws std::domain_error when the rows are dependent.
+      constexpr void run()
+      {
+        d_[0] = integer {1};
+        if (m_ == 0) {
+          return;
+        }
+        d_[1] = dot(1, 1);
+        require_independent(d_[1]);
+        std::size_t k     {2};
+        std::size_t k_max {1};
+        while (k <= m_) {
+          if (k > k_max) {
+            k_max = k;
+            gram_schmidt(k);
+          }
+          reduce(k, k - 1);
+          if (lovasz_fails(k)) {
+            exchange(k, k_max);
+            k = std::max<std::size_t>(2, k - 1);
+          }
+          else {
+            for (std::size_t l {k - 2}; l >= 1; --l) {
+              reduce(k, l);
+            }
+            ++k;
+          }
+        }
+      }
+
+      //! \brief The reduced basis and its transform. \return Them.
+      [[nodiscard]] constexpr unimodular_reduction result() &&
+      {
+        matrix<integer> basis {m_, b_.width, std::move(b_.values), {}};
+        if (!transform_) {
+          return {.form = std::move(basis), .transform = matrix<integer> {}};
+        }
+        return {.form = std::move(basis), .transform = matrix<integer> {m_, m_, std::move(h_.values), {}}};
+      }
+
+    private:
+
+      //! \brief `λ(k, j)`. \param[in] k,j The indices, from 1, `j < k`. \return The entry.
+      [[nodiscard]] constexpr integer& lambda(std::size_t k,
+                                              std::size_t j)
+      {
+        return lambda_[((k - 1) * m_) + (j - 1)];
+      }
+
+      //! \brief `b_k · b_j`. \param[in] k,j The rows, from 1. \return The product.
+      [[nodiscard]] constexpr integer dot(std::size_t k,
+                                          std::size_t j)
+      {
+        integer out {};
+        for (std::size_t z {0}; z < b_.width; ++z) {
+          out += b_.at(k - 1, z) * b_.at(j - 1, z);
+        }
+        return out;
+      }
+
+      //! \brief The `λ(k, j)` and `d[k]` of a new row, by the integral Gram–Schmidt recurrence.
+      //! \param[in] k The row, from 1. \throws std::domain_error when it depends on the rows before.
+      constexpr void gram_schmidt(std::size_t k)
+      {
+        for (std::size_t j {1}; j <= k; ++j) {
+          integer u {dot(k, j)};
+          for (std::size_t i {1}; i < j; ++i) {
+            u = ((d_[i] * u) - (lambda(k, i) * lambda(j, i))) / d_[i - 1];
+          }
+          if (j < k) {
+            lambda(k, j) = std::move(u);
+          }
+          else {
+            require_independent(u);
+            d_[k] = std::move(u);
+          }
+        }
+      }
+
+      //! \brief Size reduction of row `k` by row `l` when `|μ_{k,l}| > 1/2`: `q = ⌊μ + 1/2⌋`.
+      //! \param[in] k,l The rows, from 1, `l < k`.
+      constexpr void reduce(std::size_t k,
+                            std::size_t l)
+      {
+        const integer twice {lambda(k, l) * integer {2}};
+        if (abs(twice) <= d_[l]) {
+          return;
+        }
+        const integer q {div_rem(twice + d_[l], d_[l] * integer {2}, rounding::floor).quotient};
+        b_.subtract(k - 1, l - 1, q);
+        if (transform_) {
+          h_.subtract(k - 1, l - 1, q);
+        }
+        lambda(k, l) -= q * d_[l];
+        for (std::size_t i {1}; i < l; ++i) {
+          lambda(k, i) -= q * lambda(l, i);
+        }
+      }
+
+      //! \brief Whether Lovász's condition fails at `k`: `d[k] · d[k−2] < δ · d[k−1]² − λ(k, k−1)²`.
+      //! \param[in] k The row, from 1. \return Whether it fails.
+      [[nodiscard]] constexpr bool lovasz_fails(std::size_t k)
+      {
+        const integer& lam {lambda(k, k - 1)};
+        return denominator_ * d_[k] * d_[k - 2] < (numerator_ * d_[k - 1] * d_[k - 1]) - (denominator_ * lam * lam);
+      }
+
+      //! \brief Exchanges rows `k` and `k − 1` and updates `λ` and `d[k−1]`. \param[in] k The row, from 1.
+      //! \param[in] k_max The last row whose `λ` are known.
+      constexpr void exchange(std::size_t k,
+                              std::size_t k_max)
+      {
+        b_.exchange(k - 1, k - 2);
+        if (transform_) {
+          h_.exchange(k - 1, k - 2);
+        }
+        for (std::size_t j {1}; j + 2 <= k; ++j) {
+          std::swap(lambda(k, j), lambda(k - 1, j));
+        }
+        const integer lam {lambda(k, k - 1)};
+        const integer b   {((d_[k - 2] * d_[k]) + (lam * lam)) / d_[k - 1]};
+        for (std::size_t i {k + 1}; i <= k_max; ++i) {
+          const integer t {lambda(i, k)};
+          lambda(i, k)     = ((d_[k] * lambda(i, k - 1)) - (lam * t)) / d_[k - 1];
+          lambda(i, k - 1) = ((b * t) + (lam * lambda(i, k))) / d_[k];
+        }
+        d_[k - 1] = b;
+      }
+
+      std::size_t          m_;           //!< The row count.
+      integer_rows         b_;           //!< The basis.
+      integer_rows         h_;           //!< The transform, when carried.
+      std::vector<integer> d_;           //!< The Gram determinants, `d[0] = 1`.
+      std::vector<integer> lambda_;      //!< `λ`, row by row.
+      integer              numerator_;   //!< `δ`'s numerator.
+      integer              denominator_; //!< `δ`'s denominator.
+      bool                 transform_;   //!< Whether the transform is carried.
+    };
+
+    //! \brief The reduction of a basis, the transform carried or not. \param[in] a The basis. \param[in] delta `δ`.
+    //! \param[in] transform Whether to carry the transform. \return The basis and the transform.
+    [[nodiscard]] constexpr unimodular_reduction lll(const matrix<integer>& a,
+                                                     const rational&        delta,
+                                                     bool                   transform)
+    {
+      require_lll_parameter(delta);
+      lll_reduction reduction {a, delta, transform};
+      reduction.run();
+      return std::move(reduction).result();
+    }
+  } // namespace detail
+
+  /*!
+   * \brief The Hermite normal form `H` of an integer matrix, the row echelon form of its row lattice: each pivot
+   *        positive, the entries above it in `[0, pivot)`, the zero rows last. It is unique: two matrices have one
+   *        row lattice exactly when their forms are equal.
+   * \param[in] a The matrix.
+   * \return `H`, of `a`'s shape.
+   */
+  [[nodiscard]] constexpr matrix<integer> hermite_form(const matrix<integer>& a)
+  {
+    return detail::hermite(a, false).form;
+  }
+
+  //! \brief The Hermite normal form and a unimodular `U` with `U · a = H`. \param[in] a The matrix.
+  //! \return `H` and `U`.
+  [[nodiscard]] constexpr unimodular_reduction hermite_with_transform(const matrix<integer>& a)
+  {
+    return detail::hermite(a, true);
+  }
+
+  /*!
+   * \brief The Smith normal form of an integer matrix: diagonal, its entries `d_1 | d_2 | …` nonnegative (the
+   *        invariant factors, then zeros), by Hermite forms of the matrix and of its transpose in turn until it is
+   *        diagonal, then gcds and lcms of the diagonal's pairs.
+   * \param[in] a The matrix.
+   * \return The form, of `a`'s shape.
+   */
+  [[nodiscard]] constexpr matrix<integer> smith_form(const matrix<integer>& a)
+  {
+    matrix<integer> current {hermite_form(a)};
+    while (!detail::is_diagonal(current)) {
+      current = hermite_form(hermite_form(current).transpose()).transpose();
+    }
+    const std::size_t    size {std::min(current.rows(), current.columns())};
+    std::vector<integer> diagonal;
+    for (std::size_t k {0}; k < size; ++k) {
+      diagonal.push_back(current(k, k));
+    }
+    for (std::size_t i {0}; i < size; ++i) {
+      for (std::size_t j {i + 1}; j < size; ++j) {
+        const integer g {gcd(diagonal[i], diagonal[j])};
+        if (!g.is_zero()) {
+          diagonal[j] = (diagonal[i] / g) * diagonal[j];
+          diagonal[i] = g;
+        }
+      }
+    }
+    matrix<integer> out {current.rows(), current.columns()};
+    for (std::size_t k {0}; k < size; ++k) {
+      out.set(k, k, std::move(diagonal[k]));
+    }
+    return out;
+  }
+
+  /*!
+   * \brief Lenstra, Lenstra and Lovász's reduction of a lattice basis, in exact integer arithmetic (Cohen's
+   *        algorithm 2.6.7): the rows of the result span the same lattice, are size-reduced (`|μ_{k,j}| ≤ 1/2`) and
+   *        satisfy Lovász's condition `B_k ≥ (δ − μ_{k,k−1}²) · B_{k−1}`. The same exchanges and size reductions as
+   *        the textbook algorithm on fractions (SymPy's), so the same result.
+   * \param[in] a     The basis, its rows linearly independent.
+   * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
+   * \return The reduced basis.
+   * \throws std::invalid_argument when `δ` is out of range.
+   * \throws std::domain_error when the rows are linearly dependent.
+   */
+  [[nodiscard]] constexpr matrix<integer> lll(const matrix<integer>& a,
+                                              const rational&        delta = rational {3, 4})
+  {
+    return detail::lll(a, delta, false).form;
+  }
+
+  /*!
+   * \brief As \ref lll, with the unimodular `U` with `U · a = ` the reduced basis.
+   * \param[in] a     The basis, its rows linearly independent.
+   * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
+   * \return The reduced basis and `U`.
+   * \throws std::invalid_argument when `δ` is out of range.
+   * \throws std::domain_error when the rows are linearly dependent.
+   */
+  [[nodiscard]] constexpr unimodular_reduction lll_with_transform(const matrix<integer>& a,
+                                                                  const rational&        delta = rational {3, 4})
+  {
+    return detail::lll(a, delta, true);
+  }
+} // namespace algebraical
+
+#endif // ALGEBRAICAL_MATRIX_LATTICE_HPP
