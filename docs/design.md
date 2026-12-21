@@ -189,6 +189,10 @@ worst case is exponential in the number of modular factors (Swinnerton-Dyer poly
 reduction, after the `matrix` layer's LLL, will remove it. Over Z the whole algorithm exceeds Clang's default limit
 of constant evaluation (each residue copies two integers); the compile-time tests run its steps one by one.
 
+The roots over `GF(p)` need no factorisation: for each square-free part `f`, `gcd(f, x^p − x)` is the product of its
+linear factors, which the equal-degree splitting separates. The rational roots over Z and Q come from the linear
+factors of the factorisation over Z, `a·x + b` giving `−b/a`.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
@@ -196,9 +200,9 @@ of constant evaluation (each residue copies two integers); the compile-time test
 2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
    `poly`, whose irreducible polynomials they need) (`zmod` and the `ring` and `field` concepts are in).
 3. `poly`: multimodular NTT multiplication, Newton's division, the modular GCD, van Hoeij's factorisation with LLL,
-   roots (over GF(p), rational roots), real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution,
-   division and pseudo-division, the subresultant GCD and resultant, the square-free decomposition, factorisation over
-   GF(p), Z and Q are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
+   real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and pseudo-division, the
+   subresultant GCD and resultant, the square-free decomposition, factorisation over GF(p), Z and Q, roots over GF(p)
+   and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
 4. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
    inverse, Hermite and Smith normal forms, LLL, characteristic polynomial.
 5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded

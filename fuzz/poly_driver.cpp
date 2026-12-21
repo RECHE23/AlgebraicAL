@@ -17,6 +17,8 @@
 //   sqf R a | factor R a                        the unit ; each factor^multiplicity, in the library's order (Z, Q and
 //                                               prime moduli): the square-free decomposition | the irreducible factors
 //   irred R a                                   1 when a is irreducible, 0 otherwise (prime moduli)
+//   roots R a                                   each root^multiplicity, separated by ` ; `, increasing; `none` when
+//                                               there is none (rational roots over Z and Q, roots over a prime field)
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -126,6 +128,16 @@ namespace {
     return out;
   }
 
+  std::string print_root(const rational& r)
+  {
+    return r.to_string();
+  }
+
+  std::string print_root(const zmod& r)
+  {
+    return r.value().to_string();
+  }
+
   template <class Ring>
   std::string print(const algebraical::polynomial_factorization<typename Ring::type>& f)
   {
@@ -161,6 +173,13 @@ namespace {
     }
     if (op == "factor") {
       return print<Ring>(factor(a));
+    }
+    if (op == "roots") {
+      std::string out;
+      for (const auto& root : roots(a)) {
+        out += (out.empty() ? "" : " ; ") + print_root(root.value) + "^" + std::to_string(root.multiplicity);
+      }
+      return out.empty() ? std::string {"none"} : out;
     }
     if (op == "irred") {
       if constexpr (std::same_as<R, zmod>) {

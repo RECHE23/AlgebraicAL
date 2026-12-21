@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Roots of polynomials** (`poly/roots.hpp`): `roots` over GF(p), from each part of the square-free decomposition,
+  whose linear factors `gcd(f, x^p − x)` gathers and Cantor and Zassenhaus's splitting separates (the rest is never
+  factored), and the rational roots of a polynomial over Z or Q, from its linear factors; each root with its
+  multiplicity (`polynomial_root<R>`), increasing. The zero polynomial throws `std::domain_error`. `constexpr`, 100 %
+  covered, fuzzed against SymPy.
+
 ## 2026.12.4 — 2026-12-21
 
 ### Added

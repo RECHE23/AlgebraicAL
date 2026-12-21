@@ -2,22 +2,23 @@
 
 Each case is one line of fuzz/poly_driver.cpp's format (see the comment at the top of that file). The rings are the
 integers, the rationals, prime fields (2, 3, small primes, 2^61 − 1, random primes of up to 130 bits) and the residues
-modulo composites (powers of two, products, a prime squared). The polynomials to factor are products of random
-factors with multiplicities (multiples of the characteristic among them), random polynomials and classics (x^n ± 1,
-x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime). The polynomials are random and adversarial: degrees up
+modulo composites (powers of two, products, a prime squared). The polynomials are random and adversarial: degrees up
 to 30 (up to 90 for products, past every Kronecker crossover), coefficients from 0 to 300 bits, sparse ones, trailing
 zeros on input, shared factors for the GCDs and the resultants, repeated roots for the discriminants, divisors whose
-leading coefficient is not a unit modulo a composite.
+leading coefficient is not a unit modulo a composite. Those to factor are products of random factors with
+multiplicities (multiples of the characteristic among them), random polynomials and classics (x^n ± 1, and
+x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime).
 
 SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, resultants and discriminants (SymPy's
 discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
 here; its resultant has the sign wrong when the first polynomial has the smaller degree and both are odd, so it is
 asked the other way). Bézout's coefficients are SymPy's too (both run Euclid's algorithm), checked by their identity
-when an operand is zero, where SymPy fails. Square-free decompositions, factorisations and irreducibility are
-SymPy's, each factor normalised as the library gives it and the list put in the library's order. Over a composite modulus, the ring operators and pseudo-division are
-images of the integers' (computed here), and division has a reference written here that fails exactly on a leading
-coefficient that is not a unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
-then exits with status 1:
+when an operand is zero, where SymPy fails. Square-free decompositions, factorisations, irreducibility and roots are
+SymPy's (roots from its linear factors), each factor normalised as the library gives it and the list put in the
+library's order. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
+(computed here), and division has a reference written here that fails exactly on a leading coefficient that is not a
+unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints
+the seed, the case number and the operation line, then exits with status 1:
 
     python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
 """
@@ -185,7 +186,8 @@ def poly(rng, ring, top=None, bits=None):
 
 def ring_for(rng, op):
     kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ",
-             "sqf": "ZQPPC", "factor": "ZZQPPC", "irred": "PPPC"}
+             "sqf": "ZQPPC", "factor": "ZZQPPC", "irred": "PPPC",
+             "roots": "ZQPPPC"}
     kind = rng.choice(kinds.get(op, "ZQPC"))
     if kind == "P":
         return Ring("P", rng.choice(PRIMES + [sympy.randprime(2, 2 ** rng.choice([8, 32, 64, 130]))]))
@@ -300,6 +302,22 @@ def factor_expected(ring, a, op):
     return " ; ".join([ring.text(unit)] + [f"{text(ring, f)}^{m}" for f, m in parts])
 
 
+def roots_expected(ring, a):
+    """The roots in the ring's field from SymPy's linear factors (rational roots over Z and Q), increasing."""
+    if ring.kind == "C" or not a:
+        return "error: domain"
+    found = []
+    for f, m in ring.sympy(a).factor_list()[1]:
+        f = ring.from_sympy(f)
+        if degree(f) == 1:
+            if ring.kind == "P":
+                found.append((-f[0] * pow(f[1], -1, ring.modulus) % ring.modulus, m))
+            else:
+                found.append((-Fraction(f[0]) / f[1], m))
+    found.sort()
+    return " ; ".join(f"{ring.text(r) if ring.kind != 'Z' else Ring('Q').text(r)}^{m}" for r, m in found) or "none"
+
+
 def parse(ring, part):
     if part == "0":
         return []
@@ -310,7 +328,8 @@ def parse(ring, part):
 
 def make_case(rng):
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
-                     "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred"])
+                     "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
+                     "roots"])
     ring = ring_for(rng, op)
     name = ring.name()
     if op in ("add", "sub", "mul"):
@@ -319,6 +338,9 @@ def make_case(rng):
         result = {"add": lambda: add(ring, a, b), "sub": lambda: add(ring, a, neg(ring, b)),
                   "mul": lambda: mul(ring, a, b)}[op]()
         return f"{op} {name} {write(ring, a)} {write(ring, b)}", text(ring, result)
+    if op == "roots":
+        a = factor_poly(rng, ring)
+        return f"roots {name} {write(ring, a)}", roots_expected(ring, a)
     if op in ("sqf", "factor", "irred"):
         a = factor_poly(rng, ring)
         return f"{op} {name} {write(ring, a)}", factor_expected(ring, a, op)

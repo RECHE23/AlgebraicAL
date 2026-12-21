@@ -26,7 +26,7 @@ written yet.
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
-| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants and factorisation over GF(p), Z and Q in |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
 | `real` | correctly rounded multiprecision floats, balls | planned |
 
@@ -160,6 +160,8 @@ In `algebraical`:
   through `p`-th roots), `factor` over GF(p) (distinct-degree, then Cantor and Zassenhaus's equal-degree splitting),
   over Z (Zassenhaus's: modulo a prime, Hensel's lifting, recombination) and over Q, and `is_irreducible` over GF(p).
   Each gives a unit and the factors with their multiplicities, in a fixed order.
+- **Roots:** `roots` over GF(p) (each square-free part's linear factors, split out of `gcd(f, x^p − x)`, without
+  factoring the rest) and the rational roots of a polynomial over Z or Q, each with its multiplicity, increasing.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;

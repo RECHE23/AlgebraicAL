@@ -40,6 +40,14 @@ namespace {
     return factor(polynomial<zmod>::from_integers({0, -1, 0, 1}, integer {3})).factors.size() == 3;
   }
 
+  // Roots modulo 5 of (x − 1) · (x − 2)^2, and the rational root of 2x − 1.
+  constexpr bool root_finding()
+  {
+    const auto modular {roots(polynomial<zmod>::from_integers({-4, 8, -5, 1}, integer {5}))};
+    return modular.size() == 2 && modular[1].multiplicity == 2 && modular[1].value == zmod(2, 5) &&
+           roots(ipoly {-1, 2})[0].value == rational(1, 2);
+  }
+
   // A square-free decomposition over Q and irreducibility modulo 2.
   constexpr bool square_free()
   {
@@ -67,6 +75,7 @@ namespace {
   static_assert(functions());
   static_assert(factorisation());
   static_assert(square_free());
+  static_assert(root_finding());
   static_assert(zassenhaus());
 } // namespace
 
@@ -76,5 +85,6 @@ TEST(poly_compile_time)
   EXPECT(functions());
   EXPECT(factorisation());
   EXPECT(square_free());
+  EXPECT(root_finding());
   EXPECT(zassenhaus());
 }
