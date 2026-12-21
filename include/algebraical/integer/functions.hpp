@@ -536,10 +536,11 @@ namespace algebraical {
     /*!
      * \brief One half of `hgcd`: the pair's leading part from bit `p` up reduced recursively, its matrix `N`
      *        applied to the pair, then the larger first (a swap of `M`'s columns when needed). Since
-     *        `(high_a, high_b) = N · (α', β')`, `N⁻¹ · (a, b) = 2^p · (α', β') + N⁻¹ · (low_a, low_b)`: the products
+     *        `(high_a, high_b) = N · (α₁, β₁)`, `N⁻¹ · (a, b) = 2^p · (α₁, β₁) + N⁻¹ · (low_a, low_b)`: the products
      *        take only the `p` low bits.
      * \param[in,out] m     The running matrix, which takes `N` when tracked.
-     * \param[in,out] a,b   The pair, `a >= b`.
+     * \param[in,out] a     The first of the pair, `a >= b`.
+     * \param[in,out] b     The second of the pair.
      * \param[in]     p     The split.
      * \param[in]     track Whether to accumulate the matrix.
      * \param[in]     base  The size below which \ref hgcd runs its base case.
