@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <algebraical/core/random.hpp>
@@ -100,6 +102,33 @@ TEST(integer_value_builtin_construction)
   EXPECT_THROWS((void)integer {-1}.to<std::uint8_t>(), std::out_of_range);
   EXPECT_THROWS((void)(integer {1} << 64).to<std::int64_t>(), std::out_of_range);
   EXPECT_EQ(integer {-128}.to<std::int8_t>(), std::int8_t {-128});
+}
+
+// A value moved from is zero, not a negative zero: equal to 0, of sign 0, its bits clear; and a value moved into
+// itself is kept.
+TEST(integer_value_moves)
+{
+  // The state moved from is what is tested.
+  // NOLINTBEGIN(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  for (const integer& x : {integer {-5}, -(integer {1} << 200), integer {7}}) {
+    integer from {x};
+    integer to   {std::move(from)};
+    EXPECT_EQ(to, x);
+    EXPECT_EQ(from, 0);
+    EXPECT_EQ(from.sign(), 0);
+    EXPECT(!from.is_negative());
+    EXPECT(!from.test_bit(3));
+    integer other {x};
+    to = integer {3};
+    to = std::move(other);
+    EXPECT_EQ(to, x);
+    EXPECT_EQ(other, 0);
+    integer& alias {to};
+    to = std::move(alias);
+    EXPECT_EQ(to, x);
+  }
+  // NOLINTEND(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  static_assert(std::is_nothrow_move_constructible_v<integer> && std::is_nothrow_move_assignable_v<integer>);
 }
 
 TEST(integer_value_text)

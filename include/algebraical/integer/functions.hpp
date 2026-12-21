@@ -12,6 +12,7 @@
 #define ALGEBRAICAL_INTEGER_FUNCTIONS_HPP
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -1196,7 +1197,7 @@ namespace algebraical {
     }
     // 2^⌈bits / k⌉ exceeds the root; x ← ((k - 1) x + n / x^(k-1)) / k then decreases strictly to it.
     const integer degree {k};
-    integer       x      {integer {1} << ((bits + k - 1) / k)};
+    integer       x      {integer {1} << static_cast<std::size_t>((bits + k - 1) / k)};
     integer       y      {((degree - 1) * x + (n / pow(x, k - 1))) / degree};
     while (y < x) {
       x = std::move(y);
@@ -1227,9 +1228,17 @@ namespace algebraical {
    * \brief `n!`: the factors packed into words while their product fits, then multiplied by halving.
    * \param[in] n The argument.
    * \return The factorial.
+   * \throws std::length_error when the factorial has more bits than half the limbs a `std::vector` can hold.
    */
   [[nodiscard]] constexpr integer factorial(std::uint64_t n)
   {
+    // n! >= (n / e)^n, so it has at least n · (bit_width(n) − 3) bits; refused past half the limbs a vector can hold,
+    // as pow refuses, which also keeps the loop below from wrapping at the largest n.
+    const auto          width    {static_cast<std::uint64_t>(std::bit_width(n))};
+    const std::uint64_t capacity {static_cast<std::uint64_t>(std::vector<limb> {}.max_size() / 2)};
+    if (width > 4 && n / limb_bits > capacity / (width - 3)) {
+      throw std::length_error {"factorial: the factorial is too large"};
+    }
     std::vector<limb> factors;
     limb              word {1};
     for (std::uint64_t i {2}; i <= n; ++i) {

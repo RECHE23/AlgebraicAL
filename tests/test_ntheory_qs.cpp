@@ -4,6 +4,7 @@
 // the sieve.
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #include <algebraical/ntheory/ntheory.hpp>
@@ -101,6 +102,25 @@ TEST(ntheory_qs_edges)
   const qs::qs_parameters fallback {.primes = 30, .multiplier = 30, .half_width = 128};
   for (std::uint64_t seed {0}; seed < 4; ++seed) {
     EXPECT(proper(qs::quadratic_sieve(small, 37, fallback, 4, seed), small));
+  }
+}
+
+// Parameters too small for the value are an error, not a read past the factor base or a search that never ends; a
+// half width that is not a multiple of 16 is rounded up.
+TEST(ntheory_qs_parameters)
+{
+  const integer           small     {integer {1009} *1013};
+  const integer           large     {nt::next_prime(integer {1} << 60) * nt::next_prime(integer {1} << 61)};
+  const qs::qs_parameters skipped   {.primes = 14, .multiplier = 10, .half_width = 32, .slack = 10.0, .skip = 1000};
+  const qs::qs_parameters narrow    {.primes = 12, .multiplier = 10, .half_width = 16, .slack = 10.0, .skip = 5};
+  const qs::qs_parameters exhausted {.primes = 8, .multiplier = 2, .half_width = 16, .slack = 0.0, .skip = 3};
+  EXPECT_THROWS(qs::quadratic_sieve(small, 1, skipped, 4, 1), std::invalid_argument);
+  EXPECT_THROWS(qs::quadratic_sieve(large, 1, narrow, 4, 1), std::invalid_argument);
+  EXPECT_THROWS(qs::quadratic_sieve(small, 1, exhausted, 4, 1), std::invalid_argument);
+  for (const std::uint64_t half_width : {0U, 20U, 40U}) {
+    const qs::qs_parameters up      {.primes = 14, .multiplier = 10, .half_width = half_width, .slack = 10.0, .skip = 5};
+    const integer           f       {qs::quadratic_sieve(small, 1, up, 4, 1)};
+    EXPECT(f == 1009 || f == 1013);
   }
 }
 

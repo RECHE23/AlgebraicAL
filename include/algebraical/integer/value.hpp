@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "../core/limb.hpp"
@@ -65,6 +66,31 @@ namespace algebraical {
 
     //! \brief Zero.
     constexpr integer() noexcept = default;
+
+    //! \brief A copy. \param[in] other The value.
+    constexpr integer(const integer& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero (not a negative zero). \param[in,out] other The value.
+    constexpr integer(integer&& other) noexcept
+      : magnitude_ {std::move(other.magnitude_)}
+        , negative_ {std::exchange(other.negative_, false)}
+    {}
+
+    //! \brief A copy. \param[in] other The value. \return This integer.
+    constexpr integer& operator=(const integer& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero (not a negative zero). \param[in,out] other The value.
+    //! \return This integer.
+    constexpr integer& operator=(integer&& other) noexcept
+    {
+      if (this != &other) {
+        magnitude_ = std::move(other.magnitude_);
+        negative_  = std::exchange(other.negative_, false);
+      }
+      return *this;
+    }
+
+    constexpr ~integer() = default;
 
     //! \brief The value of a built-in integer.
     //! \param[in] value The value.

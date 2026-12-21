@@ -42,6 +42,31 @@ namespace algebraical {
     //! \brief Zero.
     constexpr rational() = default;
 
+    //! \brief A copy. \param[in] other The value.
+    constexpr rational(const rational& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero, `0/1` (not `0/0`). \param[in,out] other The value.
+    constexpr rational(rational&& other) noexcept
+      : numerator_ {std::move(other.numerator_)}
+        , denominator_ {std::exchange(other.denominator_, integer {1})}
+    {}
+
+    //! \brief A copy. \param[in] other The value. \return This rational.
+    constexpr rational& operator=(const rational& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero, `0/1` (not `0/0`). \param[in,out] other The value.
+    //! \return This rational.
+    constexpr rational& operator=(rational&& other) noexcept
+    {
+      if (this != &other) {
+        numerator_   = std::move(other.numerator_);
+        denominator_ = std::exchange(other.denominator_, integer {1});
+      }
+      return *this;
+    }
+
+    constexpr ~rational() = default;
+
     /*!
      * \brief The value of a built-in integer.
      * \param[in] value The value.
@@ -198,16 +223,21 @@ namespace algebraical {
       if (numerator_.is_zero()) {
         return 0.0;
       }
-      const integer magnitude                 {abs(numerator_)};
-      // e = ⌊log2(|n| / d)⌋, one of the two values the bit lengths allow.
+      const integer          magnitude        {abs(numerator_)};
+      constexpr std::int64_t largest_exponent {1024};
+      constexpr std::int64_t below_half_least {-1076};
+      // e = ⌊log2(|n| / d)⌋, one of the two values the bit lengths allow: lengths or lengths − 1.
       const auto   lengths                    {static_cast<std::int64_t>(magnitude.bit_length()) -
                                                static_cast<std::int64_t>(denominator_.bit_length())};
+      // Far enough out, an infinity or a zero whichever e is: no shift of a term by a length that large.
+      if (lengths > largest_exponent || lengths <= below_half_least) {
+        const double edge {lengths > 0 ? std::numeric_limits<double>::infinity() : 0.0};
+        return numerator_.is_negative() ? -edge : edge;
+      }
       const bool   upper                      {lengths >= 0 ? magnitude >= (denominator_ << static_cast<std::size_t>(lengths))
                                          : (magnitude << static_cast<std::size_t>(-lengths)) >= denominator_};
       const auto             e                {upper ? lengths : lengths - 1};
       double                 out              {std::numeric_limits<double>::infinity()};
-      constexpr std::int64_t largest_exponent {1024};
-      constexpr std::int64_t below_half_least {-1076};
       if (e < largest_exponent) {
         out = 0.0;
         if (e > below_half_least) {
@@ -487,6 +517,10 @@ namespace algebraical {
       }
       // An empty or signed run of digits, or a character that is no digit, is refused by integer's parser.
       const integer value {digits, 10};
+      // Zero whatever the exponent: no power of ten computed for it.
+      if (value.is_zero()) {
+        return rational {};
+      }
       exponent -= static_cast<std::int64_t>(fraction);
       if (exponent >= 0) {
         return rational {value * pow(integer {10}, static_cast<std::uint64_t>(exponent))};
@@ -505,6 +539,10 @@ namespace algebraical {
       bool negative {false};
       if (!text.empty() && (text[0] == '+' || text[0] == '-')) {
         negative = text[0] == '-';
+        text.remove_prefix(1);
+      }
+      // Leading zeros do not count against the length.
+      while (text.size() > 1 && text[0] == '0') {
         text.remove_prefix(1);
       }
       constexpr std::size_t longest {18};

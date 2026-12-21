@@ -14,9 +14,9 @@
 #include <sciforge/binding/gil.hpp>
 #include <sciforge/binding/module.hpp>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <limits>
 #include <new>
 #include <optional>
@@ -41,6 +41,50 @@
 
 SCIFORGE_BINDING_ERROR_GETTER;
 
+namespace {
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // Python objects: an owned reference until handed over (or released at the end of its scope).
+  // ------------------------------------------------------------------------------------------------------------------
+
+  class owned
+  {
+  public:
+
+    explicit owned(PyObject* object)
+      : object_ {object}
+    {
+      if (object_ == nullptr) {
+        throw sciforge::binding::error_already_set {};
+      }
+    }
+
+    owned(const owned&)            = delete;
+    owned& operator=(const owned&) = delete;
+    owned(owned&&)                 = delete;
+    owned& operator=(owned&&)      = delete;
+
+    ~owned()
+    {
+      Py_XDECREF(object_);
+    }
+
+    [[nodiscard]] PyObject* get() const noexcept
+    {
+      return object_;
+    }
+
+    [[nodiscard]] PyObject* release() noexcept
+    {
+      return std::exchange(object_, nullptr);
+    }
+
+  private:
+
+    PyObject* object_;
+  };
+} // namespace
+
 namespace sciforge::binding {
 
   // Python's int (or any object with __index__) as an algebraical::integer, and back.
@@ -49,34 +93,33 @@ namespace sciforge::binding {
   {
     static algebraical::integer from_python(PyObject* obj)
     {
-      PyObject* index {PyNumber_Index(obj)}; // new reference to an int
-      if (index == nullptr) {
+      PyObject* const found {PyNumber_Index(obj)}; // new reference to an int
+      if (found == nullptr) {
+        // Only a TypeError means "not an integer"; anything else __index__ raised (MemoryError, KeyboardInterrupt, a
+        // ValueError of its own) stays as it is.
+        if (PyErr_ExceptionMatches(PyExc_TypeError) == 0) {
+          throw error_already_set {};
+        }
         PyErr_Clear();
         throw cast_error {"expected int, got " + py_type_name(obj)};
       }
+      const owned     index    {found};
       int             overflow {0};
-      const long long small    {PyLong_AsLongLongAndOverflow(index, &overflow)};
+      const long long small    {PyLong_AsLongLongAndOverflow(index.get(), &overflow)};
       if (overflow == 0 && (small != -1 || PyErr_Occurred() == nullptr)) {
-        Py_DECREF(index);
         return algebraical::integer {small};
       }
       PyErr_Clear();
-      PyObject* text {PyNumber_ToBase(index, 16)}; // "0x…" or "-0x…"
-      Py_DECREF(index);
-      if (text == nullptr) {
-        throw error_already_set {};
-      }
+      const owned       text {PyNumber_ToBase(index.get(), 16)}; // "0x…" or "-0x…"
       Py_ssize_t        size {0};
-      const char* const data {PyUnicode_AsUTF8AndSize(text, &size)};
+      const char* const data {PyUnicode_AsUTF8AndSize(text.get(), &size)};
       if (data == nullptr) {
-        Py_DECREF(text);
         throw error_already_set {};
       }
-      std::string_view digits    {data, static_cast<std::size_t>(size)};
-      const bool       negative  {digits.front() == '-'};
+      std::string_view digits          {data, static_cast<std::size_t>(size)};
+      const bool       negative        {digits.front() == '-'};
       digits.remove_prefix(negative ? 3U : 2U);
-      algebraical::integer value {digits, 16};
-      Py_DECREF(text);
+      const algebraical::integer value {digits, 16};
       return negative ? -value : value;
     }
 
@@ -166,70 +209,21 @@ namespace {
     return n.bit_length() > bits;
   }
 
-  // ------------------------------------------------------------------------------------------------------------------
-  // Python objects out: an owned reference until handed over.
-  // ------------------------------------------------------------------------------------------------------------------
-
-  class owned
-  {
-  public:
-
-    explicit owned(PyObject* object)
-      : object_ {object}
-    {
-      if (object_ == nullptr) {
-        throw sb::error_already_set {};
-      }
-    }
-
-    owned(const owned&)            = delete;
-    owned& operator=(const owned&) = delete;
-    owned(owned&&)                 = delete;
-    owned& operator=(owned&&)      = delete;
-
-    ~owned()
-    {
-      Py_XDECREF(object_);
-    }
-
-    [[nodiscard]] PyObject* get() const noexcept
-    {
-      return object_;
-    }
-
-    [[nodiscard]] PyObject* release() noexcept
-    {
-      return std::exchange(object_, nullptr);
-    }
-
-  private:
-
-    PyObject* object_;
-  };
-
   PyObject* to_python(const integer& value)
   {
     return sb::caster<integer>::to_python(value);
   }
 
-  // A tuple of the given new references (each stolen, even on failure).
-  PyObject* tuple_of(std::initializer_list<PyObject*> items)
+  // A tuple of the given references, each owned from its creation: one that fails (an exception set, or a C++
+  // exception) throws before the next is made, and those made are released.
+  template <class ... Items>
+  requires (std::same_as<Items, owned> && ...)
+  PyObject* tuple_of(Items ... items) // NOLINT(performance-unnecessary-value-param): prvalues, owned is not movable
   {
-    PyObject * out   {PyTuple_New(static_cast<Py_ssize_t>(items.size()))};
-    Py_ssize_t index {0};
-    for (PyObject* item : items) {
-      if (out == nullptr || item == nullptr) {
-        Py_XDECREF(item);
-        continue;
-      }
-      PyTuple_SetItem(out, index, item); // steals
-      ++index;
-    }
-    if (out != nullptr && std::cmp_not_equal(index, items.size())) {
-      Py_DECREF(out);
-      return nullptr;
-    }
-    return out;
+    owned       out   {PyTuple_New(static_cast<Py_ssize_t>(sizeof...(items)))};
+    Py_ssize_t  index {0};
+    (PyTuple_SetItem(out.get(), index++, items.release()), ...); // each stolen
+    return out.release();
   }
 
   // A list of `values`, each through `convert` (a new reference or nullptr).
@@ -257,7 +251,7 @@ namespace {
 
   PyObject* terms_of(const rational& x)
   {
-    return tuple_of({to_python(x.numerator()), to_python(x.denominator())});
+    return tuple_of(owned {to_python(x.numerator())}, owned {to_python(x.denominator())});
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -281,7 +275,7 @@ namespace {
   {
     return translated([&] {
                         const algebraical::root_remainder out {computed(large(n), [&] { return algebraical::isqrt_rem(n); })};
-                        return tuple_of({to_python(out.root), to_python(out.remainder)});
+                        return tuple_of(owned {to_python(out.root)}, owned {to_python(out.remainder)});
                       });
   }
 
@@ -295,7 +289,7 @@ namespace {
   {
     return translated([&] {
                         const algebraical::bezout out {computed(large(a) || large(b), [&] { return algebraical::gcdext(a, b); })};
-                        return tuple_of({to_python(out.gcd), to_python(out.s), to_python(out.t)});
+                        return tuple_of(owned {to_python(out.gcd)}, owned {to_python(out.s)}, owned {to_python(out.t)});
                       });
   }
 
@@ -403,7 +397,7 @@ namespace {
     return translated([&] {
                         const std::vector<nt::prime_power> factors {computed(true, [&] { return nt::factor(n); })};
                         return list_of(factors, [](const nt::prime_power& f) {
-                                         return tuple_of({to_python(f.prime), PyLong_FromUnsignedLongLong(f.exponent)});
+                                         return tuple_of(owned {to_python(f.prime)}, owned {PyLong_FromUnsignedLongLong(f.exponent)});
                                        });
                       });
   }
@@ -412,7 +406,7 @@ namespace {
   {
     return translated([&] {
                         const nt::integer_power out {computed(large(n), [&] { return nt::perfect_power(n); })};
-                        return tuple_of({to_python(out.base), PyLong_FromUnsignedLongLong(out.exponent)});
+                        return tuple_of(owned {to_python(out.base)}, owned {PyLong_FromUnsignedLongLong(out.exponent)});
                       });
   }
 
@@ -494,7 +488,7 @@ namespace {
                         if (!out) {
                           return Py_NewRef(Py_None);
                         }
-                        return tuple_of({to_python(out->residue), to_python(out->modulus)});
+                        return tuple_of(owned {to_python(out->residue)}, owned {to_python(out->modulus)});
                       });
   }
 } // namespace

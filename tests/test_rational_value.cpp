@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #include <algebraical/core/random.hpp>
 #include <algebraical/rational/rational.hpp>
@@ -41,6 +43,33 @@ TEST(rational_value_construction)
   EXPECT_THROWS((void)rational(1, 0), std::domain_error);
 }
 
+// A value moved from is zero, 0/1, not 0/0: equal to 0, written "0", and still arithmetic; and a value moved into
+// itself is kept.
+TEST(rational_value_moves)
+{
+  // The state moved from is what is tested.
+  // NOLINTBEGIN(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  for (const rational& x : {rational(-5, 3), rational(integer {1} << 200, 7), rational {4}}) {
+    rational from {x};
+    rational to   {std::move(from)};
+    EXPECT_EQ(to, x);
+    EXPECT_EQ(from, 0);
+    EXPECT_EQ(from.denominator(), 1);
+    EXPECT_EQ(from.to_string(), std::string {"0"});
+    EXPECT_EQ(from + 1, 1);
+    rational other {x};
+    to = rational {3};
+    to = std::move(other);
+    EXPECT_EQ(to, x);
+    EXPECT_EQ(other.denominator(), 1);
+    rational& alias {to};
+    to = std::move(alias);
+    EXPECT_EQ(to, x);
+  }
+  // NOLINTEND(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  static_assert(std::is_nothrow_move_constructible_v<rational> && std::is_nothrow_move_assignable_v<rational>);
+}
+
 TEST(rational_value_text)
 {
   EXPECT(rational {"-6/4"} == rational(-3, 2));
@@ -68,6 +97,11 @@ TEST(rational_value_text)
   EXPECT_THROWS((void)rational {"1e5x"}, std::invalid_argument);
   EXPECT_THROWS((void)rational {"1e5 "}, std::invalid_argument);
   EXPECT_THROWS((void)rational {"1e1234567890123456789"}, std::invalid_argument);
+  // Leading zeros of an exponent do not count against its 18 digits; zero takes any exponent without a power of ten.
+  EXPECT(rational {"1e0000000000000000000003"} == 1000);
+  EXPECT(rational {"5e-00"} == 5);
+  EXPECT(rational {"0e999999999999999999"}.is_zero());
+  EXPECT(rational {"-0.000e-999999999999999999"}.is_zero());
   EXPECT_THROWS((void)rational {"--1.5"}, std::invalid_argument);
   EXPECT_THROWS((void)rational("1.5", 16), std::invalid_argument);
   EXPECT_EQ(rational(-3, 2).to_string(), "-3/2");
@@ -80,6 +114,17 @@ TEST(rational_value_doubles)
   EXPECT(rational::from_double(0.1).to_string() == "3602879701896397/36028797018963968");
   EXPECT(rational::from_double(-2.5) == rational(-5, 2));
   EXPECT(rational::from_double(0.0).is_zero());
+  // Far past the double's range, an infinity or a zero of the value's sign, without a shift by the length.
+  EXPECT(rational(integer {1} << 10000000, 3).to_double() == std::numeric_limits<double>::infinity());
+  EXPECT(rational(-(integer {1} << 10000000), 3).to_double() == -std::numeric_limits<double>::infinity());
+  EXPECT(rational(integer {3}, integer {1} << 10000000).to_double() == 0.0);
+  EXPECT(std::signbit(rational(integer {-3}, integer {1} << 10000000).to_double()));
+  EXPECT(rational(integer {1}, integer {1} << 1076).to_double() == 0.0);
+  EXPECT(rational(integer {1}, integer {1} << 1075).to_double() == 0.0);
+  EXPECT(rational(integer {1}, (integer {1} << 1075) + 1).to_double() == 0.0); // e = -1076, at the bound
+  EXPECT(rational(integer {3}, integer {1} << 1075).to_double() == 2 * std::numeric_limits<double>::denorm_min());
+  EXPECT(rational(integer {1} << 1024, 1).to_double() == std::numeric_limits<double>::infinity());
+  EXPECT(rational((integer {1} << 1025) - 1, 2).to_double() == std::numeric_limits<double>::infinity());
   EXPECT(rational::from_double(-0.0).is_zero());
   EXPECT(rational::from_double(1e300) == rational {integer::from_double(1e300)});
   EXPECT(rational::from_double(from_bits(1)) == two_to(-1074));

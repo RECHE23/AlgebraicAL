@@ -3,6 +3,7 @@
 // and binomials. Reference values come from CPython.
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -81,6 +82,9 @@ TEST(integer_functions_gcd)
   // A large operand and a one-limb one.
   EXPECT_EQ(algebraical::gcd(algebraical::factorial(100), integer {limb_max - 58}), 1);
   EXPECT_EQ(algebraical::gcd(algebraical::factorial(100), integer {1} << 40), integer {1} << 40);
+  // Past half the limbs a vector holds, refused before the loop (which would wrap at the largest n).
+  EXPECT_THROWS((void)algebraical::factorial(std::numeric_limits<std::uint64_t>::max()), std::length_error);
+  EXPECT_EQ(algebraical::factorial(16), integer {20922789888000});
   algebraical::splitmix64 g {31};
   for (int k {0}; k < 200; ++k) {
     const integer c {random_integer(g, 3)};

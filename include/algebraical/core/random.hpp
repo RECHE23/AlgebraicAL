@@ -32,8 +32,10 @@ namespace algebraical {
     }
 
     //! \brief A value in `[0, bound)`, `bound` nonzero: a multiply-shift of the high 32 bits for a bound that fits in
-    //!        32 bits (no 128-bit arithmetic, which MSVC lacks), the remainder of the word otherwise; the bias is
-    //!        below 2^-32 for every bound the library draws.
+    //!        32 bits (no 128-bit arithmetic, which MSVC lacks), the remainder of the word otherwise. Not uniform: each
+    //!        value comes from `⌊2^32 / bound⌋` or one more of the draws (`2^64` past 32 bits), so its probability is off
+    //!        by at most one part in `⌊2^32 / bound⌋`: little for the small bounds the library draws, and no matter for
+    //!        what it draws (curves, polynomials, starting points), where a bias costs no correctness.
     constexpr std::uint64_t below(std::uint64_t bound) noexcept
     {
       if (bound <= 0xFFFFFFFFULL) {

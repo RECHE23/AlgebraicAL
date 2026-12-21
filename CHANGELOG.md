@@ -17,6 +17,26 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   the CRT. `order`, `is_primitive_root` and `log` reach the multiplicative group. `constexpr`, tested against brute
   force below 300 and fuzzed against SymPy on composite moduli.
 
+### Fixed
+
+- **A value moved from is canonical**: an `integer` moved from is zero, no longer a negative zero (equal to nothing,
+  below 0, every bit set), and a `rational` moved from is `0/1`, no longer `0/0`. Both moves are `noexcept`.
+- **The quadratic sieve's checks for enough relations run when due**: the pairs of partial relations are counted once
+  the relations reach the number needed and each time they grow by a twentieth; a batch of relations could step over
+  the narrow band in which the count ran. Parameters too small for the value (too few sieved primes, every `A` used)
+  now throw `std::invalid_argument` rather than read past the factor base or search forever, and a half width that is
+  not a multiple of 16 is rounded up rather than scanned past its end.
+- **`rational`'s text and `double` edges**: zero with a huge exponent (`"0e999999999999999999"`) no longer computes a
+  power of ten, an exponent's leading zeros no longer count against its 18 digits, and `to_double` of a value far past
+  the `double` range returns an infinity or a zero without shifting a term by the length.
+- **`factorial`** throws `std::length_error` past half the limbs a vector holds, as `pow` does, rather than loop forever
+  at the largest argument.
+- **The Python binding**: an error raised by an argument's `__index__` other than a `TypeError` propagates instead of
+  being masked as one, and no reference leaks when a conversion fails half-way (a tuple's items are owned from their
+  creation).
+- `splitmix64::below`'s contract states its real bias (one part in `⌊2^32 / bound⌋`), and `iroot` converts its shift
+  explicitly (a narrowing on 32-bit targets).
+
 ## 2026.12.3 — 2026-12-21
 
 ### Added

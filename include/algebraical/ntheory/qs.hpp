@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -433,7 +434,8 @@ namespace algebraical::ntheory::detail {
                                                   std::uint64_t        seed  = 0x51E7E5EEDULL)
   {
     const integer       kn         {n * k};
-    const std::uint64_t half_width {params.half_width};
+    // M rounded up to a multiple of 16, so that the sieve's scan reads whole blocks of 32.
+    const std::uint64_t half_width {std::max<std::uint64_t>(16, (params.half_width + 15) / 16 * 16)};
     const std::uint64_t width      {2 * half_width};
 
     // The factor base: 2, then the odd primes over which kn is a square (or which divide k).
@@ -462,8 +464,12 @@ namespace algebraical::ntheory::detail {
     const std::uint64_t large_bound {largest * params.multiplier};
     // The small primes are not sieved: their part of the logarithm is allowed for in the cutoff.
     std::size_t sieve_from          {1};
-    while (base[sieve_from].p < params.skip) {
+    while (sieve_from < count && base[sieve_from].p < params.skip) {
       ++sieve_from;
+    }
+    // At least six sieved primes, so that A has some to choose from (at most three divide k, all distinct).
+    if (count - sieve_from < 6) {
+      throw std::invalid_argument {"quadratic_sieve: too few sieved primes"};
     }
     const double  value_bits  {qs_log2(static_cast<double>(half_width)) +
                                ((static_cast<double>(kn.bit_length()) - 1.5) / 2.0)};
@@ -492,6 +498,18 @@ namespace algebraical::ntheory::detail {
         break;
       }
     }
+    if (high - low < s + 4) {
+      throw std::invalid_argument {"quadratic_sieve: too few sieved primes for A"};
+    }
+    // The count of A the whole sieved base offers, C(m, s) over its m primes that do not divide k, capped.
+    std::size_t candidates {0};
+    for (std::size_t i {sieve_from}; i < count; ++i) {
+      candidates += static_cast<std::size_t>(base[i].root != 0);
+    }
+    std::uint64_t a_count {1};
+    for (std::size_t i {1}; i <= s && a_count < (std::uint64_t {1} << 32U); ++i) {
+      a_count = a_count * (candidates - s + i) / i;
+    }
 
     std::vector<std::uint8_t>  sieve(static_cast<std::size_t>(width));
     std::vector<std::uint64_t> first(count);
@@ -503,17 +521,17 @@ namespace algebraical::ntheory::detail {
     std::vector<integer>       used_a;
     splitmix64                 random {seed};
     std::size_t                need   {count + 1 + extra};
-    // The partial relations are sorted to count their pairs only once the store has grown by a twentieth.
+    // The partial relations are sorted to count their pairs only once the store has reached the relations needed and
+    // has grown by a twentieth since the last count.
     std::size_t next_check            {need};
     std::size_t duplicates            {0};
     while (true) {
-      if (full.size() + partial.size() >= next_check) {
-        next_check = full.size() + partial.size() + std::max<std::size_t>(64, (full.size() + partial.size()) / 20);
+      const std::size_t stored {full.size() + partial.size()};
+      const bool        check  {stored >= next_check};
+      if (check) {
+        next_check = std::max(need, stored + std::max<std::size_t>(1, stored / 20));
       }
-      else {
-        next_check = std::max(next_check, need);
-      }
-      if (full.size() + partial.size() + 64 > next_check && full.size() + qs_cycles(partial) >= need) {
+      if (check && full.size() + qs_cycles(partial) >= need) {
         std::vector<qs_relation> relations {full};
         for (qs_relation& joined : qs_joined(partial)) {
           relations.push_back(std::move(joined));
@@ -528,6 +546,9 @@ namespace algebraical::ntheory::detail {
       }
 
       // A new A, not used before.
+      if (used_a.size() >= a_count) {
+        throw std::invalid_argument {"quadratic_sieve: every A is used"};
+      }
       std::vector<std::size_t> chosen;
       integer                  a {1};
       while (chosen.size() < s) {

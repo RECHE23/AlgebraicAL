@@ -56,6 +56,15 @@ class TestConversion(unittest.TestCase):
             with self.assertRaises(TypeError):
                 integer.iroot(bad, 2)
 
+    def test_index_errors_kept(self):
+        # An error __index__ raises itself is not masked as a TypeError.
+        class Failing:
+            def __index__(self):
+                raise ValueError("own")
+
+        with self.assertRaisesRegex(ValueError, "own"):
+            integer.iroot(Failing(), 2)
+
 
 class TestInteger(unittest.TestCase):
     def test_against_python(self):
