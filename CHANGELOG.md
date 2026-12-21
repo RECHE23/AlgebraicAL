@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.4 — 2026-12-21
+
 ### Added
 
 - **The field layer begins: `algebraical::zmod`** (`field/zmod.hpp`, `field/functions.hpp`), a residue modulo any
