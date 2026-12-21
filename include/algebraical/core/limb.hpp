@@ -1,5 +1,5 @@
 /*!
- * \file limb.hpp
+ * \file algebraical/core/limb.hpp
  * \brief The word arithmetic every multiprecision algorithm rests on: a limb is a `std::uint64_t`. This header gives
  *        its addition with carry, its subtraction with borrow, its double-width product, and its division of a
  *        double-width dividend by a reciprocal (Möller and Granlund, *Improved division by invariant integers*,

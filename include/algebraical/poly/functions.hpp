@@ -1,5 +1,5 @@
 /*!
- * \file functions.hpp
+ * \file algebraical/poly/functions.hpp
  * \brief The functions of a \ref algebraical::polynomial "polynomial": division with remainder over a field and
  *        pseudo-division over any ring, the derivative and composition, content and primitive part, greatest common
  *        divisors (Euclid's over a field, the subresultant sequence over the integers), Bézout's coefficients,
@@ -119,9 +119,10 @@ namespace algebraical {
   /*!
    * \brief Division with remainder over a field: `a = q · b + r`, `deg r < deg b`.
    * \param[in] a The dividend.
-   * \param[in] b The divisor, nonzero, over `a`'s ring; its leading coefficient a unit.
-   * \return `q` and `r`.
-   * \throws std::domain_error when `b` is zero, the rings differ, or `b`'s leading coefficient is not a unit.
+   * \param[in] b The divisor, nonzero, over `a`'s ring; its leading coefficient a unit when `deg a ≥ deg b`.
+   * \return `q` and `r`; `0` and `a` when `deg a < deg b`, which divides by nothing.
+   * \throws std::domain_error when `b` is zero, the rings differ, or `deg a ≥ deg b` and `b`'s leading coefficient
+   *         is not a unit.
    */
   template <field R>
   [[nodiscard]] constexpr polynomial_division<R> div_rem(const polynomial<R>& a,
@@ -520,7 +521,7 @@ namespace algebraical {
       const std::int64_t below {n - 1 - std::max<std::int64_t>(slope.degree(), 0)};
       value = value * detail::power(p.leading(), detail::exponent(below), p.one());
     }
-    if (((n * (n - 1)) / 2) % 2 != 0) {
+    if ((n % 4) >= 2) { // (−1)^(n(n − 1)/2), odd when n ≡ 2 or 3 (mod 4), without the product
       value = -value;
     }
     return value / p.leading();

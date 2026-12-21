@@ -1,5 +1,5 @@
 /*!
- * \file modular.hpp
+ * \file algebraical/ntheory/modular.hpp
  * \brief Modular arithmetic of the integers: square roots modulo a prime (Tonelli–Shanks) and the Chinese remainder
  *        theorem for any moduli, coprime or not.
  */

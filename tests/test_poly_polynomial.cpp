@@ -5,8 +5,10 @@
 // operands over two rings, a modulus that is not positive.
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <algebraical/core/random.hpp>
@@ -240,4 +242,31 @@ TEST(poly_polynomial_kronecker)
   EXPECT_EQ(algebraical::detail::kronecker_multiply(top, top), schoolbook(top, top));
   const std::vector<integer> one {integer {-1}};
   EXPECT_EQ(algebraical::detail::kronecker_multiply(mixed, one), schoolbook(mixed, one));
+}
+
+TEST(poly_polynomial_moves_and_sizes)
+{
+  // A polynomial moved from is zero over the default ring (modulo 1, for residues), and usable.
+  zpoly       a {zpoly::from_integers({1, 2}, integer {7})};
+  const zpoly b {std::move(a)};
+  EXPECT(b == zpoly::from_integers({1, 2}, integer {7}));
+  EXPECT(a.is_zero() && a.context() == 1 && a.zero() == zmod {}); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  zpoly c {zpoly::from_integers({3}, integer {5})};
+  c = std::move(a);
+  EXPECT(c == zpoly {});
+  zpoly  d     {zpoly::from_integers({4, 1}, integer {9})};
+  zpoly& alias {d};
+  d = std::move(alias); // a move into itself keeps the polynomial
+  EXPECT(d == zpoly::from_integers({4, 1}, integer {9}));
+  ipoly e {1, 2, 3};
+  ipoly f {};
+  f = std::move(e);
+  EXPECT(f == (ipoly {1, 2, 3}) && e.is_zero()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  // A scalar that is a coefficient of the polynomial is read before the coefficients change.
+  ipoly p {2, 3};
+  p *= p.coefficients()[0];
+  EXPECT(p == (ipoly {4, 6}));
+  // A degree past the countable throws rather than wraps.
+  EXPECT_THROWS(static_cast<void>(ipoly::monomial(integer {1}, std::numeric_limits<std::size_t>::max())),
+                std::length_error);
 }

@@ -41,6 +41,11 @@ def _fraction(c: Coefficient) -> Fraction:
     return c if isinstance(c, Fraction) else Fraction(c)
 
 
+def _exact(c: Coefficient) -> Union[int, Fraction]:
+    """An int as it is, which has a numerator and a denominator of its own; any other value as a Fraction."""
+    return c if isinstance(c, int) else _fraction(c)
+
+
 class _Ring:
     """The ring of a call, its coefficients in the engine's form, and the conversion of its results."""
 
@@ -49,7 +54,7 @@ class _Ring:
             self.kind, self.modulus = _RESIDUES, operator.index(modulus)
             self.inputs: list[list[Any]] = [[operator.index(c) for c in p] for p in polynomials]  # type: ignore[arg-type]
             return
-        values = [[_fraction(c) for c in p] for p in polynomials]
+        values = [[_exact(c) for c in p] for p in polynomials]
         rational = field or any(c.denominator != 1 for p in values for c in p)
         self.modulus = 0
         if rational:

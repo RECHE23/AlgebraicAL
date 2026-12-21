@@ -1,5 +1,5 @@
 /*!
- * \file charpoly.hpp
+ * \file algebraical/matrix/charpoly.hpp
  * \brief The characteristic polynomial of a square \ref algebraical::matrix "matrix" over any ring, by Berkowitz's
  *        algorithm, which divides nowhere.
  *
@@ -35,33 +35,42 @@ namespace algebraical {
   [[nodiscard]] constexpr polynomial<R> characteristic_polynomial(const matrix<R>& a)
   {
     detail::require_square(a.rows(), a.columns());
-    const std::size_t n    {a.rows()};
+    const std::size_t     n    {a.rows()};
+    const std::vector<R>& e    {a.entries()};
+    const R               zero {a.zero()};
     // The coefficients from the leading one down, of the trailing principal submatrices in turn.
-    std::vector<R> current {a.one()};
+    std::vector<R> current     {a.one()};
+    std::vector<R> v;
+    std::vector<R> next;
     for (std::size_t k {n}; k > 0; --k) {
       const std::size_t at     {k - 1};
       const std::size_t m      {n - k};
-      std::vector<R>    column {a.one(), -a(at, at)};
-      std::vector<R>    v;
-      v.reserve(m);
-      for (std::size_t i {k}; i < n; ++i) {
-        v.push_back(a(i, at));
+      std::vector<R>    column {a.one(), -e[(at * n) + at]};
+      column.reserve(m + 2);
+      v.assign(m, zero);
+      next.assign(m, zero);
+      for (std::size_t i {0}; i < m; ++i) {
+        v[i] = e[((k + i) * n) + at];
       }
+      // −R · A₁^step · C; A₁ · v is not needed after the last.
       for (std::size_t step {0}; step < m; ++step) {
-        R dot {a.zero()};
+        R dot {zero};
         for (std::size_t j {0}; j < m; ++j) {
-          dot += a(at, k + j) * v[j];
+          dot += e[(at * n) + k + j] * v[j];
         }
         column.push_back(-dot);
-        std::vector<R> next(m, a.zero());
-        for (std::size_t i {0}; i < m; ++i) {
-          for (std::size_t j {0}; j < m; ++j) {
-            next[i] += a(k + i, k + j) * v[j];
+        if (step + 1 < m) {
+          for (std::size_t i {0}; i < m; ++i) {
+            R sum {zero};
+            for (std::size_t j {0}; j < m; ++j) {
+              sum += e[((k + i) * n) + k + j] * v[j];
+            }
+            next[i] = std::move(sum);
           }
+          std::swap(v, next);
         }
-        v = std::move(next);
       }
-      std::vector<R> product(m + 2, a.zero());
+      std::vector<R> product(m + 2, zero);
       for (std::size_t i {0}; i < m + 2; ++i) {
         for (std::size_t j {0}; j <= std::min(i, m); ++j) {
           product[i] += column[i - j] * current[j];

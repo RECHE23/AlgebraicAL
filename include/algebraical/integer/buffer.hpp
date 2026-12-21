@@ -1,5 +1,5 @@
 /*!
- * \file buffer.hpp
+ * \file algebraical/integer/buffer.hpp
  * \brief \ref algebraical::natural::limb_buffer, the storage of an integer's magnitude: a vector of limbs whose first
  *        two live inside the object, so that a value below 2^128, and the product of two one-limb values, allocate
  *        nothing.
@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "../core/limb.hpp"
+#include "../core/size.hpp"
 #include "natural.hpp"
 
 namespace algebraical::natural {
@@ -188,7 +189,7 @@ namespace algebraical::natural {
     constexpr void push_back(limb value)
     {
       if (size_ == capacity_) {
-        grow(2 * capacity_, view(), 0);
+        grow(algebraical::detail::checked_product(capacity_, 2), view(), 0);
       }
       ++size_;
       back() = value;
@@ -215,7 +216,7 @@ namespace algebraical::natural {
                           limb        value = 0)
     {
       if (count > capacity_) {
-        grow(std::max(count, 2 * capacity_), view(), value);
+        grow(std::max(count, algebraical::detail::checked_product(capacity_, 2)), view(), value);
       }
       else if (count > size_) {
         std::fill(end(), end() + static_cast<std::ptrdiff_t>(count - size_), value);

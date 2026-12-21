@@ -1,5 +1,5 @@
 /*!
- * \file freeze.hpp
+ * \file algebraical/core/freeze.hpp
  * \brief Carries a result the compiler computed into the program: `freeze<f>()` evaluates `f()` during compilation and
  *        returns its elements as a `std::array` sized to fit.
  *

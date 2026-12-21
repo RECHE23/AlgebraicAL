@@ -1,5 +1,5 @@
 /*!
- * \file natural.hpp
+ * \file algebraical/integer/natural.hpp
  * \brief The natural-number kernels: arithmetic on little-endian spans of limbs. These are addition and subtraction,
  *        products by a limb, schoolbook and Karatsuba multiplication and squaring, shifts, comparison, and division by
  *        a limb or by a span (Knuth's algorithm D with a Möller–Granlund 3-by-2 quotient estimate).

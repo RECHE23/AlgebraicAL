@@ -1,5 +1,5 @@
 /*!
- * \file ntheory.hpp
+ * \file algebraical/ntheory/ntheory.hpp
  * \brief The number-theory layer, `algebraical::ntheory`: primality, the primes, factorisation (with the
  *        elliptic-curve method and the self-initialising quadratic sieve), the arithmetic functions, modular square
  *        roots, the Chinese remainder theorem, multiplicative orders, primitive roots and discrete logarithms.

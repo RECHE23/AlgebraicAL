@@ -1,5 +1,5 @@
 /*!
- * \file factor.hpp
+ * \file algebraical/poly/factor.hpp
  * \brief The factorisation of a \ref algebraical::polynomial "polynomial": its square-free decomposition (Yun's
  *        algorithm over the integers and the rationals, its variant with `p`-th roots over `GF(p)`), its
  *        factorisation into irreducibles over `GF(p)` (distinct-degree, then Cantor and Zassenhaus's equal-degree
@@ -7,9 +7,10 @@
  *        Hensel's lemma past Mignotte's bound, whose factors are recombined), and the irreducibility test over
  *        `GF(p)`.
  *
- *        Over the integers the recombination tries the subsets of the modular factors by increasing size, so its
- *        worst case is exponential in their number (the Swinnerton-Dyer polynomials, irreducible over the integers,
- *        split into linear factors modulo every prime); van Hoeij's lattice reduction will remove it.
+ *        Over the integers Zassenhaus's recombination tries the subsets of the modular factors by increasing size, so
+ *        its worst case is exponential in their number (the Swinnerton-Dyer polynomials, irreducible over the integers,
+ *        split into linear factors modulo every prime); from ten modular factors, van Hoeij's lattice reduction replaces it:
+ *        the traces of the factors, reduced by LLL, give the recombination without trying the subsets.
  */
 #ifndef ALGEBRAICAL_POLY_FACTOR_HPP
 #define ALGEBRAICAL_POLY_FACTOR_HPP
@@ -188,6 +189,9 @@ namespace algebraical {
     [[nodiscard]] constexpr std::optional<polynomial<integer>> divide_if_exact(const polynomial<integer>& a,
                                                                                const polynomial<integer>& b)
     {
+      if (a.is_zero()) {
+        return a;
+      }
       const std::vector<integer>& divisor {b.coefficients()};
       const std::size_t           n       {divisor.size()};
       const integer&              low     {b.coefficient(0)};
@@ -531,7 +535,10 @@ namespace algebraical {
     {
       const integer&                p       {f.context()};
       const bool                    two     {p == 2};
-      const integer                 half    {(pow(p, exponent(d)) - 1) >> 1U};
+      integer                       half    {};
+      if (!two && f.degree() != d) { // (p^d − 1) / 2, needed only to split, and not by the trace for p = 2
+        half = (pow(p, exponent(d)) - 1) >> 1U;
+      }
       splitmix64                    random  {0x9E3779B97F4A7C15ULL};
       std::vector<polynomial<zmod>> pending {f};
       while (!pending.empty()) {
@@ -938,7 +945,7 @@ namespace algebraical {
             const std::vector<integer> d       {gram_determinants(reduced)};
             const integer              bound   {scale * scale * integer {static_cast<std::uint64_t>(r + count)}};
             std::size_t                kept    {reduced.rows()};
-            while (d[kept] > bound * d[kept - 1]) {
+            while (kept > 1 && d[kept] > bound * d[kept - 1]) { // the all-ones vector keeps one
               --kept;
             }
             std::vector<integer> projected;

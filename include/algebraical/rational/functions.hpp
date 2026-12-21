@@ -1,5 +1,5 @@
 /*!
- * \file functions.hpp
+ * \file algebraical/rational/functions.hpp
  * \brief The functions of rationals: absolute value, powers, the roundings to an integer, continued fractions and
  *        their convergents, the best approximation under a bound on the denominator, and the simplest rational of
  *        an interval.

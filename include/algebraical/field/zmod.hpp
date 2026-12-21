@@ -1,5 +1,5 @@
 /*!
- * \file zmod.hpp
+ * \file algebraical/field/zmod.hpp
  * \brief \ref algebraical::zmod, a residue modulo `n`: an element of the ring `Z/nZ`, a field when `n` is prime. Its
  *        construction from an integer or a rational, its ring operators, division by a unit, the inverse and powers.
  *
@@ -38,6 +38,33 @@ namespace algebraical {
 
     //! \brief Zero modulo 1.
     constexpr zmod() = default;
+
+    //! \brief A copy. \param[in] other The residue.
+    constexpr zmod(const zmod& other) = default;
+
+    //! \brief The residue of `other`, which is left zero modulo 1. \param[in,out] other The residue.
+    constexpr zmod(zmod&& other) noexcept
+      : modulus_ {std::exchange(other.modulus_, integer {1})}
+        , word_ {std::exchange(other.word_, unit_word())}
+        , value_ {std::move(other.value_)}
+    {}
+
+    //! \brief Copy assignment. \param[in] other The residue. \return This residue.
+    constexpr zmod& operator=(const zmod& other) = default;
+
+    //! \brief Move assignment; `other` is left zero modulo 1, unless it is this residue. \param[in,out] other The residue.
+    //! \return This residue.
+    constexpr zmod& operator=(zmod&& other) noexcept
+    {
+      zmod taken {std::move(other)};
+      std::swap(modulus_, taken.modulus_);
+      std::swap(word_, taken.word_);
+      std::swap(value_, taken.value_);
+      return *this;
+    }
+
+    //! \brief Destroys the residue.
+    constexpr ~zmod() = default;
 
     /*!
      * \brief The residue of an integer.
@@ -393,6 +420,13 @@ namespace algebraical {
       [[nodiscard]] constexpr bool operator==(const word_modulus& other) const noexcept = default;
     };
 
+    //! \brief The word form of the modulus 1. \return It.
+    [[nodiscard]] static constexpr word_modulus unit_word() noexcept
+    {
+      constexpr limb top {limb {1} << 63U};
+      return {.divisor = top, .reciprocal = reciprocal_2by1(top), .shift = 63};
+    }
+
     //! \brief The word form of a modulus. \param[in] modulus The modulus, positive. \return It; zero when the
     //!        modulus has more than one limb.
     [[nodiscard]] static constexpr word_modulus prepare(const integer& modulus)
@@ -473,7 +507,7 @@ namespace algebraical {
     }
 
     integer      modulus_ {1};                    //!< `n`, positive.
-    word_modulus word_    {prepare(integer {1})}; //!< `n` made ready for division by products, when it fits one limb.
+    word_modulus word_    {unit_word()};          //!< `n` made ready for division by products, when it fits one limb.
     integer      value_;                          //!< The value, in `[0, n)`.
   };
 } // namespace algebraical

@@ -11,7 +11,8 @@ carries the headers (:func:`get_include`) and the compiled extension, ``algebrai
 * :mod:`algebraical.poly` — polynomials over the integers, the rationals and the residues: products, division, GCDs,
   resultants, factorisation and roots;
 * :mod:`algebraical.matrix` — matrices over the same rings: determinants (Bareiss), ranks, reduced row echelon
-  forms, kernels, inverses and linear systems.
+  forms, kernels, inverses, linear systems and characteristic polynomials; over the integers, Hermite and Smith
+  normal forms and LLL reduction.
 
     import algebraical
     algebraical.ntheory.factor(2**64 + 1)        # {274177: 1, 67280421310721: 1}
@@ -21,6 +22,7 @@ A failure inside the extension raises :class:`error`; a value outside a function
 """
 import os as _os
 import types as _types
+import typing as _typing
 
 from algebraical import _algebraical
 from algebraical._algebraical import error
@@ -34,6 +36,9 @@ if _algebraical.version() != __version__:  # pragma: no cover - a stale in-place
                       f"{__version__}: rebuild it (make python)")
 
 _SUBMODULES = ("integer", "rational", "ntheory", "poly", "matrix")
+
+if _typing.TYPE_CHECKING:  # the type checker sees the submodules that __getattr__ loads on first use
+    from algebraical import integer, matrix, ntheory, poly, rational  # noqa: F401
 
 
 def __getattr__(name: str) -> _types.ModuleType:

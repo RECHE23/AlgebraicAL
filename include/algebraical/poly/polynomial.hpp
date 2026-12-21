@@ -1,5 +1,5 @@
 /*!
- * \file polynomial.hpp
+ * \file algebraical/poly/polynomial.hpp
  * \brief \ref algebraical::polynomial, a dense univariate polynomial over a \ref algebraical::ring (the integers, the
  *        rationals, the residues modulo `n`): its construction, its coefficients, evaluation, the ring operators and
  *        Kronecker's substitution, which multiplies two polynomials as two integers.
@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/size.hpp"
 #include "../field/ring.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/natural.hpp"
@@ -99,7 +100,7 @@ namespace algebraical {
     [[nodiscard]] constexpr integer kronecker_pack(std::span<const integer> values,
                                                    std::size_t              width)
     {
-      const std::size_t words {((values.size() * width) / limb_bits) + 2};
+      const std::size_t words {(detail::checked_product(values.size(), width) / limb_bits) + 2};
       std::vector<limb> plus(words, 0);
       std::vector<limb> minus(words, 0);
       for (std::size_t i {0}; i < values.size(); ++i) {
@@ -228,6 +229,32 @@ namespace algebraical {
     //! \brief The zero polynomial, over the ring of the default coefficient (modulo 1, for residues).
     constexpr polynomial() = default;
 
+    //! \brief A copy. \param[in] other The polynomial.
+    constexpr polynomial(const polynomial& other) = default;
+
+    //! \brief The polynomial of `other`, which is left zero over the default coefficient's ring (modulo 1, for
+    //!        residues). \param[in,out] other The polynomial.
+    constexpr polynomial(polynomial&& other) noexcept
+      : context_ {std::exchange(other.context_, default_context())}
+        , coefficients_ {std::move(other.coefficients_)}
+    {}
+
+    //! \brief Copy assignment. \param[in] other The polynomial. \return This polynomial.
+    constexpr polynomial& operator=(const polynomial& other) = default;
+
+    //! \brief Move assignment; `other` is left zero over the default ring, unless it is this one.
+    //! \param[in,out] other The polynomial. \return This polynomial.
+    constexpr polynomial& operator=(polynomial&& other) noexcept
+    {
+      polynomial taken {std::move(other)};
+      std::swap(context_, taken.context_);
+      std::swap(coefficients_, taken.coefficients_);
+      return *this;
+    }
+
+    //! \brief Destroys the polynomial.
+    constexpr ~polynomial() = default;
+
     /*!
      * \brief The polynomial of the given coefficients, over their ring.
      * \param[in] coefficients The coefficients, the constant first, of one context; trailing zeros are dropped.
@@ -307,11 +334,12 @@ namespace algebraical {
      * \param[in] coefficient `c`; a zero `c` gives the zero polynomial over its ring.
      * \param[in] degree      `k`.
      * \return The monomial.
+     * \throws std::length_error when `k + 1` coefficients cannot be counted.
      */
     [[nodiscard]] static constexpr polynomial monomial(const R&    coefficient,
                                                        std::size_t degree)
     {
-      std::vector<R> coefficients(degree + 1, zero_of(ring_traits<R>::context(coefficient)));
+      std::vector<R> coefficients(detail::checked_sum(degree, 1), zero_of(ring_traits<R>::context(coefficient)));
       coefficients.back() = coefficient;
       return polynomial {std::move(coefficients), ring_traits<R>::context(coefficient)};
     }
@@ -465,8 +493,10 @@ namespace algebraical {
     constexpr polynomial& operator*=(const R& scalar)
     {
       same_ring(scalar);
+      // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): `scalar` may be a coefficient of this one
+      const R factor {scalar};
       for (R& c : coefficients_) {
-        c *= scalar;
+        c *= factor;
       }
       trim();
       return *this;
@@ -662,8 +692,14 @@ namespace algebraical {
       }
     }
 
-    context_type   context_ {ring_traits<R>::context(R {})}; //!< The ring's context.
-    std::vector<R> coefficients_;                            //!< The constant first, the last nonzero.
+    //! \brief The context of the default coefficient's ring (modulo 1, for residues). \return It.
+    [[nodiscard]] static constexpr context_type default_context() noexcept
+    {
+      return ring_traits<R>::context(R {});
+    }
+
+    context_type   context_ {default_context()}; //!< The ring's context.
+    std::vector<R> coefficients_;                //!< The constant first, the last nonzero.
   };
 } // namespace algebraical
 

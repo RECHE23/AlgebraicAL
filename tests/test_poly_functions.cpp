@@ -7,6 +7,7 @@
 // degree.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -273,4 +274,16 @@ TEST(poly_functions_discriminant)
   EXPECT_EQ(discriminant(to_z(ipoly {0, 0, 0, 1}, 3)), zmod(0, 3));
   EXPECT_EQ(discriminant(to_z(ipoly {4}, 3)), zmod(0, 3));
   EXPECT_THROWS(static_cast<void>(discriminant(to_z(ipoly {1, 1, 2}, 4))), std::domain_error);
+}
+
+TEST(poly_functions_degenerate_operands)
+{
+  // An exact quotient of zero is zero, not a failure.
+  const std::optional<ipoly> q {algebraical::detail::divide_if_exact(ipoly {}, ipoly {0, 1})};
+  EXPECT(q.has_value() && q->is_zero());
+  // The sign (−1)^(n(n − 1)/2) of the discriminant, for each degree modulo 4.
+  EXPECT_EQ(discriminant(ipoly {-1, 0, 0, 0, 0, 1}), 3125);               // x⁵ − 1: n ≡ 1
+  EXPECT_EQ(discriminant(ipoly {-1, 0, 0, 0, 0, 0, 1}), 46656);           // x⁶ − 1: n ≡ 2
+  EXPECT_EQ(discriminant(ipoly {-1, 0, 0, 0, 0, 0, 0, 1}), -823543);      // x⁷ − 1: n ≡ 3
+  EXPECT_EQ(discriminant(ipoly {-1, 0, 0, 0, 0, 0, 0, 0, 1}), -16777216); // x⁸ − 1: n ≡ 0
 }

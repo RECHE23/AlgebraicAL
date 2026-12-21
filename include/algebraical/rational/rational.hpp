@@ -1,5 +1,5 @@
 /*!
- * \file rational.hpp
+ * \file algebraical/rational/rational.hpp
  * \brief The rational layer: the exact fraction \ref algebraical::rational and its functions (roundings, powers,
  *        continued fractions, best approximations).
  */

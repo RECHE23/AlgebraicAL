@@ -1,5 +1,5 @@
 /*!
- * \file value.hpp
+ * \file algebraical/integer/value.hpp
  * \brief \ref algebraical::integer, an exact signed integer of any size: its construction from built-in integers,
  *        from text and from `double`, its arithmetic, bitwise and comparison operators, its division under four
  *        roundings, its conversion to text, to built-in integers and to `double`, and `freeze_integer`, which carries a
@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/size.hpp"
 #include "buffer.hpp"
 #include "natural.hpp"
 
@@ -445,7 +446,7 @@ namespace algebraical {
       const std::size_t words  {count / limb_bits};
       const auto        bits   {static_cast<unsigned>(count % limb_bits)};
       const std::size_t size   {magnitude_.size()};
-      magnitude_.resize(size + words + 1, 0);
+      magnitude_.resize(detail::checked_sum(detail::checked_sum(size, words), 1), 0);
       const natural::limbs all {magnitude_};
       if (bits == 0) {
         std::copy_backward(magnitude_.begin(), magnitude_.begin() + static_cast<std::ptrdiff_t>(size),

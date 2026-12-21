@@ -1,5 +1,5 @@
 /*!
- * \file ecm.hpp
+ * \file algebraical/ntheory/ecm.hpp
  * \brief Lenstra's elliptic-curve method (ECM), which `factor` runs on the cofactors of more than one limb: a factor
  *        `p` turns up when the order of a random curve modulo `p` is smooth, so its cost depends on the size of
  *        `p`, not of `n` (about `exp(√(2 ln p ln ln p))` curve operations).

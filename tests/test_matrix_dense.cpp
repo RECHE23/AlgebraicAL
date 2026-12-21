@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <algebraical/core/random.hpp>
@@ -145,4 +147,31 @@ TEST(matrix_dense_arithmetic)
   EXPECT(a == (imatrix {{1, 2}, {-7, 4}}));
   // A product with an empty inner dimension is zero.
   EXPECT(imatrix(2, 0) * imatrix(0, 3) == imatrix(2, 3));
+}
+
+TEST(matrix_dense_moves_and_sizes)
+{
+  // A matrix moved from is the 0 × 0 matrix over the default ring: its shape agrees with its entries.
+  imatrix       a {{1, 2}, {3, 4}};
+  const imatrix b {std::move(a)};
+  EXPECT(b == (imatrix {{1, 2}, {3, 4}}));
+  EXPECT(a.rows() == 0 && a.columns() == 0 && a.entries().empty()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  EXPECT_THROWS(static_cast<void>(a(0, 0)), std::out_of_range);
+  zmatrix z {zmatrix::from_integers(1, 2, {3, 4}, integer {7})};
+  zmatrix y {zmatrix::identity(1, integer {5})};
+  y = std::move(z);
+  EXPECT(y == zmatrix::from_integers(1, 2, {3, 4}, integer {7}));
+  EXPECT(z == zmatrix {} && z.context() == 1); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  zmatrix& alias {y};
+  y = std::move(alias);                        // a move into itself keeps the matrix
+  EXPECT(y == zmatrix::from_integers(1, 2, {3, 4}, integer {7}));
+  // A scalar that is an entry of the matrix is read before the entries change.
+  imatrix m {{2, 3}};
+  m *= m(0, 0);
+  EXPECT(m == (imatrix {{4, 6}}));
+  // A shape whose entry count does not fit a size throws rather than wraps.
+  constexpr std::size_t huge {(std::numeric_limits<std::size_t>::max() / 2) + 1};
+  EXPECT_THROWS(static_cast<void>(imatrix(huge, 2)), std::length_error);
+  EXPECT_THROWS(static_cast<void>(imatrix(huge, 0) * imatrix(0, 2)), std::length_error);
+  EXPECT_THROWS(static_cast<void>(imatrix(huge, 2, std::vector<integer> {}, {})), std::length_error);
 }

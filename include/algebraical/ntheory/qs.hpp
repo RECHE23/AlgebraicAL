@@ -1,5 +1,5 @@
 /*!
- * \file qs.hpp
+ * \file algebraical/ntheory/qs.hpp
  * \brief The self-initialising quadratic sieve (SIQS), for the composites whose factors the elliptic-curve method
  *        finds slowly: its time depends on `n` alone. Knuth and Schroeppel's multiplier `k`; a factor base of the
  *        primes over which `kn` is a square; polynomials `(A x + B)² − kn = A · g(x)`, `A` a product of factor-base

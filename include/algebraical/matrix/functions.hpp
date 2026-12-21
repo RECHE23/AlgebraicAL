@@ -1,5 +1,5 @@
 /*!
- * \file functions.hpp
+ * \file algebraical/matrix/functions.hpp
  * \brief The functions of a \ref algebraical::matrix "matrix": the trace; over the integers, the determinant and the
  *        rank by Bareiss's fraction-free elimination; over a field, the determinant by Gaussian elimination, the
  *        reduced row echelon form, the rank, the kernel, the inverse and the solution of a square system.
@@ -7,7 +7,7 @@
  *        Bareiss's elimination keeps every entry an integer, a minor of the matrix, by dividing each step exactly by
  *        the previous pivot, so the entries grow only as the minors do. Over residues, a pivot that is not a unit
  *        throws `std::domain_error` from \ref algebraical::zmod, so a composite modulus serves until it meets a zero
- *        divisor.
+ *        divisor. Modulo a composite, each pivot is the first unit of its column when there is one.
  */
 #ifndef ALGEBRAICAL_MATRIX_FUNCTIONS_HPP
 #define ALGEBRAICAL_MATRIX_FUNCTIONS_HPP
@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "../field/ring.hpp"
+#include "../field/zmod.hpp"
+#include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "dense.hpp"
 
@@ -39,6 +41,35 @@ namespace algebraical {
       std::size_t rank;        //!< The rank.
       integer     determinant; //!< The determinant of a square matrix (zero below full rank).
     };
+
+    /*!
+     * \brief The pivot row of a column: the first nonzero entry at or below a row; modulo a composite, the first unit
+     *        among those when there is one (a pivot that is not a unit throws when it is inverted).
+     * \param[in] m The entries, row by row. \param[in] columns The row length. \param[in] rows The row count.
+     * \param[in] from The first row. \param[in] c The column.
+     * \return The row, `rows` when every entry is zero.
+     */
+    template <field R>
+    [[nodiscard]] constexpr std::size_t pivot_row(const std::vector<R>& m,
+                                                  std::size_t           columns,
+                                                  std::size_t           rows,
+                                                  std::size_t           from,
+                                                  std::size_t           c)
+    {
+      std::size_t p {from};
+      while (p < rows && m[(p * columns) + c].is_zero()) {
+        ++p;
+      }
+      if constexpr (std::same_as<R, zmod>) {
+        for (std::size_t i {p}; i < rows; ++i) {
+          const zmod& x {m[(i * columns) + c]};
+          if (gcd(x.value(), x.modulus()) == 1) {
+            return i;
+          }
+        }
+      }
+      return p;
+    }
 
     //! \brief Throws for a singular system. \param[in] singular Whether it is. \throws std::domain_error if so.
     constexpr void require_regular(bool singular)
@@ -138,10 +169,7 @@ namespace algebraical {
     std::vector<std::size_t> pivots;
     std::size_t              r       {0};
     for (std::size_t c {0}; c < columns && r < rows; ++c) {
-      std::size_t p {r};
-      while (p < rows && m[(p * columns) + c].is_zero()) {
-        ++p;
-      }
+      const std::size_t p {detail::pivot_row(m, columns, rows, r, c)};
       if (p < rows) {
         for (std::size_t j {c}; j < columns; ++j) {
           std::swap(m[(p * columns) + j], m[(r * columns) + j]);
@@ -189,10 +217,7 @@ namespace algebraical {
     std::vector<R>    m   {a.entries()};
     R                 out {a.one()};
     for (std::size_t c {0}; c < n; ++c) {
-      std::size_t p {c};
-      while (p < n && m[(p * n) + c].is_zero()) {
-        ++p;
-      }
+      const std::size_t p {detail::pivot_row(m, n, n, c, c)};
       if (p == n) {
         return a.zero();
       }
@@ -202,13 +227,15 @@ namespace algebraical {
         }
         out = -out;
       }
-      const R pivot   {m[(c * n) + c]};
+      const R pivot {m[(c * n) + c]};
       out *= pivot;
-      const R inverse {a.one() / pivot};
-      for (std::size_t i {c + 1}; i < n; ++i) {
-        const R factor {m[(i * n) + c] * inverse};
-        for (std::size_t j {c + 1}; j < n; ++j) {
-          m[(i * n) + j] -= factor * m[(c * n) + j];
+      if (c + 1 < n) { // the last pivot is a factor only: it need not be a unit
+        const R inverse {a.one() / pivot};
+        for (std::size_t i {c + 1}; i < n; ++i) {
+          const R factor {m[(i * n) + c] * inverse};
+          for (std::size_t j {c + 1}; j < n; ++j) {
+            m[(i * n) + j] -= factor * m[(c * n) + j];
+          }
         }
       }
     }

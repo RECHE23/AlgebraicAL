@@ -7,6 +7,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <algebraical/core/random.hpp>
 #include <algebraical/field/field.hpp>
@@ -206,4 +207,26 @@ TEST(field_zmod_word)
   EXPECT_THROWS(static_cast<void>(zmod(1, limit + 7) - zmod(1, 7)), std::domain_error);
   // Default residues, modulo 1, agree with explicit ones.
   EXPECT(zmod {} == zmod(0, 1) && (zmod {} *zmod {}).is_zero());
+}
+
+TEST(field_zmod_moved_from)
+{
+  // A residue moved from is zero modulo 1, a valid residue of its own ring, never one of a modulus 0.
+  zmod       a {3, 7};
+  const zmod b {std::move(a)};
+  EXPECT(b == zmod(3, 7));
+  EXPECT(a == zmod {} && a.modulus() == 1 && a.is_zero()); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  a += zmod {};                                            // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  EXPECT(a.is_zero());
+  zmod c {5, 7};
+  c = zmod {2, 11};
+  EXPECT(c == zmod(2, 11));
+  zmod  d     {4, 9};
+  zmod& alias {d};
+  d = std::move(alias); // a move into itself keeps the residue
+  EXPECT(d == zmod(4, 9));
+  zmod e {6, 13};
+  zmod f {1, 2};
+  f = std::move(e);
+  EXPECT(f == zmod(6, 13) && e == zmod {}); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
 }

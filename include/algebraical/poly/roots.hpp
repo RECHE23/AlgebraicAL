@@ -1,5 +1,5 @@
 /*!
- * \file roots.hpp
+ * \file algebraical/poly/roots.hpp
  * \brief The roots of a \ref algebraical::polynomial "polynomial" in its own field: over `GF(p)`, those of each
  *        square-free part, split out by `gcd(f, x^p − x)` and Cantor and Zassenhaus's equal-degree splitting, without
  *        factoring the rest; over the integers and the rationals, the rational roots, from the linear factors of the

@@ -1,5 +1,5 @@
 /*!
- * \file lattice.hpp
+ * \file algebraical/matrix/lattice.hpp
  * \brief Integer matrices as lattices: the Hermite normal form (with its unimodular transform), the Smith normal form,
  *        and Lenstra, Lenstra and Lovász's reduction of a basis (with its transform).
  *
@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/size.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -96,7 +97,7 @@ namespace algebraical {
     //! \brief The identity's entries, row by row. \param[in] size The size. \return Them.
     [[nodiscard]] constexpr integer_rows identity_rows(std::size_t size)
     {
-      integer_rows out {.values = std::vector<integer>(size * size), .width = size};
+      integer_rows out {.values = std::vector<integer>(checked_product(size, size)), .width = size};
       for (std::size_t k {0}; k < size; ++k) {
         out.at(k, k) = integer {1};
       }
@@ -387,6 +388,9 @@ namespace algebraical {
                                                      bool                   transform)
     {
       require_lll_parameter(delta);
+      if (a.rows() > a.columns()) { // dependent, said before the m × m arrays are sized
+        throw std::domain_error {"lll: the rows are linearly dependent"};
+      }
       lll_reduction reduction {a, delta, transform};
       reduction.run();
       return std::move(reduction).result();
@@ -437,9 +441,15 @@ namespace algebraical {
    */
   [[nodiscard]] constexpr matrix<integer> smith_form(const matrix<integer>& a)
   {
+    // Hermite forms of the rows, then of the columns, in turn: each one already reduced is not formed again.
     matrix<integer> current {hermite_form(a)};
+    bool            columns {false};
     while (!detail::is_diagonal(current)) {
-      current = hermite_form(hermite_form(current).transpose()).transpose();
+      current = hermite_form(current.transpose());
+      columns = !columns;
+    }
+    if (columns) {
+      current = current.transpose();
     }
     const std::size_t    size {std::min(current.rows(), current.columns())};
     std::vector<integer> diagonal;

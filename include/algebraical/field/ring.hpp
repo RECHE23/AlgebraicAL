@@ -1,5 +1,5 @@
 /*!
- * \file ring.hpp
+ * \file algebraical/field/ring.hpp
  * \brief The rings the upper layers are written against: \ref algebraical::ring_traits says of a coefficient type
  *        what its elements share (nothing for the integers and the rationals, the modulus for a residue) and how an
  *        integer maps into it; the concepts \ref algebraical::ring and \ref algebraical::field name the types that
@@ -12,6 +12,7 @@
 #define ALGEBRAICAL_FIELD_RING_HPP
 
 #include <concepts>
+#include <string>
 
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -94,8 +95,8 @@ namespace algebraical {
 
     static constexpr bool is_field {true}; //!< Division by a unit; a non-unit throws.
 
-    //! \brief The modulus of a residue. \param[in] x The residue. \return Its modulus.
-    [[nodiscard]] static constexpr context_type context(const zmod& x)
+    //! \brief The modulus of a residue, without a copy. \param[in] x The residue. \return Its modulus.
+    [[nodiscard]] static constexpr const context_type& context(const zmod& x) noexcept
     {
       return x.modulus();
     }
@@ -110,8 +111,8 @@ namespace algebraical {
   };
 
   /*!
-   * \brief A commutative ring with one, as the upper layers use it: a regular type with the ring operators, a test
-   *        for zero and \ref algebraical::ring_traits.
+   * \brief A commutative ring with one, as the upper layers use it: a regular type with the ring operators and their
+   *        compound forms, a test for zero, a text form and \ref algebraical::ring_traits.
    * \tparam R The element type.
    */
   template <class R>
@@ -128,6 +129,13 @@ namespace algebraical {
     { a * b } -> std::same_as<R>;
     { -a } -> std::same_as<R>;
     { a.is_zero() } -> std::same_as<bool>;
+    { a.to_string() } -> std::convertible_to<std::string>;
+  } && requires (R & a,
+                 const R& b)
+  {
+    { a += b } -> std::same_as<R&>;
+    { a -= b } -> std::same_as<R&>;
+    { a *= b } -> std::same_as<R&>;
   };
 
   /*!

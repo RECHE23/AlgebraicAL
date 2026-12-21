@@ -1,5 +1,5 @@
 /*!
- * \file montgomery.hpp
+ * \file algebraical/integer/montgomery.hpp
  * \brief Arithmetic modulo `n`: in Montgomery's form for an odd `n` of `k` limbs (`montgomery_ring`), by a product
  *        and a division otherwise (`division_ring`, the same interface). Montgomery's form serves for the algorithms
  *        that multiply modulo one `n` many times (`pow_mod`, the primality tests, the elliptic-curve method): a

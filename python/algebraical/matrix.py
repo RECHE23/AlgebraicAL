@@ -43,6 +43,11 @@ def _fraction(c: Entry) -> Fraction:
     return c if isinstance(c, Fraction) else Fraction(c)
 
 
+def _exact(c: Entry) -> Union[int, Fraction]:
+    """An int as it is, which has a numerator and a denominator of its own; any other value as a Fraction."""
+    return c if isinstance(c, int) else _fraction(c)
+
+
 class _Ring:
     """The ring of a call, its matrices in the engine's form, and the conversion of its results."""
 
@@ -52,7 +57,7 @@ class _Ring:
             self.inputs: list[list[list[Any]]] = [[[operator.index(c) for c in row] for row in a]  # type: ignore[arg-type]
                                                   for a in matrices]
             return
-        values = [[[_fraction(c) for c in row] for row in a] for a in matrices]
+        values = [[[_exact(c) for c in row] for row in a] for a in matrices]
         rational = field or any(c.denominator != 1 for a in values for row in a for c in row)
         self.modulus = 0
         if rational:
@@ -184,11 +189,11 @@ def smith(a: Iterable[Iterable[SupportsIndex]]) -> list[list[int]]:
     return _algebraical.mat_smith(_integers(a))
 
 
-def _delta(delta: Union[Rational, int, str]) -> Fraction:
-    return _fraction(delta)  # type: ignore[arg-type]
+def _delta(delta: Entry) -> Fraction:
+    return _fraction(delta)
 
 
-def lll(a: Iterable[Iterable[SupportsIndex]], delta: Union[Rational, str] = Fraction(3, 4)) -> list[list[int]]:
+def lll(a: Iterable[Iterable[SupportsIndex]], delta: Entry = Fraction(3, 4)) -> list[list[int]]:
     """Return the LLL-reduced basis of the lattice spanned by the rows of ``a`` (exact integer arithmetic, Cohen's
     algorithm 2.6.7): size-reduced and satisfying Lovász's condition with ``delta``.
 
@@ -200,7 +205,7 @@ def lll(a: Iterable[Iterable[SupportsIndex]], delta: Union[Rational, str] = Frac
 
 
 def lll_with_transform(a: Iterable[Iterable[SupportsIndex]],
-                       delta: Union[Rational, str] = Fraction(3, 4)) -> tuple[list[list[int]], list[list[int]]]:
+                       delta: Entry = Fraction(3, 4)) -> tuple[list[list[int]], list[list[int]]]:
     """Return ``(b, u)``: the LLL-reduced basis and the unimodular ``u`` with ``u · a = b``.
 
     Raises:

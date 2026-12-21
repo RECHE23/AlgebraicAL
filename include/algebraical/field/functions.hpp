@@ -1,5 +1,5 @@
 /*!
- * \file functions.hpp
+ * \file algebraical/field/functions.hpp
  * \brief Functions of residues modulo `n`: square roots for any modulus (Tonelli–Shanks modulo each prime, Hensel's
  *        lifting to its power, the CRT across them), and the multiplicative group's order, primitive roots and
  *        discrete logarithms of \ref algebraical::zmod. Each but the square root modulo a prime factors `n`.

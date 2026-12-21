@@ -59,9 +59,11 @@ license, and **usable during compilation**. A factorisation, a resultant or a Gr
 | `real` | `algebraical::real` | MPFR, Arb | mpmath at higher precision |
 | `field` | `algebraical` | FLINT, NTL | SymPy, brute force for small moduli |
 | `poly` | `algebraical` | FLINT, NTL | SymPy, references for composite moduli |
-| `matrix` | `algebraical::matrix` | FLINT, LinBox | SymPy |
+| `matrix` | `algebraical` | FLINT, LinBox | SymPy |
 
-A layer includes only layers below it. Each layer has one umbrella header, `include/algebraical/<layer>/<layer>.hpp`;
+A layer includes only layers below it, in the order of the headers rather than of the table: `matrix`'s dense
+matrices, functions and lattices sit below `poly`'s factorisation (van Hoeij's recombination reduces lattices), and
+`matrix`'s characteristic polynomial sits above `poly`'s polynomials; the header graph has no cycle. Each layer has one umbrella header, `include/algebraical/<layer>/<layer>.hpp`;
 `<algebraical/algebraical.hpp>` includes them all.
 
 ### `integer`
@@ -131,7 +133,7 @@ Segmented sieves, Cipolla and the arithmetic functions beyond φ and μ come nex
 ### `field`
 
 `zmod` is a value type, as `integer` and `rational` are, in namespace `algebraical` (not `algebraical::field`, which
-would collide with the `field` concept to come). Each residue carries its modulus: an expression reads as with a
+would collide with the `field` concept). Each residue carries its modulus: an expression reads as with a
 number, and mixing moduli is an error the type catches rather than a silent reduction modulo one of them. The
 residue is held as its plain value, not in Montgomery's form: one product of two residues is one product and one
 division either way, and the conversion into the form would cost as much again. Montgomery's form pays when many
@@ -190,7 +192,7 @@ splitting, `gcd(f, a^((p^d − 1)/2) − 1)` (the trace `a + a² + … + a^(2^(d
 fixed seed and the factors are sorted, so the result is a function of the input. Products modulo `f` are reduced by Newton's
 division from degree 16 (the inverse of `f` reversed, as a power series, makes a remainder two products), by the
 schoolbook's below, where Newton's costs more, most of all in constant evaluation. Degree 200 modulo `2^61 − 1`
-factors in about 0.5 s, 30 times SymPy's speed. Over Z (Zassenhaus's algorithm),
+factors in about 0.3 s, 50 times SymPy's speed. Over Z (Zassenhaus's algorithm),
 each square-free part is factored modulo the best of the first three primes that keep its degree and its
 square-freeness (the fewest factors bound the recombination), the factorisation is lifted by Hensel's lemma
 (quadratic steps, von zur Gathen and Gerhard's 15.10, along a balanced tree of the factors) to a modulus past twice

@@ -40,7 +40,7 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke
 # that the order is expected; the sanitizers' findings are unaffected.
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
-.PHONY: help all build test test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
+.PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
         headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build bench-compare compete compete-build \
         check-pins version-check release-bump actionlint clean always
 
@@ -64,6 +64,7 @@ help:
 	@echo "  make format          Uncrustify, in place"
 	@echo "  make format-check    Uncrustify, dry run, non-zero on a difference"
 	@echo "  make doc             API reference (Doxygen, every warning fatal)"
+	@echo "  make typecheck       The Python package under mypy --strict"
 	@echo "  make doc-check       The same under CI's Doxygen 1.9.8 (Docker)"
 	@echo "  make fuzz            Every fuzz/<layer>.py against its driver, briefly (ITERATIONS=, SEED=)"
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
@@ -243,6 +244,10 @@ python:
 
 python-test: python
 	$(PYRUN) -m unittest discover -s python/tests
+
+# The package's annotations under mypy --strict, the stub of the extension included (the extension need not be built).
+typecheck:
+	$(PYRUN) -m mypy --strict python/algebraical
 
 actionlint:
 	actionlint .github/workflows/*.yml

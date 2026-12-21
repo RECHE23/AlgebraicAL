@@ -1,5 +1,5 @@
 /*!
- * \file algebraical.hpp
+ * \file algebraical/algebraical.hpp
  * \brief AlgebraicAL's one include: every layer of exact and algebraic computation over the shared core.
  */
 #ifndef ALGEBRAICAL_ALGEBRAICAL_HPP

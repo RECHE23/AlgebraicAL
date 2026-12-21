@@ -1,5 +1,5 @@
 /*!
- * \file random.hpp
+ * \file algebraical/core/random.hpp
  * \brief A small deterministic pseudo-random generator usable in constant evaluation, for the randomised algorithms
  *        (the bases of probabilistic primality tests, the walks of Pollard's rho) and for the test generators.
  *

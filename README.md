@@ -15,10 +15,11 @@ the constexpr rules and the quality bar.
 
 ## Status
 
-The layers `integer` and `rational` are complete, and `ntheory` has its first part; all are held to the ecosystem's
-bar (100 % coverage on every dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing
-against CPython's `int`, `fractions.Fraction` and SymPy). The Python binding, `scilang-algebraical`, exposes them on Python's `int` and `Fraction`; the later layers are not
-written yet.
+The layers `core`, `integer`, `rational` and `ntheory` are complete; `field`, `poly` and `matrix` have their first
+parts, and `real` is not written yet (the table below). All are held to the ecosystem's bar (100 % coverage on every
+dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int`,
+`fractions.Fraction` and SymPy). The Python binding, `scilang-algebraical`, exposes them on Python's `int` and
+`Fraction`.
 
 | Layer | Contents | State |
 | --- | --- | --- |

@@ -1,5 +1,5 @@
 /*!
- * \file multiplicative.hpp
+ * \file algebraical/ntheory/multiplicative.hpp
  * \brief The multiplicative group modulo `n`: the order of an element, primitive roots and discrete logarithms, for
  *        any modulus. Each factors `n` and the `p − 1` of its primes, so the group's order; the logarithm then
  *        splits by the CRT over the prime powers of `n` (each group cyclic but at 2) and by Pohlig–Hellman over the

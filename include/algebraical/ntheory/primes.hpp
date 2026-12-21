@@ -1,5 +1,5 @@
 /*!
- * \file primes.hpp
+ * \file algebraical/ntheory/primes.hpp
  * \brief Primality and the primes: the Jacobi and Kronecker symbols, `is_prime` (Miller–Rabin with a deterministic set
  *        of bases below 2^64, Baillie–PSW above), `next_prime`, `prev_prime` and the sieve `primes_up_to`.
  *

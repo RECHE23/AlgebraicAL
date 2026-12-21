@@ -186,8 +186,8 @@ TEST(matrix_functions_inverse_solve)
   // Singular A with a consistent-looking B whose pivot falls in B's columns.
   EXPECT_THROWS(static_cast<void>(solve(qmatrix {{1, 1}, {1, 1}}, qmatrix {{1}, {2}})), std::domain_error);
   EXPECT_THROWS(static_cast<void>(inverse(qmatrix {{1, 2}, {2, 4}})), std::domain_error);
-  // A pivot that is not a unit modulo 6.
-  const zmatrix six {zmatrix::from_integers(2, 2, {2, 1, 1, 1}, integer {6})};
+  // A pivot that is not a unit modulo 6: no entry of the first column is one.
+  const zmatrix six {zmatrix::from_integers(2, 2, {2, 1, 4, 1}, integer {6})};
   EXPECT_THROWS(static_cast<void>(inverse(six)), std::domain_error);
   EXPECT_THROWS(static_cast<void>(determinant(six)), std::domain_error);
   EXPECT(inverse(zmatrix::from_integers(2, 2, {1, 1, 0, 1}, integer {6})) ==
@@ -202,4 +202,24 @@ TEST(matrix_functions_inverse_solve)
   EXPECT_THROWS(static_cast<void>(solve(zmatrix::identity(2, integer {5}), zmatrix(2, 1, integer {7}))),
                 std::domain_error);
   EXPECT(solve(qmatrix {}, qmatrix(0, 2)) == qmatrix(0, 2));
+}
+
+TEST(matrix_functions_composite_pivots)
+{
+  // The last pivot of a determinant is a factor only: modulo 6 it need not be a unit.
+  EXPECT(determinant(zmatrix::from_integers(1, 1, {2}, integer {6})) == zmod(2, 6));
+  EXPECT(determinant(zmatrix::from_integers(2, 2, {1, 0, 0, 3}, integer {6})) == zmod(3, 6));
+  EXPECT(determinant(qmatrix {{rational {1, 2}}}) == rational(1, 2));
+  // An invertible matrix modulo 6 whose first entry is a zero divisor: the pivot is the unit below it.
+  const zmatrix a {zmatrix::from_integers(2, 2, {2, 1, 1, 1}, integer {6})};
+  EXPECT(determinant(a) == zmod(1, 6));
+  EXPECT(rank(a) == 2);
+  EXPECT(rref(a).reduced == zmatrix::identity(2, integer {6}));
+  EXPECT(kernel(a).columns() == 0);
+  const zmatrix inverse_a {inverse(a)};
+  EXPECT(a * inverse_a == zmatrix::identity(2, integer {6}));
+  const zmatrix b         {zmatrix::from_integers(2, 1, {5, 4}, integer {6})};
+  EXPECT(a * solve(a, b) == b);
+  // With no unit in a column, the first nonzero entry is the pivot, and a zero divisor met there throws.
+  EXPECT_THROWS(static_cast<void>(rref(zmatrix::from_integers(2, 2, {2, 1, 4, 1}, integer {6}))), std::domain_error);
 }

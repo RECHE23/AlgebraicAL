@@ -1,5 +1,5 @@
 /*!
- * \file factor.hpp
+ * \file algebraical/ntheory/factor.hpp
  * \brief Factorisation and the arithmetic functions: `perfect_power`, `factor` (trial division by the primes below
  *        1000, then Pollard's rho in Brent's form on the cofactors of one limb, and past one limb the
  *        self-initialising quadratic sieve, qs.hpp, up to 290 bits with an elliptic-curve pretest from 165 bits and

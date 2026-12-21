@@ -1,5 +1,5 @@
 /*!
- * \file functions.hpp
+ * \file algebraical/integer/functions.hpp
  * \brief The functions of integers: powers and modular powers, the greatest common divisor (Lehmer's algorithm) with
  *        Bézout's coefficients, the least common multiple and the modular inverse, integer square and k-th roots,
  *        factorials and binomial coefficients.

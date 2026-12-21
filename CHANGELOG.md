@@ -28,6 +28,41 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   which divides nowhere, over Z, Q and every `Z/nZ`; fuzzed against SymPy (modulo composites, the image of the
   integers'). Python: `algebraical.matrix.charpoly`.
 
+### Fixed
+
+From a second external audit, each reproduced first and now tested:
+
+- **Moved-from values were invalid**: a moved-from `zmod` kept a modulus 0 beside the word form of the old one
+  (arithmetic modulo 0, a division by zero in `==`); a moved-from `matrix` kept its shape over no entries (an
+  out-of-bounds read through `m(0, 0)`); a moved-from `polynomial<zmod>` had the context 0. Each type now moves to a
+  valid empty value: zero modulo 1, the 0 × 0 matrix, the zero polynomial modulo 1.
+- **Sizes that wrapped around**: `rows · columns` (a product of a `2^32 × 0` and a `0 × 2^32` matrix, the identity of
+  a transform), `polynomial::monomial(c, SIZE_MAX)`, Kronecker's packing, the left shift and the limb buffer's growth
+  now throw `std::length_error` instead of sizing a container too small (`core/size.hpp`: `checked_product`,
+  `checked_sum`). `lll` rejects more rows than columns before it sizes its arrays.
+- **Modulo a composite, a pivot is the first unit of its column** when there is one: `[[2, 1], [1, 1]]` modulo 6,
+  invertible, threw from `determinant`, `rref`, `rank`, `kernel`, `inverse` and `solve`. The determinant no longer
+  inverts its last pivot, which is a factor only: `det [[2]] (mod 6)` is 2, and over Q one inversion fewer.
+- `m *= m(0, 0)` and `p *= p.coefficients()[0]` read the scalar after the first entry had changed.
+- The equal-degree splitting computed `(p^d − 1)/2` for `p = 2` and for a factor already irreducible, which it does
+  not use (a huge power modulo a large prime); `divide_if_exact(0, b)` reported no quotient; the discriminant's sign
+  took `n(n − 1)` in 64 bits; van Hoeij's pruning keeps at least one vector.
+- `div_rem`'s documentation: a divisor whose leading coefficient is not a unit is accepted when `deg a < deg b`, which
+  divides by nothing (as the tests already required).
+
+### Changed
+
+- The `ring` concept requires what `polynomial` and `matrix` use: the compound operators and `to_string`.
+- `ring_traits<zmod>::context` returns the modulus by reference, without a copy.
+- The characteristic polynomial reads the entries directly, reuses one vector for `A₁ · v` and skips the last
+  product, which nothing uses; the Smith form takes one Hermite form a pass (it took two, and one twice at the start).
+- **Python:** an `int` entry or coefficient is passed as it is, not through a `Fraction`; `lll`'s `delta` takes every
+  entry type; `import algebraical` gives mypy the submodules' types; `mypy --strict` is clean.
+- **CI:** a `docs` job builds the API reference under Doxygen 1.9.8, every warning fatal, and checks the Python
+  annotations with `mypy --strict` (`make typecheck`); every header's `\file` names its path.
+- README's status, `design.md`'s namespace of `matrix` and its layering of `matrix` and `poly`, and the
+  factorisation header's description of van Hoeij's algorithm brought up to date.
+
 ## 2026.12.5 — 2026-12-21
 
 ### Added

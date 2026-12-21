@@ -172,6 +172,12 @@ def unit_inverse(c, n):
     return pow(c, -1, n)
 
 
+def pivot_mod(n, m, start, c):
+    """The library's pivot row: the first unit of the column at or below start, else its first nonzero entry."""
+    nonzero = [i for i in range(start, len(m)) if m[i][c] % n]
+    return next((i for i in nonzero if math.gcd(m[i][c], n) == 1), nonzero[0] if nonzero else None)
+
+
 def rref_mod(n, a):
     rows, columns, entries = a
     m = [list(entries[i * columns:(i + 1) * columns]) for i in range(rows)]
@@ -179,7 +185,7 @@ def rref_mod(n, a):
     for c in range(columns):
         if r == rows:
             break
-        p = next((i for i in range(r, rows) if m[i][c] % n), None)
+        p = pivot_mod(n, m, r, c)
         if p is None:
             continue
         m[p], m[r] = m[r], m[p]
@@ -199,13 +205,15 @@ def det_mod(n, a):
     m = [list(a[2][i * size:(i + 1) * size]) for i in range(size)]
     out = 1
     for c in range(size):
-        p = next((i for i in range(c, size) if m[i][c] % n), None)
+        p = pivot_mod(n, m, c, c)
         if p is None:
             return 0
         if p != c:
             m[p], m[c] = m[c], m[p]
             out = -out
         out = out * m[c][c] % n
+        if c + 1 == size:  # the last pivot is a factor only
+            break
         inv = unit_inverse(m[c][c], n)
         for i in range(c + 1, size):
             f = m[i][c] * inv % n

@@ -1,5 +1,5 @@
 /*!
- * \file dense.hpp
+ * \file algebraical/matrix/dense.hpp
  * \brief \ref algebraical::matrix, a dense matrix over a \ref algebraical::ring (the integers, the rationals, the
  *        residues modulo `n`): its construction, its entries, the transpose and the ring operators.
  *
@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/size.hpp"
 #include "../field/ring.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/value.hpp"
@@ -77,7 +78,7 @@ namespace algebraical {
                                        std::size_t rows,
                                        std::size_t columns)
     {
-      if (count != rows * columns) {
+      if (count != checked_product(rows, columns)) {
         throw std::invalid_argument {"matrix: the entries do not fill the shape"};
       }
     }
@@ -113,6 +114,36 @@ namespace algebraical {
     //! \brief The 0 × 0 matrix, over the ring of the default entry (modulo 1, for residues).
     constexpr matrix() = default;
 
+    //! \brief A copy. \param[in] other The matrix.
+    constexpr matrix(const matrix& other) = default;
+
+    //! \brief The matrix of `other`, which is left the 0 × 0 matrix over the default entry's ring.
+    //! \param[in,out] other The matrix.
+    constexpr matrix(matrix&& other) noexcept
+      : context_ {std::exchange(other.context_, default_context())}
+        , rows_ {std::exchange(other.rows_, std::size_t {0})}
+        , columns_ {std::exchange(other.columns_, std::size_t {0})}
+        , entries_ {std::move(other.entries_)}
+    {}
+
+    //! \brief Copy assignment. \param[in] other The matrix. \return This matrix.
+    constexpr matrix& operator=(const matrix& other) = default;
+
+    //! \brief Move assignment; `other` is left the 0 × 0 matrix, unless it is this one.
+    //! \param[in,out] other The matrix. \return This matrix.
+    constexpr matrix& operator=(matrix&& other) noexcept
+    {
+      matrix taken {std::move(other)};
+      std::swap(context_, taken.context_);
+      std::swap(rows_, taken.rows_);
+      std::swap(columns_, taken.columns_);
+      std::swap(entries_, taken.entries_);
+      return *this;
+    }
+
+    //! \brief Destroys the matrix.
+    constexpr ~matrix() = default;
+
     /*!
      * \brief The zero matrix of a shape over the ring of the given context.
      * \param[in] rows,columns The shape.
@@ -125,7 +156,7 @@ namespace algebraical {
       : context_ {std::move(context)}
         , rows_ {rows}
         , columns_ {columns}
-        , entries_(rows * columns, zero_of(context_))
+        , entries_(detail::checked_product(rows, columns), zero_of(context_))
     {}
 
     //! \brief The zero matrix of a shape over a ring that is one ring (the integers, the rationals).
@@ -382,8 +413,10 @@ namespace algebraical {
     constexpr matrix& operator*=(const R& scalar)
     {
       same_ring(scalar);
+      // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): `scalar` may be an entry of this one
+      const R factor {scalar};
       for (R& entry : entries_) {
-        entry *= scalar;
+        entry *= factor;
       }
       return *this;
     }
@@ -472,6 +505,12 @@ namespace algebraical {
     }
 
   private:
+
+    //! \brief The context of the default entry's ring (modulo 1, for residues). \return It.
+    [[nodiscard]] static constexpr context_type default_context() noexcept
+    {
+      return ring_traits<R>::context(R {});
+    }
 
     //! \brief The zero of a ring. \param[in] context Its context. \return Zero.
     [[nodiscard]] static constexpr R zero_of(const context_type& context)

@@ -62,6 +62,9 @@ class MatrixTest(unittest.TestCase):
                 self.assertEqual(mul(a, [[c] for c in v], 13), [[0]] * rows)
 
     def test_inverse_and_solve(self):
+        # Modulo 6 the first entry is a zero divisor; the unit below it is the pivot.
+        self.assertEqual(matrix.inverse([[2, 1], [1, 1]], modulus=6), [[1, 5], [5, 2]])
+        self.assertEqual(matrix.det([[2]], modulus=6), 2)
         rng = random.Random(7)
         solved = 0
         for _ in range(100):
@@ -107,7 +110,7 @@ class MatrixTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             matrix.mul([[1, 2]], [[1, 2]])
         with self.assertRaises(ValueError):
-            matrix.inverse([[2, 1], [1, 1]], modulus=6)
+            matrix.inverse([[2, 1], [4, 1]], modulus=6)  # no unit in the first column
         with self.assertRaises(ValueError):
             matrix.solve([[1, 1], [1, 1]], [1, 2])
         with self.assertRaises(ValueError):

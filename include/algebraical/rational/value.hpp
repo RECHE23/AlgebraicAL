@@ -1,5 +1,5 @@
 /*!
- * \file value.hpp
+ * \file algebraical/rational/value.hpp
  * \brief \ref algebraical::rational, an exact fraction of integers: its construction from integers, from text (a
  *        fraction, or decimal notation) and from `double`, its arithmetic and comparison operators, and its
  *        conversion to text and to `double`, correctly rounded.
