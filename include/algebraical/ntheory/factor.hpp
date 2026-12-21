@@ -1,12 +1,13 @@
 /*!
  * \file factor.hpp
  * \brief Factorisation and the arithmetic functions: `perfect_power`, `factor` (trial division by the primes below
- *        1000, then Pollard's rho in Brent's form on the cofactors of one limb, and the elliptic-curve method,
- *        ecm.hpp, on the larger ones), `totient`, `moebius` and `divisors`.
+ *        1000, then Pollard's rho in Brent's form on the cofactors of one limb, and past one limb the
+ *        self-initialising quadratic sieve, qs.hpp, up to 290 bits with an elliptic-curve pretest from 165 bits and
+ *        ECM, ecm.hpp, alone past it), `totient`, `moebius` and `divisors`.
  *
- *        The cost of a split depends on the factor it finds, not on `n`: about `√p` steps of rho on one limb, and
- *        for ECM about `exp(√(2 ln p ln ln p))` curve operations: on average 0.1 s for a factor of 15 digits, 1.5 s
- *        for 20, 10 s for 25.
+ *        ECM's cost depends on the factor it finds (about `exp(√(2 ln p ln ln p))` curve operations: on average 0.1 s
+ *        for a factor of 15 digits, 1.5 s for 20, 10 s for 25); the quadratic sieve's depends on `n` alone (about
+ *        0.17 s at 41 digits and 9 s at 65 digits).
  */
 #ifndef ALGEBRAICAL_NTHEORY_FACTOR_HPP
 #define ALGEBRAICAL_NTHEORY_FACTOR_HPP
@@ -22,6 +23,7 @@
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "ecm.hpp"
+#include "qs.hpp"
 #include "primes.hpp"
 
 namespace algebraical::ntheory {
@@ -174,6 +176,37 @@ namespace algebraical::ntheory {
     return detail::perfect_power_up_to(n, n.bit_length());
   }
 
+  namespace detail {
+
+    //! \brief The quadratic sieve serves up to this size, in bits; ECM alone past it.
+    inline constexpr std::size_t qs_largest_bits {290};
+
+    /*!
+     * \brief A factor of a composite `n` past one limb. The quadratic sieve's time depends on `n` alone, ECM's on the
+     *        factor it finds, so ECM goes first for about a third of the sieve's expected time: one level (factors
+     *        near 15 digits) from 165 bits, two from 200, three from 240; then the sieve. Past `qs_largest_bits`, ECM
+     *        alone.
+     * \param[in] n The value, odd, composite, with no factor below 1000 and not a perfect power.
+     * \return A factor in `(1, n)`.
+     */
+    [[nodiscard]] constexpr integer split(const integer& n)
+    {
+      const std::size_t bits {n.bit_length()};
+      if (bits > qs_largest_bits) {
+        return ecm(n);
+      }
+      std::size_t pretest {0};
+      for (const std::size_t from : {165U, 200U, 240U}) {
+        pretest += static_cast<std::size_t>(bits > from);
+      }
+      std::optional<integer> found {ecm(n, ecm_levels, pretest)};
+      if (found) {
+        return std::move(*found);
+      }
+      return quadratic_sieve(n);
+    }
+  } // namespace detail
+
   /*!
    * \brief The factorisation of `n` into primes, ascending.
    * \param[in] n The value, positive.
@@ -223,7 +256,7 @@ namespace algebraical::ntheory {
         divisor = integer {detail::rho(detail::limb_ring {detail::modulus64 {item.prime.limbs()[0]}})};
       }
       else {
-        divisor = detail::ecm(item.prime);
+        divisor = detail::split(item.prime);
       }
       integer cofactor {item.prime / divisor};
       work.push_back({std::move(divisor), item.exponent});

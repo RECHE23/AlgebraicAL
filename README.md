@@ -24,7 +24,7 @@ written yet.
 | `core` | limbs, word arithmetic (Möller–Granlund division), `splitmix64`, `freeze` | done |
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
-| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | logarithms in |
+| `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | quadratic sieve in |
 | `field` | Z/nZ (Montgomery), GF(p), GF(pᵏ) | planned |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | planned |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
@@ -107,9 +107,11 @@ In `algebraical::ntheory`:
 - **Primes:** `is_prime` (trial division, then Miller–Rabin with a deterministic set of bases below 2^64, done on one
   limb, and Baillie–PSW above), `next_prime`, `prev_prime`, `primes_up_to` (sieve of Eratosthenes).
 - **Symbols:** `jacobi`, `kronecker`.
-- **Factorisation:** `factor` (trial division below 1000, perfect powers, then Pollard's rho in Brent's form on one
-  limb and Lenstra's elliptic-curve method past it, whose cost follows the factor found: on average 0.1 s for a factor
-  of 15 digits, 1.5 s for 20, 10 s for 25), `perfect_power`, `totient`, `moebius`, `divisors`.
+- **Factorisation:** `factor` (trial division below 1000, perfect powers, Pollard's rho in Brent's form on one limb,
+  then past one limb the self-initialising quadratic sieve up to 290 bits — about 0.17 s at 41 digits and 9 s at 65
+  digits — with an elliptic-curve pretest from 165 bits for smaller factors and Lenstra's ECM alone past 290 bits: on
+  average 0.1 s for a factor of 15 digits, 1.5 s for 20, 10 s for 25), `perfect_power`, `totient`, `moebius`,
+  `divisors`.
 - **Modular:** `sqrt_mod` (Tonelli–Shanks modulo a prime), `crt` (any moduli, coprime or not).
 - **The multiplicative group modulo `n`:** `multiplicative_order`, `is_primitive_root`, `primitive_root` (the least),
   `discrete_log` (the least `x` with `base^x ≡ a (mod n)`, for any modulus and any base: the CRT over the prime powers

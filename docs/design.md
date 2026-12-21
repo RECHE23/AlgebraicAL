@@ -104,11 +104,19 @@ reciprocal of `m` (Möller–Granlund), so Miller–Rabin to the seven bases of 
 exactly. Above, Baillie–PSW (strong base 2, then strong Lucas with Selfridge's parameters) has no known
 counterexample; both run in Montgomery's form up to 28 limbs, where its quadratic product still beats Karatsuba's and a
 division. Factorisation strips the primes below 1000, then perfect powers, then splits by Pollard–Brent on
-one limb and by the elliptic-curve method past it: Montgomery curves in Suyama's parametrisation on `x` alone, stage
-1 by Montgomery's ladder with a GCD every 64 primes (a batch that reaches every factor at once is walked again prime
-by prime), stage 2 by the standard continuation with `D = 2310` and every point normalised by batch inversion (one
-product a prime), residues in Montgomery's form (`algebraical::detail::montgomery_ring`, the interleaved CIOS
-product).
+one limb. Past one limb, Lenstra's elliptic-curve method (whose cost depends on the factor found) and the
+self-initialising quadratic sieve (whose cost depends on `n` alone) share the work: up to 290 bits, ECM runs first for
+about a third of the sieve's expected time (one level from 165 bits, two from 200, three from 240) to catch any small
+factor, then the quadratic sieve finishes; past 290 bits, ECM runs alone. ECM uses Montgomery curves in Suyama's
+parametrisation on `x` alone, stage 1 by Montgomery's ladder with a GCD every 64 primes (a batch that reaches every
+factor at once is walked again prime by prime), stage 2 by the standard continuation with `D = 2310` and every point
+normalised by batch inversion (one product a prime), residues in Montgomery's form
+(`algebraical::detail::montgomery_ring`, the interleaved CIOS product). The quadratic sieve (`qs.hpp`) chooses Knuth
+and Schroeppel's multiplier `k`, builds a factor base of primes over which `kn` is a square, generates polynomials
+`(A x + B)² − kn = A · g(x)` with `A` a product of factor-base primes near `√(2kn) / M` and its `2^(s−1)` values of
+`B` in Gray-code order so each switch updates the roots by one addition per prime, sieves `log p` over `[−M, M)`,
+joins single large-prime partials, prunes singletons and eliminates over GF(2) with bit-packed rows, and takes
+`gcd(X − Y, n)` on the dependencies.
 
 The multiplicative group modulo `n` rests on the factors of `n` and of the `p − 1` of its primes, so on `factor`:
 the group's order, from which an element's order comes by taking each prime out while the power stays 1. A discrete
@@ -118,12 +126,12 @@ base's logarithm splits by the CRT over the prime powers `p^k` of `n`, whose gro
 value of order dividing the base's is one of its powers (at 2, baby steps and giant steps decide it); each splits by
 Pohlig–Hellman over the primes `q` of the base's order, each digit by baby steps and giant steps (a sorted table of
 `√q` powers, so that it stays `constexpr`) up to `q = 2^32`, by Pollard's rho with Floyd's cycle finding past it.
-The quadratic sieve comes next; then Cipolla and the arithmetic functions beyond φ and μ.
+Segmented sieves, Cipolla and the arithmetic functions beyond φ and μ come next.
 
 ### Later layers, in order
 
-1. `ntheory`, its second part: the quadratic sieve; segmented sieves (ECM, discrete logarithms and primitive roots
-   are in).
+1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
+   in).
 2. `field`: `zmod` with a run-time modulus in Montgomery form, prime fields `gf<P>` with a compile-time modulus,
    extension fields GF(pᵏ); the `ring` and `field` concepts the algorithms are written against.
 3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then

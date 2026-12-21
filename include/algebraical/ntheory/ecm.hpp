@@ -19,6 +19,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -385,8 +386,33 @@ namespace algebraical::ntheory::detail {
   }
 
   /*!
-   * \brief A factor of the composite `n` by ECM, the curves' parameters from a fixed seed (so the result is
-   *        reproducible) and their bounds growing level by level.
+   * \brief A factor of the composite `n` by ECM within a count of levels, the curves' parameters from a fixed seed
+   *        (so the result is reproducible) and their bounds growing level by level.
+   * \param[in] n      The value, odd, composite, with no factor below 1000 and not a perfect power.
+   * \param[in] levels The levels, at least one; the last repeats.
+   * \param[in] count  The levels to run.
+   * \return A factor in `(1, n)`, or nothing when every curve of those levels failed.
+   */
+  [[nodiscard]] constexpr std::optional<integer> ecm(const integer&             n,
+                                                     std::span<const ecm_level> levels,
+                                                     std::size_t                count)
+  {
+    splitmix64 random {0xECC0FFEE};
+    for (std::size_t level {0}; level < count; ++level) {
+      const auto& [bounds, curves] {levels[std::min(level, levels.size() - 1)]};
+      for (std::uint64_t curve {0}; curve < curves; ++curve) {
+        const integer          sigma {integer {6} + integer {random.next() >> 32U}};
+        std::optional<integer> found {ecm_try(n, sigma, bounds)};
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return std::nullopt;
+  }
+
+  /*!
+   * \brief A factor of the composite `n` by ECM, the levels run until one is found.
    * \param[in] n      The value, odd, composite, with no factor below 1000 and not a perfect power.
    * \param[in] levels The levels, at least one; the last repeats.
    * \return A factor in `(1, n)`.
@@ -394,17 +420,8 @@ namespace algebraical::ntheory::detail {
   [[nodiscard]] constexpr integer ecm(const integer&             n,
                                       std::span<const ecm_level> levels = ecm_levels)
   {
-    splitmix64 random {0xECC0FFEE};
-    for (std::size_t level {0};; ++level) {
-      const auto& [bounds, curves] {levels[std::min(level, levels.size() - 1)]};
-      for (std::uint64_t curve {0}; curve < curves; ++curve) {
-        const integer                sigma {integer {6} + integer {random.next() >> 32U}};
-        const std::optional<integer> found {ecm_try(n, sigma, bounds)};
-        if (found) {
-          return *found;
-        }
-      }
-    }
+    // Some curve finds a factor in time: value_or reads it without a branch that could never run.
+    return ecm(n, levels, std::numeric_limits<std::size_t>::max()).value_or(integer {});
   }
 } // namespace algebraical::ntheory::detail
 

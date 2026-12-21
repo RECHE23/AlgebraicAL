@@ -9,6 +9,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Added
 
+- **The self-initialising quadratic sieve (SIQS)** (`ntheory/qs.hpp`), wired into `factor` beside ECM: Knuth and
+  Schroeppel's multiplier `k`, a factor base of primes over which `kn` is a square, polynomials
+  `(A x + B)² − kn = A · g(x)` with `B` walked in Gray-code order (one addition per prime per polynomial), a `log p`
+  sieve over `[−M, M)`, single large-prime partial joining, singleton pruning and bit-packed Gaussian elimination over
+  GF(2). Balanced composites take about 0.17 s at 41 digits and 9 s at 65 digits. Past one limb, `factor` runs an ECM
+  pretest for about a third of the sieve's expected time (from 165 bits) to catch smaller factors, then SIQS up to 290
+  bits, and ECM alone past it. `constexpr`, at 100 % coverage, and fuzzed across every threshold.
 - **The multiplicative group modulo `n`** (`ntheory/multiplicative.hpp`, and in Python): `multiplicative_order`,
   `is_primitive_root`, `primitive_root` (the least, or nothing when the group is not cyclic) and `discrete_log`, the
   least `x` with `base^x ≡ a (mod n)` for any modulus and any base, coprime to `n` or not. The logarithm splits by the

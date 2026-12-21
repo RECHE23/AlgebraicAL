@@ -7,8 +7,9 @@ pseudoprimes, moduli with a deep 2-adic order for the square roots, systems of c
 multiplicative group: orders, primitive roots and discrete logarithms modulo primes, prime powers, twice them, powers
 of two and products, the groups' primes below 2^32 so that SymPy answers quickly; a base that shares a factor with
 the modulus is checked by brute force below 5000, where SymPy fails.
-Factorisations are kept within quick reach (every prime factor but the largest below 2^48): Pollard's rho on one
-limb, the elliptic-curve method past it, on products of two or three primes of 33 to 48 bits among others.
+Factorisations are kept within quick reach: Pollard's rho on one limb, the self-initialising quadratic sieve up to
+290 bits (with an ECM pretest past 165 bits) and the elliptic-curve method past it, checked against SymPy on smaller
+composites and against known prime products up to 300 bits across every threshold.
 
 SymPy is the oracle; without it the campaign says so and skips. The campaign is a pure function of --seed. A
 disagreement prints the seed, the case number and the operation line, then exits with status 1:
@@ -133,6 +134,22 @@ def group_case(rng, op):
     return f"log {a} {b} {n}", expected
 
 
+def known_factor_case(rng):
+    # Products of known primes across the quadratic sieve's and ECM's thresholds (66 to 300 bits), where SymPy's
+    # factorint would take seconds per case while the product's factorisation is already known.
+    kind = rng.randrange(3)
+    if kind == 0:  # balanced semiprimes (66 to 124 bits): straight into the quadratic sieve
+        factors = [prime(rng, rng.randrange(33, 63)), prime(rng, rng.randrange(33, 63))]
+    elif kind == 1:  # three medium primes (99 to 144 bits): the sieve splits twice
+        factors = [prime(rng, rng.randrange(33, 49)) for _ in range(3)]
+    else:  # a small prime times a large one (170 to 300 bits): ECM pretest or ECM alone
+        factors = [prime(rng, rng.randrange(33, 43)), prime(rng, rng.choice([140, 170, 210, 260]))]
+    counts = {}
+    for p in factors:
+        counts[p] = counts.get(p, 0) + 1
+    return f"factor {math.prod(factors)}", " ".join(f"{p} {e}" for p, e in sorted(counts.items()))
+
+
 def make_case(rng):
     op = rng.choice(["isprime", "isprime", "isprime", "next", "prev", "jacobi", "kronecker", "factor", "factor",
                      "power", "totient", "moebius", "divisors", "sqrtmod", "sqrtmod", "crt", "sieve", "order",
@@ -156,6 +173,8 @@ def make_case(rng):
             return f"jacobi {a} {n}", str(jacobi_symbol(a, n))
         return f"kronecker {a} {n}", str(sympy.kronecker_symbol(a, n))
     if op == "factor":
+        if rng.randrange(3) == 0:
+            return known_factor_case(rng)
         n = composite(rng) if rng.randrange(3) else rng.getrandbits(rng.choice([1, 20, 48, 64])) + 1
         f = factorint(n)
         return f"factor {n}", " ".join(f"{p} {e}" for p, e in sorted(f.items())) or "1"

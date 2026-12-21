@@ -1,13 +1,13 @@
 """Number theory on Python's ``int``: primality (Miller–Rabin with a deterministic set of bases below 2**64,
 Baillie–PSW above), the primes, factorisation (trial division, perfect powers, Pollard–Brent on one limb, the
-elliptic-curve method past it), the arithmetic functions, the Jacobi and Kronecker symbols, square roots modulo a
-prime, the Chinese remainder theorem, and the multiplicative group modulo ``n``: orders, primitive roots and discrete
-logarithms.
+self-initialising quadratic sieve up to 290 bits with an elliptic-curve pretest, and ECM alone past it), the
+arithmetic functions, the Jacobi and Kronecker symbols, square roots modulo a prime, the Chinese remainder theorem,
+and the multiplicative group modulo ``n``: orders, primitive roots and discrete logarithms.
 
-``factor`` takes about 0.1 s for a factor of 15 digits, 1.5 s for 20 and 10 s for 25 (the second-largest prime factor
-decides). The orders, primitive roots and logarithms factor ``n`` and the ``p − 1`` of its primes; a logarithm takes
-the square root of the largest prime of the base's order in time. All run without the GIL, so other threads keep going
-meanwhile.
+``factor`` takes about 0.17 s on a balanced composite of 41 digits and 9 s at 65 digits by the quadratic sieve, and
+about 0.1 s for a factor of 15 digits, 1.5 s for 20 and 10 s for 25 by ECM. The orders, primitive roots and logarithms
+factor ``n`` and the ``p − 1`` of its primes; a logarithm takes the square root of the largest prime of the base's
+order in time. All run without the GIL, so other threads keep going meanwhile.
 """
 from collections.abc import Iterable
 from typing import Optional, SupportsIndex
