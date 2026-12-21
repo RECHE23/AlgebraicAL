@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.5 — 2026-12-21
+
 ### Added
 
 - **The matrix layer** (`matrix/`): `matrix<R>`, dense over Z, Q and the residues modulo `n`, with its context
