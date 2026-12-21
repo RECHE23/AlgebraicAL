@@ -936,6 +936,21 @@ namespace {
                       });
   }
 
+  // The characteristic polynomial's coefficients, from the constant up (Berkowitz's, over any ring).
+  PyObject* mat_charpoly(int            ring,
+                         const integer& modulus,
+                         PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {matrix_of<Ring>(a, modulus)};
+                                         return coefficients_of<Ring>(computed(heavy(x), [&] {
+                                                                                 return characteristic_polynomial(x);
+                                                                               }));
+                                       });
+                      });
+  }
+
   // The Hermite normal form over the integers: its rows, with the transform's when `transform`.
   PyObject* mat_hermite(PyObject* a,
                         bool      transform)
@@ -1037,6 +1052,8 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                      sb::arg("modulus"), sb::arg("a"));
   m.def<&mat_solve>("mat_solve", "mat_solve(ring, modulus, a, b) -> list[list]", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
+  m.def<&mat_charpoly>("mat_charpoly", "mat_charpoly(ring, modulus, a) -> list", sb::arg("ring"),
+                       sb::arg("modulus"), sb::arg("a"));
   m.def<&mat_hermite>("mat_hermite", "mat_hermite(a, transform) -> list[list] | (list[list], list[list])",
                       sb::arg("a"), sb::arg("transform"));
   m.def<&mat_smith>("mat_smith", "mat_smith(a) -> list[list]", sb::arg("a"));

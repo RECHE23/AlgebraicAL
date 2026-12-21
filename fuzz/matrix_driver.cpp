@@ -14,6 +14,7 @@
 //                                         when there is none (Q and residues)
 //   kernel R A | inv R A | solve R A B    the kernel's basis as columns | the inverse | X with A · X = B (Q and
 //                                         residues)
+//   charpoly R A                          det(x·I − A), its coefficients from the constant up, separated by commas
 //   hnf Z A                               the Hermite normal form ; the unimodular U with U · A = H
 //   smith Z A                             the Smith normal form
 //   lll Z A d                             the basis reduced with δ = d (a rational) ; the unimodular U with U · A = it
@@ -146,6 +147,14 @@ namespace {
     }
     if (op == "rank") {
       return std::to_string(rank(a));
+    }
+    if (op == "charpoly") {
+      const algebraical::polynomial<R> p {characteristic_polynomial(a)};
+      std::string                      out;
+      for (const R& c : p.coefficients()) {
+        out += (out.empty() ? "" : ",") + Ring::print(c);
+      }
+      return out;
     }
     if constexpr (algebraical::field<R>) {
       if (op == "rref") {

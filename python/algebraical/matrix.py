@@ -1,5 +1,6 @@
 """Exact linear algebra: products, determinants, ranks, reduced row echelon forms, kernels, inverses and solutions of
-linear systems; over the integers, the Hermite and Smith normal forms and the LLL reduction of lattice bases.
+linear systems, characteristic polynomials; over the integers, the Hermite and Smith normal forms and the LLL
+reduction of lattice bases.
 
 A matrix is a sequence of its rows, each a sequence of entries, all of one length (``[[1, 2], [3, 4]]``; ``[]`` is the
 0 × 0 matrix). The ring follows from the arguments, as in :mod:`algebraical.poly`:
@@ -32,7 +33,7 @@ Entry = Union[Rational, int, float, Decimal, str]
 Rows = Iterable[Iterable[Entry]]
 Matrix = list[list[Any]]  # list[list[int]] over the integers and the residues, list[list[Fraction]] over the rationals
 
-__all__ = ["mul", "det", "rank", "rref", "kernel", "inverse", "solve", "hermite", "hermite_with_transform", "smith",
+__all__ = ["mul", "det", "rank", "rref", "kernel", "inverse", "solve", "charpoly", "hermite", "hermite_with_transform", "smith",
            "lll", "lll_with_transform"]
 
 _INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
@@ -147,6 +148,18 @@ def solve(a: Rows, b: Union[Rows, Iterable[Entry]], modulus: Optional[SupportsIn
     ring = _Ring((a, right), modulus, field=True)  # type: ignore[arg-type]
     out = ring.matrix(_algebraical.mat_solve(ring.kind, ring.modulus, *ring.inputs))
     return [row[0] for row in out] if vector else out
+
+
+def charpoly(a: Rows, modulus: Optional[SupportsIndex] = None) -> list[Any]:
+    """Return the characteristic polynomial ``det(x·I − a)`` of a square matrix, its coefficients from the constant up
+    as in :mod:`algebraical.poly` (monic of degree ``n``; ``[1]`` for 0 × 0), by Berkowitz's algorithm, which divides
+    nowhere: over the integers, the rationals or modulo any ``modulus``.
+
+    Raises:
+        ValueError: ``a`` is not square.
+    """
+    ring = _Ring((a,), modulus)
+    return [ring.value(c) for c in _algebraical.mat_charpoly(ring.kind, ring.modulus, *ring.inputs)]
 
 
 def _integers(a: Iterable[Iterable[SupportsIndex]]) -> list[list[int]]:

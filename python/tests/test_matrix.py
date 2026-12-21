@@ -84,6 +84,21 @@ class MatrixTest(unittest.TestCase):
         self.assertGreater(solved, 50)
         self.assertEqual(matrix.inverse([[2, 1], [1, 3]]), [[Fraction(3, 5), Fraction(-1, 5)], [Fraction(-1, 5), Fraction(2, 5)]])
 
+    def test_charpoly(self):
+        rng = random.Random(9)
+        for _ in range(50):
+            n = rng.randint(0, 5)
+            a = [[rng.randint(-9, 9) for _ in range(n)] for _ in range(n)]
+            p = matrix.charpoly(a)
+            self.assertEqual(len(p), n + 1)
+            self.assertEqual(p[-1], 1)
+            self.assertEqual(p[0], (-1) ** n * cofactor(a))
+            self.assertEqual(matrix.charpoly(a, modulus=12), [c % 12 for c in p])
+            self.assertEqual(matrix.charpoly([[Fraction(c) for c in row] for row in a]), p)
+        self.assertEqual(matrix.charpoly([[1, 2], [3, 4]]), [-2, -5, 1])
+        with self.assertRaises(ValueError):
+            matrix.charpoly([[1, 2, 3], [4, 5, 6]])
+
     def test_errors(self):
         with self.assertRaises(ValueError):
             matrix.det([[1, 2], [3]])

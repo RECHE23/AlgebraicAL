@@ -244,8 +244,12 @@ diagonal, then replaces each pair of diagonal entries by their gcd and lcm. LLL 
 exact, and the size reductions round `μ` to `⌊μ + 1/2⌋` exactly; it makes the exchanges and reductions of the
 textbook algorithm on fractions, so the basis is the one SymPy's `DomainMatrix.lll` gives, except where SymPy's own
 rounding (`math.floor` on its rationals, through a float) is wrong, past 2^53, which the fuzzing found: its oracle is
-SymPy's code with that rounding made exact. Next: the modular Hermite form, LLL on floating-point Gram–Schmidt for
-large dimensions, the characteristic polynomial and multimodular determinants.
+SymPy's code with that rounding made exact. The characteristic polynomial is Berkowitz's: with `A = (a, R; C, A₁)`,
+`det(x·I − A)` is a lower triangular Toeplitz matrix (first column `1, −a, −R·C, −R·A₁·C, …`) times the coefficients
+of `det(x·I − A₁)`, from the last diagonal entry up, `O(n⁴)` ring operations and no division, so one code serves Z,
+Q and every `Z/nZ`, and the polynomial of an image is the image of the polynomial (which the fuzzing uses modulo
+composites). Next: the modular Hermite form, LLL on floating-point Gram–Schmidt for
+large dimensions and multimodular determinants.
 
 ### Later layers, in order
 
@@ -258,9 +262,9 @@ large dimensions, the characteristic polynomial and multimodular determinants.
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
-4. `matrix`: the modular Hermite form, floating-point LLL, the characteristic polynomial, multimodular
-   determinants (the dense type over Z, Q and GF(p), Bareiss's determinant and rank, the reduced row echelon form,
-   the kernel, the inverse, the solution of systems, the Hermite and Smith forms and exact LLL are in).
+4. `matrix`: the modular Hermite form, floating-point LLL, multimodular determinants (the dense type over Z, Q and
+   GF(p), Bareiss's determinant and rank, the reduced row echelon form, the kernel, the inverse, the solution of
+   systems, the characteristic polynomial, the Hermite and Smith forms and exact LLL are in).
 5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 

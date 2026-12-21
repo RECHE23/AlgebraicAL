@@ -24,6 +24,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   Swinnerton-Dyer polynomial: 1.8 s by subsets, 0.1 s now; the degree-64 one: 2.1 s (SymPy did not finish in
   200 s). Fuzzed against SymPy with products of eight to fourteen small factors and Swinnerton-Dyer polynomials.
 - `nonzero_rows` (a matrix's nonzero rows, a basis of the row lattice of a Hermite form).
+- **The characteristic polynomial** (`matrix/charpoly.hpp`): `characteristic_polynomial`, by Berkowitz's algorithm,
+  which divides nowhere, over Z, Q and every `Z/nZ`; fuzzed against SymPy (modulo composites, the image of the
+  integers'). Python: `algebraical.matrix.charpoly`.
 
 ## 2026.12.5 — 2026-12-21
 

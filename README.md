@@ -28,7 +28,7 @@ written yet.
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
-| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems, Hermite and Smith forms, LLL in |
+| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, balls | planned |
 
 ## Quick start
@@ -182,7 +182,8 @@ const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x
 - **Over Z:** `determinant` and `rank` by Bareiss's fraction-free elimination, every intermediate entry a minor.
 - **Over a field (Q, GF(p)):** `rref` (the reduced row echelon form and its pivot columns), `rank`, `determinant`,
   `kernel` (a basis as columns), `inverse` and `solve` (`A · X = B`). Modulo a composite they work until a pivot is
-  not a unit, which throws. `trace` over every ring.
+  not a unit, which throws. `trace` and `characteristic_polynomial` (Berkowitz's algorithm, which divides nowhere)
+  over every ring.
 - **Lattices over Z:** `hermite_form` (the row Hermite normal form, unique for a row lattice) and
   `hermite_with_transform` (with the unimodular `U`, `U · A = H`), `smith_form` (the invariant factors on the
   diagonal), and `lll` / `lll_with_transform`: Lenstra, Lenstra and Lovász's reduction in exact integer arithmetic

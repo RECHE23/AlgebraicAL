@@ -15,7 +15,8 @@ SymPy 1.14 rounds `μ` with `math.floor`, which takes its rationals through a fl
 seven at 10^16); the oracle is SymPy's own LLL code with that one rounding made exact.
 
 SymPy's DomainMatrix is the oracle over Z, Q and GF(p): determinants, ranks, reduced row echelon forms and their
-pivots, inverses and solutions; the kernel's basis is read from SymPy's reduced form (1 at each free column, minus
+pivots, inverses, solutions and characteristic polynomials (modulo a composite, the image of the integers', since
+Berkowitz's algorithm divides nowhere); the kernel's basis is read from SymPy's reduced form (1 at each free column, minus
 the form's entries at the pivots), the one basis with that shape. Over a composite modulus, the ring operators are
 images of the integers' (computed here), and elimination has a reference written here that takes the first nonzero
 entry of a column as its pivot and fails exactly where the library must, on a pivot that is not a unit. Without SymPy
@@ -280,6 +281,16 @@ def expected_for(ring, op, a, b=None):
             except NotUnit:
                 return ERROR
         return ring.text(ring.scalar(ring.dm(a).det()))
+    if op == "charpoly":
+        if rows != columns:
+            return SHAPE
+        if rows == 0:
+            return ring.text(one_of(ring))
+        if ring.kind == "mod" and not ring.is_field():  # Berkowitz divides nowhere: the image of the integers'
+            coefficients = [int(c) for c in Ring("Z").dm(a).charpoly()]
+        else:
+            coefficients = [ring.scalar(c) for c in ring.dm(a).charpoly()]
+        return ",".join(ring.text(ring.reduce(c)) for c in reversed(coefficients))
     if op == "rank":
         if ring.kind == "Z":
             return str(Ring("Q").dm((rows, columns, [Fraction(x) for x in a[2]])).rank() if rows and columns else 0)
@@ -422,7 +433,7 @@ def make_case(rng):
     if rng.random() < 0.3:
         return lattice_case(rng, rng.choice(["hnf", "smith", "lll", "lll"]))
     op = rng.choice(["add", "sub", "mul", "transpose", "trace", "det", "det", "rank", "rank", "rref", "rref", "kernel",
-                     "inv", "inv", "solve", "solve"])
+                     "inv", "inv", "solve", "solve", "charpoly", "charpoly"])
     field_only = op in ("rref", "kernel", "inv", "solve")
     roll = rng.random()
     if roll < 0.25 and not field_only:
