@@ -1,7 +1,8 @@
 # AlgebraicAL
 
-A header-only C++20 library for **exact and algebraic computation**: arbitrary-precision integers today, with
-rationals, number theory, finite fields, polynomials, exact linear algebra and rigorous multiprecision reals to come.
+A header-only C++20 library for **exact and algebraic computation**: arbitrary-precision integers and rationals,
+number theory, residues modulo `n`, polynomials and exact linear algebra, with extension fields GF(pᵏ) and rigorous
+multiprecision reals to come.
 Every algorithm is `constexpr`, so the same code runs during compilation and at run time. The library depends on
 nothing but the C++ standard library. It is one of the Algorithmic Libraries of the
 [SciForge](https://github.com/RECHE23/sciforge) ecosystem, beside [REAL](https://github.com/RECHE23/real-regex),
@@ -27,7 +28,7 @@ written yet.
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
-| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
+| `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems in |
 | `real` | correctly rounded multiprecision floats, balls | planned |
 
 ## Quick start
@@ -171,13 +172,30 @@ static_assert(discriminant(ipoly {1, 1, 0, 1}) == -31);                        /
 const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x − 1, x + 1, x² + 1
 ```
 
+## The matrix layer
+
+- **`algebraical::matrix<R>`**: a dense matrix over the integers, the rationals or the residues modulo `n`, its
+  entries row by row with the ring's context (the modulus); construction from rows (`{{1, 2}, {3, 4}}`), from
+  integers, identities; entries, the transpose, text, and the ring operators. Shapes that do not fit throw
+  `std::invalid_argument`, entries of two rings `std::domain_error`.
+- **Over Z:** `determinant` and `rank` by Bareiss's fraction-free elimination, every intermediate entry a minor.
+- **Over a field (Q, GF(p)):** `rref` (the reduced row echelon form and its pivot columns), `rank`, `determinant`,
+  `kernel` (a basis as columns), `inverse` and `solve` (`A · X = B`). Modulo a composite they work until a pivot is
+  not a unit, which throws. `trace` over every ring.
+
+```cpp
+using imatrix = algebraical::matrix<algebraical::integer>;
+static_assert(determinant(imatrix {{2, -1, 0}, {-1, 2, -1}, {0, -1, 2}}) == 4);
+static_assert(rank(imatrix {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}) == 2);
+```
+
 ## Using it
 
 Python (3.11 and later, one abi3 wheel per platform, free-threaded wheels for 3.14t and 3.15t), on Python's own `int`
 and `fractions.Fraction`:
 
 ```python
-from algebraical import integer, ntheory, poly, rational
+from algebraical import integer, matrix, ntheory, poly, rational
 
 ntheory.factor(2**64 + 1)                      # {274177: 1, 67280421310721: 1}
 ntheory.is_prime(2**127 - 1)                   # True
@@ -187,10 +205,14 @@ rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 integer.iroot(10**100, 7)                      # 193069772888325
 poly.factor([-1, 0, 0, 0, 1])                  # (1, [([-1, 1], 1), ([1, 1], 1), ([1, 0, 1], 1)]): x⁴ − 1
 poly.roots([-4, 8, -5, 1], modulus=5)          # [(1, 1), (2, 2)]: (x − 1)(x − 2)² modulo 5
+matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
+matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
 ```
 
 `algebraical.poly` takes a polynomial as its coefficients from the constant up; the ring is the residues when
 `modulus=` is given, else the rationals when a coefficient is a non-integer `Fraction`, else the integers.
+`algebraical.matrix` takes a matrix as a list of rows and chooses its ring the same way, the rationals whenever the
+function needs a field (`rref`, `kernel`, `inverse`, `solve`).
 
 `factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the
 GIL. The package also carries the headers: `algebraical.get_include()` is the directory to add to a C++ include path.

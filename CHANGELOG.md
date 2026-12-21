@@ -9,6 +9,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Added
 
+- **The matrix layer** (`matrix/`): `matrix<R>`, dense over Z, Q and the residues modulo `n`, with its context
+  beside its entries; construction from rows, from integers and as identities, entries, the transpose, text and the
+  ring operators. Over Z, `determinant` and `rank` by Bareiss's fraction-free elimination; over a field, `rref` (with
+  the pivot columns), `rank`, `determinant`, `kernel`, `inverse` and `solve`; `trace` over every ring. `constexpr`,
+  100 % covered, fuzzed against SymPy's `DomainMatrix` (and a reference modulo composites).
+- **Python: `algebraical.matrix`**, matrices as lists of rows over the integers, the rationals or the residues
+  (`modulus=`): `mul`, `det`, `rank`, `rref`, `kernel` (a list of vectors), `inverse` and `solve` (a vector or a
+  matrix on the right), the large ones without the GIL.
 - **Roots of polynomials** (`poly/roots.hpp`): `roots` over GF(p), from each part of the square-free decomposition,
   whose linear factors `gcd(f, x^p − x)` gathers and Cantor and Zassenhaus's splitting separates (the rest is never
   factored), and the rational roots of a polynomial over Z or Q, from its linear factors; each root with its

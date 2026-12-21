@@ -8,6 +8,7 @@
 #include "core/core.hpp"
 #include "field/field.hpp"
 #include "integer/integer.hpp"
+#include "matrix/matrix.hpp"
 #include "ntheory/ntheory.hpp"
 #include "poly/poly.hpp"
 #include "rational/rational.hpp"

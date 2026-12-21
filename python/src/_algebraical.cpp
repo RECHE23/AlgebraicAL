@@ -513,6 +513,12 @@ namespace {
       return to_python(c);
     }
 
+    static integer entry(PyObject* item,
+                         const integer& /* modulus */)
+    {
+      return sb::caster<integer>::from_python(item);
+    }
+
     // Calls `body` on each item of an iterable, the item borrowed.
     template <class F>
     static void for_each_item(PyObject* iterable,
@@ -536,20 +542,23 @@ namespace {
                                                   const integer& /* modulus */)
     {
       std::vector<rational> out;
-      integer_ring::for_each_item(coefficients, [&](PyObject* item) {
-                                    if (PyTuple_Check(item) == 0 || PyTuple_Size(item) != 2) {
-                                      throw sb::cast_error {"expected (numerator, denominator) pairs, got " +
-                                                            sb::py_type_name(item)};
-                                    }
-                                    out.push_back(from_terms(sb::caster<integer>::from_python(PyTuple_GetItem(item, 0)),
-                                                             sb::caster<integer>::from_python(PyTuple_GetItem(item, 1))));
-                                  });
+      integer_ring::for_each_item(coefficients, [&](PyObject* item) { out.push_back(entry(item, integer {})); });
       return algebraical::polynomial<rational> {std::move(out)};
     }
 
     static PyObject* write(const rational& c)
     {
       return terms_of(c);
+    }
+
+    static rational entry(PyObject* item,
+                          const integer& /* modulus */)
+    {
+      if (PyTuple_Check(item) == 0 || PyTuple_Size(item) != 2) {
+        throw sb::cast_error {"expected (numerator, denominator) pairs, got " + sb::py_type_name(item)};
+      }
+      return from_terms(sb::caster<integer>::from_python(PyTuple_GetItem(item, 0)),
+                        sb::caster<integer>::from_python(PyTuple_GetItem(item, 1)));
     }
   };
   struct residue_ring
@@ -567,6 +576,12 @@ namespace {
     static PyObject* write(const algebraical::zmod& c)
     {
       return to_python(c.value());
+    }
+
+    static algebraical::zmod entry(PyObject*      item,
+                                   const integer& modulus)
+    {
+      return algebraical::zmod {sb::caster<integer>::from_python(item), modulus};
     }
   };
 
@@ -760,6 +775,166 @@ namespace {
                         return computed(true, [&] { return algebraical::is_irreducible(x); });
                       });
   }
+
+  // Matrices, as lists of rows, their entries as for polynomials. The Python module algebraical.matrix chooses the
+  // ring. A matrix of no row is 0 × 0.
+
+  // The context of a ring: the modulus for the residues, none otherwise.
+  template <class Ring>
+  typename algebraical::ring_traits<typename Ring::type>::context_type ring_context(const integer& modulus)
+  {
+    if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+      return modulus;
+    }
+    else {
+      return {};
+    }
+  }
+
+  template <class Ring>
+  algebraical::matrix<typename Ring::type> matrix_of(PyObject*      rows,
+                                                     const integer& modulus)
+  {
+    std::vector<typename Ring::type> entries;
+    std::vector<std::size_t>         lengths;
+    integer_ring::for_each_item(rows, [&](PyObject* row) {
+                                  std::size_t length {0};
+                                  integer_ring::for_each_item(row, [&](PyObject* item) {
+                                                                entries.push_back(Ring::entry(item, modulus));
+                                                                ++length;
+                                                              });
+                                  lengths.push_back(length);
+                                });
+    const std::size_t columns {algebraical::detail::common_length(lengths)};
+    return algebraical::matrix<typename Ring::type> {lengths.size(), columns, std::move(entries),
+                                                     ring_context<Ring>(modulus)};
+  }
+
+  template <class Ring>
+  PyObject* rows_of(const algebraical::matrix<typename Ring::type>& a)
+  {
+    std::vector<std::size_t> rows(a.rows());
+    for (std::size_t i {0}; i < rows.size(); ++i) {
+      rows[i] = i;
+    }
+    std::vector<std::size_t> columns(a.columns());
+    for (std::size_t j {0}; j < columns.size(); ++j) {
+      columns[j] = j;
+    }
+    return list_of(rows, [&](std::size_t i) {
+                     return list_of(columns, [&](std::size_t j) { return Ring::write(a(i, j)); });
+                   });
+  }
+
+  // A matrix large enough that the work on it outlasts releasing and taking back the GIL.
+  template <class R>
+  bool heavy(const algebraical::matrix<R>& a)
+  {
+    constexpr std::size_t entries {64};
+    return a.entries().size() > entries;
+  }
+
+  PyObject* mat_mul(int            ring,
+                    const integer& modulus,
+                    PyObject*      a,
+                    PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {matrix_of<Ring>(a, modulus)};
+                                         const auto y {matrix_of<Ring>(b, modulus)};
+                                         return rows_of<Ring>(computed(heavy(x) || heavy(y), [&] { return x * y; }));
+                                       });
+                      });
+  }
+
+  // The determinant: by Bareiss's elimination over the integers, by Gauss's over a field.
+  PyObject* mat_det(int            ring,
+                    const integer& modulus,
+                    PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {matrix_of<Ring>(a, modulus)};
+                                         return Ring::write(computed(heavy(x), [&] { return determinant(x); }));
+                                       });
+                      });
+  }
+
+  PyObject* mat_rank(int            ring,
+                     const integer& modulus,
+                     PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {matrix_of<Ring>(a, modulus)};
+                                         return PyLong_FromSize_t(computed(heavy(x), [&] { return rank(x); }));
+                                       });
+                      });
+  }
+
+  // (rows, [pivot columns]) of the reduced row echelon form, over a field.
+  PyObject* mat_rref(int            ring,
+                     const integer& modulus,
+                     PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto x    {matrix_of<Ring>(a, modulus)};
+                                           const auto form {computed(heavy(x), [&] { return rref(x); })};
+                                           return tuple_of(owned {rows_of<Ring>(form.reduced)},
+                                                           owned {list_of(form.pivots, [](std::size_t c) {
+                                                                            return PyLong_FromSize_t(c);
+                                                                          })});
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"matrix: elimination needs a field"};
+                                         }
+                                       });
+                      });
+  }
+
+  // The kernel's basis as the columns of a matrix, over a field.
+  PyObject* mat_kernel(int            ring,
+                       const integer& modulus,
+                       PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto x {matrix_of<Ring>(a, modulus)};
+                                           return rows_of<Ring>(computed(heavy(x), [&] { return kernel(x); }));
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"matrix: the kernel needs a field"};
+                                         }
+                                       });
+                      });
+  }
+
+  // X with A · X = B over a field; the inverse when `b` is None.
+  PyObject* mat_solve(int            ring,
+                      const integer& modulus,
+                      PyObject*      a,
+                      PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto x {matrix_of<Ring>(a, modulus)};
+                                           if (b == Py_None) {
+                                             return rows_of<Ring>(computed(heavy(x), [&] { return inverse(x); }));
+                                           }
+                                           const auto y {matrix_of<Ring>(b, modulus)};
+                                           return rows_of<Ring>(computed(heavy(x), [&] { return solve(x, y); }));
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"matrix: solving needs a field"};
+                                         }
+                                       });
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -812,6 +987,17 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                      sb::arg("modulus"), sb::arg("a"));
   m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),
                               sb::arg("a"));
+  m.def<&mat_mul>("mat_mul", "mat_mul(ring, modulus, a, b) -> list[list]", sb::arg("ring"), sb::arg("modulus"),
+                  sb::arg("a"), sb::arg("b"));
+  m.def<&mat_det>("mat_det", "mat_det(ring, modulus, a)", sb::arg("ring"), sb::arg("modulus"), sb::arg("a"));
+  m.def<&mat_rank>("mat_rank", "mat_rank(ring, modulus, a) -> int", sb::arg("ring"), sb::arg("modulus"),
+                   sb::arg("a"));
+  m.def<&mat_rref>("mat_rref", "mat_rref(ring, modulus, a) -> (list[list], list[int])", sb::arg("ring"),
+                   sb::arg("modulus"), sb::arg("a"));
+  m.def<&mat_kernel>("mat_kernel", "mat_kernel(ring, modulus, a) -> list[list]", sb::arg("ring"),
+                     sb::arg("modulus"), sb::arg("a"));
+  m.def<&mat_solve>("mat_solve", "mat_solve(ring, modulus, a, b) -> list[list]", sb::arg("ring"),
+                    sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
   m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
                        sb::arg("n"));
 }

@@ -204,6 +204,24 @@ The roots over `GF(p)` need no factorisation: for each square-free part `f`, `gc
 linear factors, which the equal-degree splitting separates. The rational roots over Z and Q come from the linear
 factors of the factorisation over Z, `a·x + b` giving `−b/a`.
 
+### `matrix`
+
+`matrix<R>` is dense, its entries row by row in one vector beside the ring's context, as for `polynomial<R>`: even an
+empty matrix knows its modulus, and the shape checks are functions that are not templates, compiled once for all
+rings. Over Z, the determinant and the rank come from Bareiss's fraction-free elimination: each step replaces
+`m[i][j]` by `(m[i][j] · p − m[i][c] · m[r][j]) / q`, `p` the pivot and `q` the previous one, and the division is exact
+because every entry is then a minor of the matrix; the entries grow as the minors do (Hadamard's bound), never as the
+fractions of Gaussian elimination would. A column without a pivot is skipped, which keeps the entries minors, so the
+rank of a rectangular matrix comes from the same loop. Over a field (Q, `GF(p)`), Gauss and Jordan's elimination
+gives the reduced row echelon form with its pivot columns, from which the rank, the kernel (one vector per free
+column, 1 there, minus the form's entries at the pivots), the inverse and the solutions of `A · X = B` (the form of
+`[A | B]`) follow; the determinant is the product of the pivots of a forward elimination. The pivot is the first
+nonzero entry of its column: exact arithmetic needs no partial pivoting for stability, and over residues modulo a
+composite the elimination works until a pivot is not a unit, where `zmod` throws. The fuzzing compares every
+operation with SymPy's `DomainMatrix` over Z, Q and `GF(p)`, and with a reference written in the campaign (the same
+pivot rule) modulo composites. Next: Hermite and Smith normal forms, then LLL (for van Hoeij's factorisation), the
+characteristic polynomial, and multimodular determinants for large entries.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
@@ -214,8 +232,9 @@ factors of the factorisation over Z, `a·x + b` giving `−b/a`.
    real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant GCD and resultant, the square-free decomposition, factorisation over GF(p), Z and Q, roots over GF(p)
    and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
-4. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
-   inverse, Hermite and Smith normal forms, LLL, characteristic polynomial.
+4. `matrix`: Hermite and Smith normal forms, LLL, the characteristic polynomial, multimodular determinants (the
+   dense type over Z, Q and GF(p), Bareiss's determinant and rank, the reduced row echelon form, the kernel, the
+   inverse and the solution of systems are in).
 5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 
