@@ -9,6 +9,7 @@
 #include "field/field.hpp"
 #include "integer/integer.hpp"
 #include "ntheory/ntheory.hpp"
+#include "poly/poly.hpp"
 #include "rational/rational.hpp"
 
 #endif // ALGEBRAICAL_ALGEBRAICAL_HPP

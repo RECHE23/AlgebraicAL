@@ -1,0 +1,220 @@
+// The polynomial layer's fuzz driver: reads one operation per line on standard input and writes one answer line per
+// operation on standard output, for fuzz/poly.py to compare with SymPy and with its own references.
+//
+// The ring is `Z`, `Q` or a modulus `n` (the residues modulo n). A polynomial is its coefficients from the constant
+// up, separated by commas (`1,-2,0,3` is 3x³ − 2x + 1; `0` is zero); a rational is `a/b`; a residue is written as its
+// representative in [0, n). An answer of several polynomials separates them with ` ; `. An exception thrown by the
+// library prints `error:` and its type (`domain`, `length`); a line that does not parse prints `parse-error`.
+//
+//   add R a b | sub R a b | mul R a b           the sum | the difference | the product
+//   divrem R a b                                the quotient ; the remainder (Q and residues)
+//   pdivrem R a b                               the pseudo-quotient ; the pseudo-remainder
+//   gcd R a b                                   the GCD
+//   gcdext R a b                                g ; s ; t with s·a + t·b = g (Q and residues)
+//   res R a b | disc R a                        the resultant | the discriminant
+//   deriv R a | compose R a b | eval R a x      a′ | a(b) | a(x)
+//   content R a                                 the content ; the primitive part (Z and Q)
+#include <concepts>
+#include <cstddef>
+#include <exception>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <algebraical/field/field.hpp>
+#include <algebraical/poly/poly.hpp>
+
+namespace {
+  using algebraical::integer;
+  using algebraical::polynomial;
+  using algebraical::rational;
+  using algebraical::zmod;
+
+  // The fields of a line, split at blanks.
+  std::vector<std::string> split(const std::string& line,
+                                 char               separator)
+  {
+    std::vector<std::string> fields;
+    std::string              field;
+    std::istringstream       in {line};
+    while (std::getline(in, field, separator)) {
+      if (!field.empty()) {
+        fields.push_back(field);
+      }
+    }
+    return fields;
+  }
+
+  // The three rings, each with its context, parsing and printing of a coefficient.
+  struct integers
+  {
+    using type = integer;
+
+    algebraical::no_context context;
+
+    [[nodiscard]] integer parse(const std::string& text) const
+    {
+      return integer {text};
+    }
+
+    [[nodiscard]] static std::string print(const integer& c)
+    {
+      return c.to_string();
+    }
+  };
+  struct rationals
+  {
+    using type = rational;
+
+    algebraical::no_context context;
+
+    [[nodiscard]] rational parse(const std::string& text) const
+    {
+      return rational {text};
+    }
+
+    [[nodiscard]] static std::string print(const rational& c)
+    {
+      return c.to_string();
+    }
+  };
+  struct residues
+  {
+    using type = zmod;
+
+    integer context;
+
+    [[nodiscard]] zmod parse(const std::string& text) const
+    {
+      return zmod {integer {text}, context};
+    }
+
+    [[nodiscard]] static std::string print(const zmod& c)
+    {
+      return c.value().to_string();
+    }
+  };
+
+  template <class Ring>
+  polynomial<typename Ring::type> parse(const Ring&        ring,
+                                        const std::string& text)
+  {
+    std::vector<typename Ring::type> coefficients;
+    for (const std::string& c : split(text, ',')) {
+      coefficients.push_back(ring.parse(c));
+    }
+    return polynomial<typename Ring::type> {std::move(coefficients), ring.context};
+  }
+
+  template <class Ring>
+  std::string print(const polynomial<typename Ring::type>& p)
+  {
+    if (p.is_zero()) {
+      return "0";
+    }
+    std::string out;
+    for (const typename Ring::type& c : p.coefficients()) {
+      out += Ring::print(c) + ",";
+    }
+    out.pop_back();
+    return out;
+  }
+
+  template <class Ring>
+  std::string answer(const Ring&                     ring,
+                     const std::vector<std::string>& f)
+  {
+    using R = typename Ring::type;
+    const std::string&   op {f.at(0)};
+    const polynomial<R>  a  {parse(ring, f.at(2))};
+    if (op == "deriv") {
+      return print<Ring>(derivative(a));
+    }
+    if (op == "disc") {
+      if constexpr (std::same_as<R, integer> || algebraical::field<R>) {
+        return Ring::print(discriminant(a));
+      }
+    }
+    if (op == "content") {
+      if constexpr (std::same_as<R, integer> || std::same_as<R, rational>) {
+        return Ring::print(content(a)) + " ; " + print<Ring>(primitive_part(a));
+      }
+    }
+    if (op == "eval") {
+      return Ring::print(a(ring.parse(f.at(3))));
+    }
+    const polynomial<R> b {parse(ring, f.at(3))};
+    if (op == "add") {
+      return print<Ring>(a + b);
+    }
+    if (op == "sub") {
+      return print<Ring>(a - b);
+    }
+    if (op == "mul") {
+      return print<Ring>(a * b);
+    }
+    if (op == "compose") {
+      return print<Ring>(compose(a, b));
+    }
+    if (op == "pdivrem") {
+      const algebraical::polynomial_division<R> out {pseudo_div_rem(a, b)};
+      return print<Ring>(out.quotient) + " ; " + print<Ring>(out.remainder);
+    }
+    if (op == "gcd") {
+      return print<Ring>(gcd(a, b));
+    }
+    if (op == "res") {
+      return Ring::print(resultant(a, b));
+    }
+    if constexpr (algebraical::field<R>) {
+      if (op == "divrem") {
+        const algebraical::polynomial_division<R> out {div_rem(a, b)};
+        return print<Ring>(out.quotient) + " ; " + print<Ring>(out.remainder);
+      }
+      if (op == "gcdext") {
+        const algebraical::polynomial_bezout<R> out {gcdext(a, b)};
+        return print<Ring>(out.gcd) + " ; " + print<Ring>(out.s) + " ; " + print<Ring>(out.t);
+      }
+    }
+    throw std::invalid_argument {"unknown operation"};
+  }
+
+  std::string answer(const std::vector<std::string>& f)
+  {
+    const std::string& ring {f.at(1)};
+    if (ring == "Z") {
+      return answer(integers {}, f);
+    }
+    if (ring == "Q") {
+      return answer(rationals {}, f);
+    }
+    return answer(residues {integer {ring}}, f);
+  }
+} // namespace
+
+int main()
+{
+  std::ios::sync_with_stdio(false);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    const std::vector<std::string> fields {split(line, ' ')};
+    if (fields.empty()) {
+      continue;
+    }
+    try {
+      std::cout << answer(fields) << '\n';
+    } catch (const std::domain_error&) {
+      std::cout << "error: domain\n";
+    } catch (const std::length_error&) {
+      std::cout << "error: length\n";
+    } catch (const std::invalid_argument&) {
+      std::cout << "parse-error\n";
+    } catch (const std::exception&) {
+      std::cout << "error: other\n";
+    }
+  }
+  return 0;
+}

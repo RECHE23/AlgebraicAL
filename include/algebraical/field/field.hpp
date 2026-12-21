@@ -1,12 +1,14 @@
 /*!
  * \file field.hpp
  * \brief The field layer: the residue \ref algebraical::zmod modulo any positive `n` (the ring `Z/nZ`, the field
- *        `GF(p)` modulo a prime) and its functions (square roots, orders, primitive roots, discrete logarithms).
+ *        `GF(p)` modulo a prime) and its functions (square roots, orders, primitive roots, discrete logarithms); the
+ *        \ref algebraical::ring and \ref algebraical::field concepts the upper layers are written against.
  */
 #ifndef ALGEBRAICAL_FIELD_FIELD_HPP
 #define ALGEBRAICAL_FIELD_FIELD_HPP
 
 #include "functions.hpp"
+#include "ring.hpp"
 #include "zmod.hpp"
 
 #endif // ALGEBRAICAL_FIELD_FIELD_HPP

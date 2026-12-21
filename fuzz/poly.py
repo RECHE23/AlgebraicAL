@@ -1,0 +1,358 @@
+"""Comparative fuzzing of AlgebraicAL's polynomial layer against SymPy and references written here.
+
+Each case is one line of fuzz/poly_driver.cpp's format (see the comment at the top of that file). The rings are the
+integers, the rationals, prime fields (2, 3, small primes, 2^61 − 1, random primes of up to 130 bits) and the residues
+modulo composites (powers of two, products, a prime squared). The polynomials are random and adversarial: degrees up
+to 30 (up to 90 for products, past every Kronecker crossover), coefficients from 0 to 300 bits, sparse ones, trailing
+zeros on input, shared factors for the GCDs and the resultants, repeated roots for the discriminants, divisors whose
+leading coefficient is not a unit modulo a composite.
+
+SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, resultants and discriminants (SymPy's
+discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
+here; its resultant has the sign wrong when the first polynomial has the smaller degree and both are odd, so it is
+asked the other way). Bézout's coefficients are SymPy's too (both run Euclid's algorithm), checked by their identity
+when an operand is zero, where SymPy fails. Over a composite modulus, the ring operators and pseudo-division are
+images of the integers' (computed here), and division has a reference written here that fails exactly on a leading
+coefficient that is not a unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
+then exits with status 1:
+
+    python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
+"""
+import argparse
+import math
+import random
+import subprocess
+import sys
+from fractions import Fraction
+
+try:
+    import sympy
+    from sympy import QQ, ZZ, Poly
+except ImportError:  # pragma: no cover
+    sympy = None
+
+X = sympy.Symbol("x") if sympy is not None else None
+PRIMES = [2, 3, 5, 7, 13, 101, 65537, 2**61 - 1]
+COMPOSITES = [4, 6, 8, 9, 12, 15, 16, 30, 49, 64, 2**64, 3 * 2**70, 1000003 * 1000033, (2**61 - 1) ** 2]
+
+
+# ---- rings: reduction of a coefficient, its text, and SymPy's domain
+
+
+class Ring:
+    def __init__(self, kind, modulus=None):
+        self.kind, self.modulus = kind, modulus
+
+    def name(self):
+        return {"Z": "Z", "Q": "Q"}.get(self.kind, str(self.modulus))
+
+    def reduce(self, c):
+        return c % self.modulus if self.kind in ("P", "C") else c
+
+    def text(self, c):
+        if self.kind == "Q":
+            return str(c.numerator) if c.denominator == 1 else f"{c.numerator}/{c.denominator}"
+        return str(self.reduce(c))
+
+    def is_field(self):
+        return self.kind in ("Q", "P")
+
+    def sympy(self, p):
+        coefficients = [self.reduce(c) for c in reversed(p)] or [0]
+        if self.kind == "Q":
+            return Poly([sympy.Rational(c.numerator, c.denominator) for c in coefficients], X, domain=QQ)
+        if self.kind == "P":
+            return Poly(coefficients, X, modulus=self.modulus)
+        return Poly(coefficients, X, domain=ZZ)
+
+    def from_sympy(self, poly):
+        out = [self.from_sympy_coefficient(c) for c in reversed(poly.all_coeffs())]
+        return trim(self, out)
+
+    def from_sympy_coefficient(self, c):
+        if self.kind == "Q":
+            c = sympy.Rational(c)
+            return Fraction(int(c.p), int(c.q))
+        return self.reduce(int(c))
+
+
+def trim(ring, p):
+    p = [ring.reduce(c) for c in p]
+    while p and p[-1] == 0:
+        p.pop()
+    return p
+
+
+def text(ring, p):
+    p = trim(ring, p)
+    return ",".join(ring.text(c) for c in p) if p else "0"
+
+
+def write(ring, p):
+    """The polynomial as the driver reads it, sometimes with zeros after the leading coefficient."""
+    return text(ring, p) + (",0" * 2 if p and random.random() < 0.1 else "")
+
+
+# ---- arithmetic on coefficient lists (the constant first), exact, then reduced
+
+
+def add(ring, a, b):
+    n = max(len(a), len(b))
+    return trim(ring, [(a[k] if k < len(a) else 0) + (b[k] if k < len(b) else 0) for k in range(n)])
+
+
+def neg(ring, a):
+    return trim(ring, [-c for c in a])
+
+
+def mul(ring, a, b):
+    if not a or not b:
+        return []
+    out = [0] * (len(a) + len(b) - 1)
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            out[i + j] += x * y
+    return trim(ring, out)
+
+
+def derivative(ring, a):
+    return trim(ring, [k * a[k] for k in range(1, len(a))])
+
+
+def evaluate(ring, a, x):
+    value = 0
+    for c in reversed(a):
+        value = ring.reduce(value * x + c)
+    return ring.reduce(value)
+
+
+def compose(ring, a, b):
+    out = []
+    for c in reversed(a):
+        out = add(ring, mul(ring, out, b), [c])
+    return out
+
+
+def degree(p):
+    return len(p) - 1
+
+
+def div_rem_reference(ring, a, b):
+    """Division modulo any n: by the leading coefficient's inverse, or None when one is needed and it is not a unit."""
+    n = ring.modulus
+    if len(a) < len(b):
+        return [], a
+    try:
+        inverse = pow(b[-1], -1, n)
+    except ValueError:
+        return None
+    r, q = list(a), [0] * max(len(a) - len(b) + 1, 0)
+    for at in range(len(a) - len(b), -1, -1):
+        c = r[at + len(b) - 1] * inverse % n
+        q[at] = c
+        for j in range(len(b)):
+            r[at + j] = (r[at + j] - c * b[j]) % n
+    return trim(ring, q), trim(ring, r[: len(b) - 1])
+
+
+# ---- random operands
+
+
+def coefficient(rng, ring, bits=None):
+    if ring.kind in ("P", "C"):
+        if rng.randrange(6) == 0:
+            return rng.choice([0, 1, ring.modulus - 1, -rng.randrange(ring.modulus)])
+        return rng.randrange(ring.modulus)
+    bits = bits if bits is not None else rng.choice([1, 2, 4, 8, 31, 64, 65, 130, 300])
+    value = rng.getrandbits(bits) * rng.choice([1, -1])
+    if ring.kind == "Q":
+        return Fraction(value, rng.choice([1, 1, 2, 3, 6, rng.getrandbits(bits) + 1]))
+    return value
+
+
+def poly(rng, ring, top=None, bits=None):
+    deg = rng.randrange(-1, (top if top is not None else rng.choice([2, 5, 12, 30])) + 1)
+    sparse = rng.randrange(4) == 0
+    out = [0 if sparse and rng.randrange(3) else coefficient(rng, ring, bits) for _ in range(deg + 1)]
+    if out:
+        while ring.reduce(out[-1]) == 0:
+            out[-1] = coefficient(rng, ring, bits)
+    return trim(ring, out)
+
+
+def ring_for(rng, op):
+    kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ"}
+    kind = rng.choice(kinds.get(op, "ZQPC"))
+    if kind == "P":
+        return Ring("P", rng.choice(PRIMES + [sympy.randprime(2, 2 ** rng.choice([8, 32, 64, 130]))]))
+    if kind == "C":
+        return Ring("C", rng.choice(COMPOSITES))
+    return Ring(kind)
+
+
+def related_pair(rng, ring, top=8):
+    """Two polynomials with a common factor, often, so that GCDs and resultants are not trivial."""
+    a, b = poly(rng, ring, top, 40), poly(rng, ring, top, 40)
+    if rng.randrange(2):
+        g = poly(rng, ring, 6, 20)
+        a, b = mul(ring, a, g), mul(ring, b, g)
+    return a, b
+
+
+# ---- the cases
+
+
+class Bezout:
+    """A check of g ; s ; t when an operand is zero (SymPy's gcdex fails there): s·a + t·b = g, g monic, the other
+    coefficient zero, and s = 1 when both operands are zero."""
+
+    def __init__(self, ring, a, b):
+        self.ring, self.a, self.b = ring, a, b
+
+    def __str__(self):
+        return "s·a + t·b = g, g monic, with t = 0 when b is zero and s = 0 when a is"
+
+    def matches(self, got):
+        ring = self.ring
+        parts = got.split(" ; ")
+        if len(parts) != 3:
+            return False
+        g, s, t = (parse(ring, part) for part in parts)
+        if not self.a and not self.b:
+            return g == [] and s == [ring.reduce(1)] and t == []
+        monic = g and g[-1] == 1
+        if not monic or add(ring, mul(ring, s, self.a), mul(ring, t, self.b)) != g:
+            return False
+        return t == [] and degree(s) == 0 if not self.b else s == [] and degree(t) == 0
+
+
+def parse(ring, part):
+    if part == "0":
+        return []
+    if ring.kind == "Q":
+        return [Fraction(c) for c in part.split(",")]
+    return [int(c) for c in part.split(",")]
+
+
+def make_case(rng):
+    op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
+                     "res", "disc", "deriv", "compose", "eval", "content"])
+    ring = ring_for(rng, op)
+    name = ring.name()
+    if op in ("add", "sub", "mul"):
+        top = rng.choice([3, 10, 30, 90]) if op == "mul" else None
+        a, b = poly(rng, ring, top), poly(rng, ring, top)
+        result = {"add": lambda: add(ring, a, b), "sub": lambda: add(ring, a, neg(ring, b)),
+                  "mul": lambda: mul(ring, a, b)}[op]()
+        return f"{op} {name} {write(ring, a)} {write(ring, b)}", text(ring, result)
+    if op == "deriv":
+        a = poly(rng, ring)
+        return f"deriv {name} {write(ring, a)}", text(ring, derivative(ring, a))
+    if op == "eval":
+        a, x = poly(rng, ring), coefficient(rng, ring)
+        return f"eval {name} {write(ring, a)} {ring.text(x)}", ring.text(evaluate(ring, a, x))
+    if op == "compose":
+        a, b = poly(rng, ring, 6, 30), poly(rng, ring, 4, 30)
+        return f"compose {name} {write(ring, a)} {write(ring, b)}", text(ring, compose(ring, a, b))
+    if op == "content":
+        a = poly(rng, ring)
+        if rng.randrange(2):
+            a = mul(ring, a, [coefficient(rng, ring, 50)])
+        if ring.kind == "Z":
+            c = math.gcd(*a) if a else 0
+            primitive = [x // c for x in a] if a else []
+        else:
+            c = Fraction(math.gcd(*(x.numerator for x in a)), math.lcm(*(x.denominator for x in a))) if a else 0
+            primitive = [x / c for x in a] if a else []
+        return f"content {name} {write(ring, a)}", f"{ring.text(Fraction(c) if ring.kind == 'Q' else c)} ; " \
+            f"{text(ring, primitive)}"
+    if op in ("divrem", "pdivrem"):
+        a, b = poly(rng, ring), poly(rng, ring, rng.choice([0, 3, 10]))
+        if rng.randrange(3) == 0:
+            b, a = a, mul(ring, a, b)
+        line = f"{op} {name} {write(ring, a)} {write(ring, b)}"
+        if not b:
+            return line, "error: domain"
+        if op == "pdivrem":
+            # Over a composite modulus, the image of the integers' pseudo-division of the representatives.
+            lift = Ring("Z") if ring.kind == "C" else ring
+            q, r = lift.sympy(a).pdiv(lift.sympy(b))
+            return line, f"{text(ring, lift.from_sympy(q))} ; {text(ring, lift.from_sympy(r))}"
+        if ring.kind == "C":
+            out = div_rem_reference(ring, a, b)
+            return line, "error: domain" if out is None else f"{text(ring, out[0])} ; {text(ring, out[1])}"
+        q, r = ring.sympy(a).div(ring.sympy(b))
+        return line, f"{text(ring, ring.from_sympy(q))} ; {text(ring, ring.from_sympy(r))}"
+    if op == "gcd":
+        a, b = related_pair(rng, ring)
+        return f"gcd {name} {write(ring, a)} {write(ring, b)}", text(ring, ring.from_sympy(
+            ring.sympy(a).gcd(ring.sympy(b))))
+    if op == "gcdext":
+        a, b = related_pair(rng, ring)
+        line = f"gcdext {name} {write(ring, a)} {write(ring, b)}"
+        if not a or not b:
+            return line, Bezout(ring, a, b)
+        s, t, g = ring.sympy(a).gcdex(ring.sympy(b))
+        return line, " ; ".join(text(ring, ring.from_sympy(part)) for part in (g, s, t))
+    if op == "res":
+        a, b = related_pair(rng, ring, rng.choice([1, 4, 8]))
+        # SymPy 1.14 has the sign wrong when the first polynomial has the smaller degree and both degrees are odd
+        # (x³ + 2x + 1 and x⁵ + x² + 3 give −221; Sylvester's determinant is 221): it is asked with the larger first.
+        if a and b and degree(a) < degree(b):
+            value = ring.sympy(b).resultant(ring.sympy(a)) * (-1) ** (degree(a) * degree(b))
+        else:
+            value = ring.sympy(a).resultant(ring.sympy(b))
+        return f"res {name} {write(ring, a)} {write(ring, b)}", ring.text(ring.from_sympy_coefficient(value))
+    # disc: often with a repeated factor
+    a = poly(rng, ring, rng.choice([1, 3, 8]), 40)
+    if rng.randrange(3) == 0:
+        g = poly(rng, ring, 3, 20)
+        a = mul(ring, a, mul(ring, g, g))
+    value = ring.from_sympy_coefficient(ring.sympy(a).discriminant()) if a else 0
+    if ring.kind == "P" and degree(a) >= 1:
+        # SymPy takes the derivative at its true degree; the formal degree n − 1 multiplies by lc^(n − 1 − deg a′).
+        slope = derivative(ring, a)
+        value = value * pow(a[-1], degree(a) - 1 - max(degree(slope), 0), ring.modulus)
+    return f"disc {name} {write(ring, a)}", ring.text(value)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--driver", required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--iterations", type=int, default=1000)
+    parser.add_argument("--batch", type=int, default=200)
+    args = parser.parse_args()
+    if sympy is None:
+        print("fuzz/poly.py: SymPy is missing (pip install sympy into .venv): skipped")
+        return 0
+    rng = random.Random(args.seed)
+    random.seed(args.seed)  # sympy.randprime and write() draw from the random module's own generator
+    done = 0
+    while done < args.iterations:
+        cases = [make_case(rng) for _ in range(min(args.batch, args.iterations - done))]
+        lines = "".join(line + "\n" for line, _ in cases)
+        try:
+            run = subprocess.run([args.driver], input=lines, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            print(f"fuzz/poly.py: the driver timed out (seed {args.seed}, cases {done}..{done + len(cases)})")
+            return 1
+        answers = run.stdout.splitlines()
+        if run.returncode != 0 or len(answers) != len(cases):
+            print(f"fuzz/poly.py: the driver failed (status {run.returncode}, seed {args.seed}, cases from {done})")
+            print(run.stderr[-2000:])
+            return 1
+        for k, ((line, expected), got) in enumerate(zip(cases, answers)):
+            if not (expected.matches(got) if isinstance(expected, Bezout) else got == expected):
+                print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
+                print(f"  case:     {line[:4000]}")
+                print(f"  expected: {str(expected)[:4000]}")
+                print(f"  got:      {got[:4000]}")
+                return 1
+        done += len(cases)
+    print(f"fuzz/poly.py: {done} cases agree (seed {args.seed})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

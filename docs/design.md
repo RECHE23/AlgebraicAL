@@ -58,7 +58,7 @@ license, and **usable during compilation**. A factorisation, a resultant or a Gr
 | `rational` | `algebraical` | GMP's `mpq` | `fractions.Fraction` |
 | `real` | `algebraical::real` | MPFR, Arb | mpmath at higher precision |
 | `field` | `algebraical` | FLINT, NTL | SymPy, brute force for small moduli |
-| `poly` | `algebraical::poly` | FLINT, NTL | SymPy, python-flint |
+| `poly` | `algebraical` | FLINT, NTL | SymPy, references for composite moduli |
 | `matrix` | `algebraical::matrix` | FLINT, LinBox | SymPy |
 
 A layer includes only layers below it. Each layer has one umbrella header, `include/algebraical/<layer>/<layer>.hpp`;
@@ -146,15 +146,42 @@ only when it is 1 modulo 8 (from `k = 3`), and a root `r` modulo `2^i` gives one
 `r + 2^(i − 1)`. The CRT joins the prime powers; the root returned is the smaller of it and its opposite, so modulo a
 prime the same as `sqrt_mod`'s.
 
+### `poly`
+
+`polynomial<R>` is a value type in namespace `algebraical`, as `zmod` is, over any `R` that models the `ring`
+concept (`field/ring.hpp`): a regular type with the ring operators and `ring_traits<R>`, which give the context its
+elements share (nothing for the integers and the rationals, the modulus for residues), the image of an integer in the
+ring of a context, and whether the ring divides. The polynomial keeps the context beside its coefficients, the
+constant first and the last nonzero, so that its zero and its one exist before any coefficient does; over the
+integers the context is empty. `Z/nZ` is taken as a field: an algorithm that divides throws, from `zmod`, when it
+meets a leading coefficient that is not a unit, so a composite modulus serves until it meets a zero divisor.
+
+Products go through Kronecker's substitution once the shorter factor has 4 coefficients (over the residues, where the
+schoolbook reduces each product) or 4 plus the limb count of the largest coefficient (over the integers, where large
+coefficients already make the schoolbook's products fast): both factors are evaluated at `2^w`, `w` wide enough that
+no coefficient of the product reaches `2^(w − 1)`, the integers are multiplied by the integer layer (Toom–Cook, FFT),
+and the product's balanced digits are its coefficients. Negative coefficients are packed apart and subtracted, so a
+place never borrows from its neighbour while packing; the borrows come back in the digits.
+
+Division with remainder needs a field (over the residues, a divisor led by a unit); pseudo-division works over any
+ring. The GCD over the integers is Collins's and Brown's subresultant sequence on the primitive parts, each
+pseudo-remainder divided by the factor it is known to hold, so the coefficients grow linearly; over the rationals,
+the GCD is taken over the integers on the primitive parts and made monic; over the residues, Euclid's. The resultant
+over the integers follows the subresultant sequence too (Cohen's algorithm 3.3.7), over a field Euclid's recurrence
+`res(a, b) = (−1)^(deg a · deg b) · lc(b)^(deg a − deg r) · res(b, r)`. The discriminant is taken with `p′` at its
+formal degree `n − 1`, so that over `GF(q)` with `q` dividing `n` it is still the image of the integers' (SymPy takes
+`p′` at its true degree there). SymPy 1.14's resultant has the wrong sign when the first polynomial has the smaller
+degree and both degrees are odd; the fuzz campaign asks it the other way.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
 2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
-   `poly`, whose irreducible polynomials they need); the `ring` and `field` concepts the algorithms are written
-   against (`zmod` is in).
-3. `poly`: dense univariate polynomials over any ring, with Kronecker and multimodular NTT multiplication. Then
-   division and pseudo-division, subresultant and modular GCD, square-free decomposition, factorisation over GF(p)
+   `poly`, whose irreducible polynomials they need) (`zmod` and the `ring` and `field` concepts are in).
+3. `poly`: multimodular NTT multiplication, Newton's division, the modular GCD (the dense type, Kronecker's
+   substitution, division and pseudo-division, the subresultant GCD and resultant are in), square-free decomposition,
+   factorisation over GF(p)
    (Cantor–Zassenhaus) and over Z (Hensel lifting, then van Hoeij with LLL), resultants, real root isolation
    (Descartes, VCA). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
 4. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,

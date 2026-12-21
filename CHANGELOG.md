@@ -17,6 +17,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   the CRT. `order`, `is_primitive_root` and `log` reach the multiplicative group. `constexpr`, tested against brute
   force below 300 and fuzzed against SymPy on composite moduli.
 
+- **The polynomial layer begins: `algebraical::polynomial<R>`** (`poly/polynomial.hpp`, `poly/functions.hpp`), a
+  dense polynomial in one variable over the integers, the rationals or the residues modulo `n`, which keeps its
+  ring's modulus: the ring operators, evaluation, text, and products by Kronecker's substitution (one product of two
+  integers, through Toom–Cook and the FFT) past a few coefficients. `div_rem`, `/` and `%` over a field,
+  `pseudo_div_rem` over any ring, `derivative`, `compose`, `content`, `primitive_part`, `monic`, `gcd` (the
+  subresultant sequence over Z, through Z over Q, Euclid's modulo `n`), `gcdext`, `resultant` (subresultants over Z)
+  and `discriminant` (the derivative at its formal degree, also in small characteristic). The concepts
+  `algebraical::ring` and `algebraical::field` and `algebraical::ring_traits` (`field/ring.hpp`) say what a coefficient
+  ring must offer. `constexpr`, 100 % covered on each ring, fuzzed against SymPy over Z, Q and GF(p) and against
+  references written in the campaign for composite moduli.
+
 ### Fixed
 
 - **A value moved from is canonical**: an `integer` moved from is zero, no longer a negative zero (equal to nothing,
