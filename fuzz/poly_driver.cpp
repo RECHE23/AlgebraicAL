@@ -14,6 +14,9 @@
 //   res R a b | disc R a                        the resultant | the discriminant
 //   deriv R a | compose R a b | eval R a x      a′ | a(b) | a(x)
 //   content R a                                 the content ; the primitive part (Z and Q)
+//   sqf R a | factor R a                        the unit ; each factor^multiplicity, in the library's order (Z, Q and
+//                                               prime moduli): the square-free decomposition | the irreducible factors
+//   irred R a                                   1 when a is irreducible, 0 otherwise (prime moduli)
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -124,6 +127,16 @@ namespace {
   }
 
   template <class Ring>
+  std::string print(const algebraical::polynomial_factorization<typename Ring::type>& f)
+  {
+    std::string out {Ring::print(f.unit)};
+    for (const algebraical::polynomial_factor<typename Ring::type>& part : f.factors) {
+      out += " ; " + print<Ring>(part.factor) + "^" + std::to_string(part.multiplicity);
+    }
+    return out;
+  }
+
+  template <class Ring>
   std::string answer(const Ring&                     ring,
                      const std::vector<std::string>& f)
   {
@@ -141,6 +154,17 @@ namespace {
     if (op == "content") {
       if constexpr (std::same_as<R, integer> || std::same_as<R, rational>) {
         return Ring::print(content(a)) + " ; " + print<Ring>(primitive_part(a));
+      }
+    }
+    if (op == "sqf") {
+      return print<Ring>(square_free_decomposition(a));
+    }
+    if (op == "factor") {
+      return print<Ring>(factor(a));
+    }
+    if (op == "irred") {
+      if constexpr (std::same_as<R, zmod>) {
+        return is_irreducible(a) ? "1" : "0";
       }
     }
     if (op == "eval") {

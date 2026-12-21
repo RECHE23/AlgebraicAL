@@ -26,7 +26,7 @@ written yet.
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
-| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs and resultants in; factorisation next |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants and factorisation over GF(p), Z and Q in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | planned |
 | `real` | correctly rounded multiprecision floats, balls | planned |
 
@@ -156,11 +156,17 @@ In `algebraical`:
   unit), `pseudo_div_rem` over any ring, `derivative`, `compose`, `content`, `primitive_part`, `monic`, `gcd` (the
   subresultant sequence over Z, through Z over Q, Euclid's over the residues), `gcdext`, `resultant` and
   `discriminant`.
+- **Factorisation:** `square_free_decomposition` (Yun's algorithm; over GF(p), the multiplicities that `p` divides
+  through `p`-th roots), `factor` over GF(p) (distinct-degree, then Cantor and Zassenhaus's equal-degree splitting),
+  over Z (Zassenhaus's: modulo a prime, Hensel's lifting, recombination) and over Q, and `is_irreducible` over GF(p).
+  Each gives a unit and the factors with their multiplicities, in a fixed order.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;
 static_assert(gcd(ipoly {-6, 11, -6, 1}, ipoly {2, -3, 1}) == ipoly {2, -3, 1});  // (x − 1)(x − 2)
 static_assert(discriminant(ipoly {1, 1, 0, 1}) == -31);                        // x³ + x + 1
+
+const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x − 1, x + 1, x² + 1
 ```
 
 ## Using it

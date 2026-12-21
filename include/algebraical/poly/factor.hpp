@@ -1,0 +1,790 @@
+/*!
+ * \file factor.hpp
+ * \brief The factorisation of a \ref algebraical::polynomial "polynomial": its square-free decomposition (Yun's
+ *        algorithm over the integers and the rationals, its variant with `p`-th roots over `GF(p)`), its
+ *        factorisation into irreducibles over `GF(p)` (distinct-degree, then Cantor and Zassenhaus's equal-degree
+ *        splitting) and over the integers and the rationals (Zassenhaus's: a factorisation modulo a prime, lifted by
+ *        Hensel's lemma past Mignotte's bound, whose factors are recombined), and the irreducibility test over
+ *        `GF(p)`.
+ *
+ *        Over the integers the recombination tries the subsets of the modular factors by increasing size, so its
+ *        worst case is exponential in their number (the Swinnerton-Dyer polynomials, irreducible over the integers,
+ *        split into linear factors modulo every prime); van Hoeij's lattice reduction will remove it.
+ */
+#ifndef ALGEBRAICAL_POLY_FACTOR_HPP
+#define ALGEBRAICAL_POLY_FACTOR_HPP
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <iterator>
+#include <numeric>
+#include <optional>
+#include <ranges>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "../core/limb.hpp"
+#include "../core/random.hpp"
+#include "../field/ring.hpp"
+#include "../field/zmod.hpp"
+#include "../integer/functions.hpp"
+#include "../integer/value.hpp"
+#include "../ntheory/primes.hpp"
+#include "../rational/value.hpp"
+#include "functions.hpp"
+#include "polynomial.hpp"
+
+namespace algebraical {
+
+  //! \brief A factor and its multiplicity. \tparam R The coefficient ring.
+  template <ring R>
+  struct polynomial_factor
+  {
+    polynomial<R> factor;       //!< The factor.
+    std::uint64_t multiplicity; //!< Its multiplicity, positive.
+
+    //! \brief Equality of both members. \return Whether they are equal.
+    [[nodiscard]] constexpr bool operator==(const polynomial_factor& other) const = default;
+  };
+
+  /*!
+   * \brief A polynomial as a unit (a constant) times a product of factors with their multiplicities:
+   *        `p = unit · Π factor^multiplicity`.
+   *
+   *        Over the integers, the unit is the content with the sign of the leading coefficient and each factor is
+   *        primitive with a positive leading coefficient; over the rationals and `GF(p)`, the unit is the leading
+   *        coefficient and each factor is monic. The zero polynomial is the unit zero with no factor.
+   * \tparam R The coefficient ring.
+   */
+  template <ring R>
+  struct polynomial_factorization
+  {
+    R                                   unit;    //!< The constant factor.
+    std::vector<polynomial_factor<R>>   factors; //!< The factors, each of degree at least 1.
+
+    //! \brief Equality of both members. \return Whether they are equal.
+    [[nodiscard]] constexpr bool operator==(const polynomial_factorization& other) const = default;
+  };
+
+  namespace detail {
+
+    //! \brief A product of the irreducible factors of one degree. \see distinct_degree
+    struct degree_part
+    {
+      polynomial<zmod> product; //!< The product, monic.
+      std::int64_t     degree;  //!< The degree of each of its irreducible factors.
+    };
+
+    //! \brief A factorisation in progress by Hensel's lemma: `f ≡ g · h` and `s · g + t · h ≡ 1`.
+    struct hensel_pair
+    {
+      polynomial<zmod> g; //!< The first factor, led by `f`'s leading coefficient.
+      polynomial<zmod> h; //!< The second factor, monic.
+      polynomial<zmod> s; //!< `g`'s Bézout coefficient.
+      polynomial<zmod> t; //!< `h`'s Bézout coefficient.
+    };
+
+    //! \brief A square-free polynomial's monic factors modulo a prime. \see choose_prime
+    struct modular_image
+    {
+      integer                       prime;   //!< The prime.
+      std::vector<polynomial<zmod>> factors; //!< The monic irreducible factors modulo it.
+    };
+
+    //! \brief Throws unless a residue polynomial's modulus is prime. \param[in] p The polynomial.
+    //! \throws std::domain_error when it is not.
+    constexpr void require_prime_modulus(const polynomial<zmod>& p)
+    {
+      if (!ntheory::is_prime(p.context())) {
+        throw std::domain_error {"polynomial: factorisation needs a prime modulus"};
+      }
+    }
+
+    //! \brief The representatives in `[0, n)` of a residue polynomial's coefficients. \param[in] p The polynomial.
+    //! \return Them, the constant first.
+    [[nodiscard]] constexpr std::vector<integer> values(const polynomial<zmod>& p)
+    {
+      std::vector<integer> out;
+      out.reserve(p.coefficients().size());
+      for (const zmod& c : p.coefficients()) {
+        out.push_back(c.value());
+      }
+      return out;
+    }
+
+    //! \brief The image of an integer polynomial modulo `n`. \param[in] p The polynomial. \param[in] n The modulus.
+    //! \return `p mod n`.
+    [[nodiscard]] constexpr polynomial<zmod> reduce(const polynomial<integer>& p,
+                                                    const integer&             n)
+    {
+      return polynomial<zmod>::from_integers(p.coefficients(), n);
+    }
+
+    //! \brief A residue polynomial's representatives in `[0, n)` read modulo another modulus.
+    //! \param[in] p The polynomial. \param[in] n The new modulus. \return The polynomial modulo `n`.
+    [[nodiscard]] constexpr polynomial<zmod> rebase(const polynomial<zmod>& p,
+                                                    const integer&          n)
+    {
+      return polynomial<zmod>::from_integers(values(p), n);
+    }
+
+    //! \brief A residue polynomial's representatives in `(−n/2, n/2]`, as integers. \param[in] p The polynomial.
+    //! \return The integer polynomial.
+    [[nodiscard]] constexpr polynomial<integer> symmetric(const polynomial<zmod>& p)
+    {
+      const integer&       n {p.context()};
+      std::vector<integer> out;
+      out.reserve(p.coefficients().size());
+      for (const zmod& c : p.coefficients()) {
+        integer v {c.value()};
+        if ((v << 1U) > n) {
+          v -= n;
+        }
+        out.push_back(std::move(v));
+      }
+      return polynomial<integer> {std::move(out)};
+    }
+
+    //! \brief The primitive part of a rational polynomial, as an integer polynomial: `p / content(p)`, its
+    //!        coefficients coprime integers, the sign kept. \param[in] p The polynomial, nonzero.
+    //! \return The integer polynomial.
+    [[nodiscard]] constexpr polynomial<integer> integer_part(const polynomial<rational>& p)
+    {
+      const rational       scale {rational {1} / content(p)};
+      std::vector<integer> out;
+      out.reserve(p.coefficients().size());
+      for (const rational& c : p.coefficients()) {
+        out.push_back((c * scale).numerator());
+      }
+      return polynomial<integer> {std::move(out)};
+    }
+
+    //! \brief An integer polynomial, monic over the rationals. \param[in] p The polynomial, nonzero.
+    //! \return `p / lc(p)`.
+    [[nodiscard]] constexpr polynomial<rational> monic_rational(const polynomial<integer>& p)
+    {
+      std::vector<rational> out;
+      out.reserve(p.coefficients().size());
+      for (const integer& c : p.coefficients()) {
+        out.emplace_back(c, p.leading());
+      }
+      return polynomial<rational> {std::move(out)};
+    }
+
+    /*!
+     * \brief The quotient over the integers when it is exact: long division in which every leading coefficient must
+     *        divide, after a first test on the constant terms.
+     * \param[in] a The dividend.
+     * \param[in] b The divisor, nonzero.
+     * \return `a / b` when `b` divides `a` in `Z[x]`, nothing otherwise.
+     */
+    [[nodiscard]] constexpr std::optional<polynomial<integer>> divide_if_exact(const polynomial<integer>& a,
+                                                                               const polynomial<integer>& b)
+    {
+      const std::vector<integer>& divisor {b.coefficients()};
+      const std::size_t           n       {divisor.size()};
+      const integer&              low     {b.coefficient(0)};
+      if (a.coefficients().size() < n || (!low.is_zero() && !(a.coefficient(0) % low).is_zero())) {
+        return std::nullopt;
+      }
+      std::vector<integer> r {a.coefficients()};
+      std::vector<integer> q(r.size() - n + 1);
+      for (std::size_t i {q.size()}; i > 0; --i) {
+        const std::size_t        at   {i - 1};
+        const quotient_remainder step {div_rem(r[at + n - 1], divisor.back(), rounding::toward_zero)};
+        if (!step.remainder.is_zero()) {
+          return std::nullopt;
+        }
+        for (std::size_t j {0}; j + 1 < n; ++j) {
+          r[at + j] -= step.quotient * divisor[j];
+        }
+        q[at] = step.quotient;
+      }
+      for (std::size_t j {0}; j + 1 < n; ++j) {
+        if (!r[j].is_zero()) {
+          return std::nullopt;
+        }
+      }
+      return polynomial<integer> {std::move(q)};
+    }
+
+    //! \brief The quotient over the integers of `a` by a divisor known to divide it. \param[in] a The dividend.
+    //! \param[in] b The divisor. \return `a / b`.
+    [[nodiscard]] constexpr polynomial<integer> divide_known(const polynomial<integer>& a,
+                                                             const polynomial<integer>& b)
+    {
+      return divide_if_exact(a, b).value_or(polynomial<integer> {});
+    }
+
+    //! \brief Factors ordered by degree, then by their coefficients from the leading one down.
+    //! \param[in] a,b The factors. \param[in] key The coefficients' order key. \return Whether `a` comes first.
+    template <ring R, class Key>
+    [[nodiscard]] constexpr bool precedes(const polynomial_factor<R>& a,
+                                          const polynomial_factor<R>& b,
+                                          Key                         key)
+    {
+      if (a.factor.degree() != b.factor.degree()) {
+        return a.factor.degree() < b.factor.degree();
+      }
+      return std::ranges::lexicographical_compare(a.factor.coefficients() | std::views::reverse,
+                                                  b.factor.coefficients() | std::views::reverse,
+                                                  std::ranges::less {},
+                                                  key,
+                                                  key);
+    }
+
+    /*!
+     * \brief Yun's square-free decomposition of a primitive integer polynomial with a positive leading coefficient:
+     *        `f = Π a_i^i`, the `a_i` square-free and pairwise coprime. Every division is exact (Gauss's lemma: each
+     *        divisor is primitive and divides in `Q[x]`).
+     * \param[in] f The polynomial, of degree at least 1.
+     * \return The `a_i` of degree at least 1, with `i`, by increasing `i`.
+     */
+    [[nodiscard]] constexpr std::vector<polynomial_factor<integer>> yun(const polynomial<integer>& f)
+    {
+      std::vector<polynomial_factor<integer>> out;
+      const polynomial<integer>               slope {derivative(f)};
+      const polynomial<integer>               a     {gcd(f, slope)};
+      polynomial<integer>                     b     {divide_known(f, a)};
+      polynomial<integer>                     c     {divide_known(slope, a)};
+      std::uint64_t                           i     {1};
+      while (b.degree() > 0) {
+        const polynomial<integer> e {c - derivative(b)};
+        polynomial<integer>       g {gcd(b, e)};
+        b = divide_known(b, g);
+        c = divide_known(e, g);
+        if (g.degree() > 0) {
+          out.push_back({.factor = std::move(g), .multiplicity = i});
+        }
+        ++i;
+      }
+      return out;
+    }
+
+    //! \brief The polynomial whose `p`-th power is `c(x) = g(x^p)` over `GF(p)`, the Frobenius being the identity on
+    //!        `GF(p)`: `g`'s coefficients are `c`'s at the multiples of `p`. \param[in] c The polynomial.
+    //! \param[in] p The characteristic. \return `g`.
+    [[nodiscard]] constexpr polynomial<zmod> pth_root(const polynomial<zmod>& c,
+                                                      std::uint64_t           p)
+    {
+      std::vector<zmod> out;
+      for (std::size_t k {0}; k < c.coefficients().size(); k += static_cast<std::size_t>(p)) {
+        out.push_back(c.coefficients()[k]);
+      }
+      return polynomial<zmod> {std::move(out), c.context()};
+    }
+
+    /*!
+     * \brief The square-free decomposition over `GF(p)` of a monic polynomial: Yun's loop on the factors whose
+     *        multiplicity `p` does not divide, then the same on the `p`-th root of what remains, the multiplicities
+     *        times `p`.
+     * \param[in] f The polynomial, monic, modulo a prime.
+     * \return The square-free and pairwise coprime monic factors with their multiplicities, by increasing
+     *         multiplicity.
+     */
+    [[nodiscard]] constexpr std::vector<polynomial_factor<zmod>> square_free_modular(polynomial<zmod> f)
+    {
+      std::vector<polynomial_factor<zmod>> out;
+      std::uint64_t                        scale {1};
+      while (f.degree() > 0) {
+        polynomial<zmod> c {gcd(f, derivative(f))};
+        polynomial<zmod> w {f / c};
+        std::uint64_t    i {1};
+        while (w.degree() > 0) {
+          polynomial<zmod> y {gcd(w, c)};
+          polynomial<zmod> z {w / y};
+          if (z.degree() > 0) {
+            out.push_back({.factor = std::move(z), .multiplicity = i * scale});
+          }
+          c = c / y;
+          w = std::move(y);
+          ++i;
+        }
+        // What remains is a p-th power: p is at most its degree, so one limb.
+        if (c.degree() > 0) {
+          const std::uint64_t p {f.context().limbs()[0]};
+          scale *= p;
+          f      = pth_root(c, p);
+        }
+        else {
+          f = std::move(c);
+        }
+      }
+      std::ranges::sort(out, {}, &polynomial_factor<zmod>::multiplicity);
+      return out;
+    }
+
+    //! \brief `base^e mod m` by squaring. \param[in] base The base, reduced modulo `m`. \param[in] e The exponent.
+    //! \param[in] m The modulus, monic. \return The power, reduced.
+    [[nodiscard]] constexpr polynomial<zmod> power_mod(const polynomial<zmod>& base,
+                                                       const integer&          e,
+                                                       const polynomial<zmod>& m)
+    {
+      polynomial<zmod> out {one_like(base)};
+      for (std::size_t i {e.bit_length()}; i > 0; --i) {
+        out = (out * out) % m;
+        if (e.test_bit(i - 1)) {
+          out = (out * base) % m;
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The distinct-degree factorisation of a monic square-free polynomial over `GF(p)`: for `d = 1, 2, …`,
+     *        `gcd(f, x^(p^d) − x)` is the product of its irreducible factors of degree `d`, each divided out in turn;
+     *        what is left once `2d` passes its degree is irreducible.
+     * \param[in] f The polynomial, monic, square-free, of degree at least 1, modulo a prime.
+     * \return The products of the factors of each degree present, by increasing degree.
+     */
+    [[nodiscard]] constexpr std::vector<degree_part> distinct_degree(polynomial<zmod> f)
+    {
+      std::vector<degree_part> out;
+      const polynomial<zmod>   x {polynomial<zmod>::monomial(f.one(), 1)};
+      polynomial<zmod>         h {x % f};
+      std::int64_t             d {0};
+      while (2 * (d + 1) <= f.degree()) {
+        ++d;
+        h = power_mod(h, f.context(), f);
+        polynomial<zmod> g {gcd(f, h - x)};
+        if (g.degree() > 0) {
+          f                       = f / g;
+          h                       = h % f;
+          out.push_back({.product = std::move(g), .degree = d});
+        }
+      }
+      if (f.degree() > 0) {
+        const std::int64_t degree {f.degree()};
+        out.push_back({.product = std::move(f), .degree = degree});
+      }
+      return out;
+    }
+
+    //! \brief A random polynomial over `GF(p)` with `count` coefficients. \param[in,out] random The generator.
+    //! \param[in] count The coefficient count. \param[in] p The modulus. \return The polynomial.
+    [[nodiscard]] constexpr polynomial<zmod> random_polynomial(splitmix64&    random,
+                                                               std::size_t    count,
+                                                               const integer& p)
+    {
+      std::vector<integer> values;
+      values.reserve(count);
+      std::vector<limb> digits(p.limbs().size() + 1);
+      for (std::size_t k {0}; k < count; ++k) {
+        for (limb& digit : digits) {
+          digit = random.next();
+        }
+        values.push_back(integer::from_limbs(digits));
+      }
+      return polynomial<zmod>::from_integers(values, p);
+    }
+
+    /*!
+     * \brief Cantor and Zassenhaus's equal-degree factorisation over `GF(p)`: a random `a` splits `f` by
+     *        `gcd(f, a^((p^d − 1)/2) − 1)` for an odd `p` and by `gcd(f, a + a² + a⁴ + … + a^(2^(d − 1)))` (the
+     *        trace) for `p = 2`, each with probability at least one half; the parts are split in turn. The generator
+     *        has a fixed seed, so the factors come in the same order on every run.
+     * \param[in] f The polynomial, monic, the product of distinct irreducibles of degree `d`, modulo a prime.
+     * \param[in] d The degree of its factors.
+     * \param[out] out Receives the irreducible factors, monic.
+     */
+    constexpr void equal_degree(const polynomial<zmod>&        f,
+                                std::int64_t                   d,
+                                std::vector<polynomial<zmod>>& out)
+    {
+      const integer&                p       {f.context()};
+      const bool                    two     {p == 2};
+      const integer                 half    {(pow(p, exponent(d)) - 1) >> 1U};
+      splitmix64                    random  {0x9E3779B97F4A7C15ULL};
+      std::vector<polynomial<zmod>> pending {f};
+      while (!pending.empty()) {
+        polynomial<zmod> u {std::move(pending.back())};
+        pending.pop_back();
+        if (u.degree() == d) {
+          out.push_back(std::move(u));
+        }
+        else {
+          const polynomial<zmod> a {random_polynomial(random, static_cast<std::size_t>(u.degree()), p)};
+          polynomial<zmod>       b {a};
+          if (two) {
+            polynomial<zmod> square {a};
+            for (std::int64_t i {1}; i < d; ++i) {
+              square = (square * square) % u;
+              b     += square;
+            }
+          }
+          else {
+            b = power_mod(a, half, u) - one_like(u);
+          }
+          polynomial<zmod> g {gcd(u, b)};
+          if (g.degree() > 0 && g.degree() < u.degree()) {
+            pending.push_back(u / g);
+            pending.push_back(std::move(g));
+          }
+          else {
+            pending.push_back(std::move(u));
+          }
+        }
+      }
+    }
+
+    //! \brief The irreducible factors over `GF(p)` of a monic square-free polynomial. \param[in] f The polynomial,
+    //! monic, square-free, of degree at least 1, modulo a prime. \return Its monic irreducible factors.
+    [[nodiscard]] constexpr std::vector<polynomial<zmod>> factor_square_free_modular(const polynomial<zmod>& f)
+    {
+      std::vector<polynomial<zmod>> out;
+      for (const degree_part& part : distinct_degree(f)) {
+        equal_degree(part.product, part.degree, out);
+      }
+      return out;
+    }
+
+    /*!
+     * \brief A prime modulo which a square-free primitive integer polynomial keeps its degree and stays square-free,
+     *        with its factors there: of the first three such odd primes, the one with the fewest factors, which
+     *        bounds the recombination's work.
+     * \param[in] f The polynomial, square-free, primitive, of degree at least 2.
+     * \return The prime and the monic factors modulo it.
+     */
+    [[nodiscard]] constexpr modular_image choose_prime(const polynomial<integer>& f)
+    {
+      modular_image best  {.prime = integer {}, .factors = {}};
+      integer       p     {2};
+      std::size_t   tries {0};
+      while (tries < 3 && best.factors.size() != 1) {
+        p = ntheory::next_prime(p);
+        if (!(f.leading() % p).is_zero()) {
+          const polynomial<zmod> image {monic(reduce(f, p))};
+          if (gcd(image, derivative(image)).degree() == 0) {
+            std::vector<polynomial<zmod>> factors {factor_square_free_modular(image)};
+            ++tries;
+            if (best.factors.empty() || factors.size() < best.factors.size()) {
+              best = {.prime = p, .factors = std::move(factors)};
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    /*!
+     * \brief One step of Hensel's lemma, quadratic (von zur Gathen and Gerhard, algorithm 15.10): from a
+     *        factorisation `f ≡ g · h` modulo `m` with `s · g + t · h ≡ 1`, `h` monic, the same modulo `m²`.
+     * \param[in] f The integer polynomial.
+     * \param[in] in `g`, `h`, `s`, `t` modulo `m`.
+     * \param[in] next `m²`.
+     * \return `g`, `h`, `s`, `t` modulo `m²`.
+     */
+    [[nodiscard]] constexpr hensel_pair hensel_step(const polynomial<integer>& f,
+                                                    const hensel_pair&         in,
+                                                    const integer&             next)
+    {
+      const polynomial<zmod>             g  {rebase(in.g, next)};
+      const polynomial<zmod>             h  {rebase(in.h, next)};
+      const polynomial<zmod>             s  {rebase(in.s, next)};
+      const polynomial<zmod>             t  {rebase(in.t, next)};
+      const polynomial<zmod>             e  {reduce(f, next) - (g * h)};
+      const polynomial_division<zmod>    qr {div_rem(s * e, h)};
+      const polynomial<zmod>             g2 {g + (t * e) + (qr.quotient * g)};
+      const polynomial<zmod>             h2 {h + qr.remainder};
+      const polynomial<zmod>             b  {(s * g2) + (t * h2) - one_like(g2)};
+      const polynomial_division<zmod>    cd {div_rem(s * b, h2)};
+      return {.g = g2, .h = h2, .s = s - cd.remainder, .t = t - (t * b) - (cd.quotient * g2)};
+    }
+
+    /*!
+     * \brief The multifactor Hensel lifting along a balanced tree: `f ≡ lc(f) · Π factors` modulo `p` becomes the
+     *        same modulo `m`, each half lifted as a pair, then each half's factors in turn.
+     * \param[in] f The integer polynomial, its leading coefficient prime to `p`.
+     * \param[in] factors The monic factors modulo `p`, at least one.
+     * \param[in] p The prime.
+     * \param[in] m The target modulus, `p^(2^k)`.
+     * \param[out] out Receives the lifted monic factors modulo `m`, in the order of `factors`.
+     */
+    constexpr void hensel_lift(const polynomial<integer>&             f,
+                               std::span<const polynomial<zmod>>      factors,
+                               const integer&                         p,
+                               const integer&                         m,
+                               std::vector<polynomial<zmod>>&         out)
+    {
+      if (factors.size() == 1) {
+        out.push_back(monic(reduce(f, m)));
+        return;
+      }
+      const std::size_t half {factors.size() / 2};
+      polynomial<zmod>  g    {polynomial<zmod> {std::vector<zmod> {zmod {f.leading(), p}}, p}};
+      polynomial<zmod>  h    {one_like(g)};
+      for (std::size_t i {0}; i < factors.size(); ++i) {
+        if (i < half) {
+          g *= factors[i];
+        }
+        else {
+          h *= factors[i];
+        }
+      }
+      const polynomial_bezout<zmod> bezout {gcdext(g, h)};
+      hensel_pair                   pair   {.g = std::move(g), .h = std::move(h), .s = bezout.s, .t = bezout.t};
+      integer                       at     {p};
+      while (at < m) {
+        at   = at * at;
+        pair = hensel_step(f, pair, at);
+      }
+      hensel_lift(polynomial<integer> {values(pair.g)}, factors.first(half), p, m, out);
+      hensel_lift(polynomial<integer> {values(pair.h)}, factors.subspan(half), p, m, out);
+    }
+
+    //! \brief The next combination of `pick.size()` indices below `n`, in lexicographic order.
+    //! \param[in,out] pick The indices, increasing. \param[in] n The bound. \return Whether there was one.
+    [[nodiscard]] constexpr bool next_combination(std::vector<std::size_t>& pick,
+                                                  std::size_t               n) noexcept
+    {
+      const std::size_t k {pick.size()};
+      std::size_t       i {k};
+      while (i > 0 && pick[i - 1] == n - k + i - 1) {
+        --i;
+      }
+      if (i == 0) {
+        return false;
+      }
+      ++pick[i - 1];
+      for (std::size_t j {i}; j < k; ++j) {
+        pick[j] = pick[j - 1] + 1;
+      }
+      return true;
+    }
+
+    /*!
+     * \brief Zassenhaus's recombination: the subsets of the lifted factors, by increasing size, whose product times
+     *        `lc(f)`, read in `(−m/2, m/2]`, has a primitive part that divides `f`; each found is divided out with
+     *        its factors. Since `m` passes twice Mignotte's bound times `|lc(f)|`, every true factor shows so.
+     * \param[in] f The polynomial, square-free, primitive, with a positive leading coefficient.
+     * \param[in] lifted Its monic factors modulo `m`.
+     * \param[out] out Receives its irreducible factors.
+     */
+    constexpr void recombine(polynomial<integer>               f,
+                             std::vector<polynomial<zmod>>     lifted,
+                             std::vector<polynomial<integer>>& out)
+    {
+      const integer m    {lifted.front().context()};
+      std::size_t   size {1};
+      while (2 * size <= lifted.size()) {
+        std::vector<std::size_t> pick(size);
+        std::iota(pick.begin(), pick.end(), std::size_t {0});
+        bool found {false};
+        bool more  {true};
+        while (more && !found) {
+          polynomial<zmod> product {polynomial<zmod> {std::vector<zmod> {zmod {f.leading(), m}}, m}};
+          for (const std::size_t i : pick) {
+            product *= lifted[i];
+          }
+          const polynomial<integer>                candidate {primitive_part(symmetric(product))};
+          const std::optional<polynomial<integer>> quotient  {divide_if_exact(f, candidate)};
+          if (quotient.has_value()) {
+            f = *quotient;
+            out.push_back(candidate);
+            for (std::size_t j {pick.size()}; j > 0; --j) {
+              lifted.erase(std::next(lifted.begin(), static_cast<std::ptrdiff_t>(pick[j - 1])));
+            }
+            found = true;
+          }
+          else {
+            more = next_combination(pick, lifted.size());
+          }
+        }
+        if (!found) {
+          ++size;
+        }
+      }
+      out.push_back(std::move(f));
+    }
+
+    /*!
+     * \brief The irreducible factors over the integers of a square-free primitive polynomial with a positive
+     *        leading coefficient, by Zassenhaus's algorithm.
+     * \param[in] f The polynomial, of degree at least 1.
+     * \param[out] out Receives its factors, primitive with positive leading coefficients.
+     */
+    constexpr void factor_square_free_integer(const polynomial<integer>&        f,
+                                              std::vector<polynomial<integer>>& out)
+    {
+      if (f.degree() == 1) {
+        out.push_back(f);
+        return;
+      }
+      const modular_image image {choose_prime(f)};
+      if (image.factors.size() == 1) {
+        out.push_back(f);
+        return;
+      }
+      // Mignotte: a factor of degree at most n has coefficients at most sqrt(n + 1) · 2^n · |f|_∞; times |lc(f)| for
+      // the multiple of it the recombination reads, and twice that to read it in (−m/2, m/2].
+      integer largest;
+      for (const integer& c : f.coefficients()) {
+        largest = std::max(largest, abs(c));
+      }
+      const std::size_t n     {static_cast<std::size_t>(f.degree())};
+      const integer     bound {((isqrt(integer {n + 1}) + 1) * largest * f.leading()) << (n + 1)};
+      integer           m     {image.prime};
+      while (m <= bound) {
+        m = m * m;
+      }
+      std::vector<polynomial<zmod>> lifted;
+      hensel_lift(f, image.factors, image.prime, m, lifted);
+      recombine(f, std::move(lifted), out);
+    }
+  } // namespace detail
+
+  /*!
+   * \brief The square-free decomposition over the integers, by Yun's algorithm: `p = unit · Π a_i^i`, the `a_i`
+   *        square-free, pairwise coprime, primitive with positive leading coefficients.
+   * \param[in] p The polynomial.
+   * \return The unit (the content, with the leading coefficient's sign) and the `a_i` of degree at least 1 with
+   *         their `i`, by increasing `i`; the unit zero and no factor for zero.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<integer> square_free_decomposition(const polynomial<integer>& p)
+  {
+    if (p.is_zero()) {
+      return {.unit = integer {}, .factors = {}};
+    }
+    integer unit {content(p)};
+    if (p.leading().is_negative()) {
+      unit = -unit;
+    }
+    const polynomial<integer> primitive {detail::divide_exact(p, unit)};
+    if (primitive.degree() == 0) {
+      return {.unit = std::move(unit), .factors = {}};
+    }
+    return {.unit = std::move(unit), .factors = detail::yun(primitive)};
+  }
+
+  /*!
+   * \brief The square-free decomposition over the rationals: `p = unit · Π a_i^i`, the `a_i` square-free, pairwise
+   *        coprime and monic.
+   * \param[in] p The polynomial.
+   * \return The unit (the leading coefficient) and the `a_i` of degree at least 1 with their `i`, by increasing
+   *         `i`; the unit zero and no factor for zero.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<rational> square_free_decomposition(const polynomial<rational>& p)
+  {
+    polynomial_factorization<rational> out {.unit = p.leading(), .factors = {}};
+    if (p.degree() > 0) {
+      for (const polynomial_factor<integer>& part :
+           square_free_decomposition(detail::integer_part(p)).factors) {
+        out.factors.push_back({.factor = detail::monic_rational(part.factor), .multiplicity = part.multiplicity});
+      }
+    }
+    return out;
+  }
+
+  /*!
+   * \brief The square-free decomposition over `GF(p)`: `p = unit · Π a_i^i`, the `a_i` square-free, pairwise
+   *        coprime and monic; the multiplicities that the characteristic divides come from `p`-th roots.
+   * \param[in] p The polynomial, modulo a prime.
+   * \return The unit (the leading coefficient) and the `a_i` of degree at least 1 with their `i`, by increasing
+   *         `i`; the unit zero and no factor for zero.
+   * \throws std::domain_error when the modulus is not prime.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<zmod> square_free_decomposition(const polynomial<zmod>& p)
+  {
+    detail::require_prime_modulus(p);
+    polynomial_factorization<zmod> out {.unit = p.leading(), .factors = {}};
+    if (p.degree() > 0) {
+      out.factors = detail::square_free_modular(monic(p));
+    }
+    return out;
+  }
+
+  /*!
+   * \brief The factorisation into irreducibles over `GF(p)`: square-free decomposition, distinct-degree
+   *        factorisation, then Cantor and Zassenhaus's equal-degree splitting.
+   * \param[in] p The polynomial, modulo a prime.
+   * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by
+   *         degree, then by coefficients from the leading one down; the unit zero and no factor for zero.
+   * \throws std::domain_error when the modulus is not prime.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<zmod> factor(const polynomial<zmod>& p)
+  {
+    const polynomial_factorization<zmod> square_free {square_free_decomposition(p)};
+    polynomial_factorization<zmod>       out         {.unit = square_free.unit, .factors = {}};
+    for (const polynomial_factor<zmod>& part : square_free.factors) {
+      for (polynomial<zmod>& irreducible : detail::factor_square_free_modular(part.factor)) {
+        out.factors.push_back({.factor = std::move(irreducible), .multiplicity = part.multiplicity});
+      }
+    }
+    std::ranges::sort(out.factors,
+                      [](const polynomial_factor<zmod>& a, const polynomial_factor<zmod>& b) {
+                        return detail::precedes(a, b, &zmod::value);
+                      });
+    return out;
+  }
+
+  /*!
+   * \brief The factorisation into irreducibles over the integers, by Zassenhaus's algorithm on each square-free
+   *        part.
+   * \param[in] p The polynomial.
+   * \return The unit (the content, with the leading coefficient's sign) and the irreducible factors, primitive with
+   *         positive leading coefficients, with their multiplicities, by degree, then by coefficients from the
+   *         leading one down; the unit zero and no factor for zero.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<integer> factor(const polynomial<integer>& p)
+  {
+    polynomial_factorization<integer> square_free {square_free_decomposition(p)};
+    polynomial_factorization<integer> out         {.unit = std::move(square_free.unit), .factors = {}};
+    for (const polynomial_factor<integer>& part : square_free.factors) {
+      std::vector<polynomial<integer>> irreducibles;
+      detail::factor_square_free_integer(part.factor, irreducibles);
+      for (polynomial<integer>& irreducible : irreducibles) {
+        out.factors.push_back({.factor = std::move(irreducible), .multiplicity = part.multiplicity});
+      }
+    }
+    std::ranges::sort(out.factors,
+                      [](const polynomial_factor<integer>& a, const polynomial_factor<integer>& b) {
+                        return detail::precedes(a, b, std::identity {});
+                      });
+    return out;
+  }
+
+  /*!
+   * \brief The factorisation into irreducibles over the rationals: those over the integers of the primitive part,
+   *        made monic.
+   * \param[in] p The polynomial.
+   * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, in the
+   *         order of the integers' factors; the unit zero and no factor for zero.
+   */
+  [[nodiscard]] constexpr polynomial_factorization<rational> factor(const polynomial<rational>& p)
+  {
+    polynomial_factorization<rational> out {.unit = p.leading(), .factors = {}};
+    if (p.degree() > 0) {
+      for (const polynomial_factor<integer>& part : factor(detail::integer_part(p)).factors) {
+        out.factors.push_back({.factor = detail::monic_rational(part.factor), .multiplicity = part.multiplicity});
+      }
+    }
+    return out;
+  }
+
+  /*!
+   * \brief Whether a polynomial is irreducible over `GF(p)`: of degree at least 1, square-free, and one product in
+   *        its distinct-degree factorisation, of its own degree.
+   * \param[in] p The polynomial, modulo a prime.
+   * \return Whether it is.
+   * \throws std::domain_error when the modulus is not prime.
+   */
+  [[nodiscard]] constexpr bool is_irreducible(const polynomial<zmod>& p)
+  {
+    detail::require_prime_modulus(p);
+    if (p.degree() < 1) {
+      return false;
+    }
+    const polynomial<zmod> f {monic(p)};
+    if (gcd(f, derivative(f)).degree() > 0) {
+      return false;
+    }
+    const std::vector<detail::degree_part> parts {detail::distinct_degree(f)};
+    return parts.size() == 1 && parts.front().degree == f.degree();
+  }
+} // namespace algebraical
+
+#endif // ALGEBRAICAL_POLY_FACTOR_HPP

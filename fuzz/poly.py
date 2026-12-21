@@ -2,7 +2,9 @@
 
 Each case is one line of fuzz/poly_driver.cpp's format (see the comment at the top of that file). The rings are the
 integers, the rationals, prime fields (2, 3, small primes, 2^61 − 1, random primes of up to 130 bits) and the residues
-modulo composites (powers of two, products, a prime squared). The polynomials are random and adversarial: degrees up
+modulo composites (powers of two, products, a prime squared). The polynomials to factor are products of random
+factors with multiplicities (multiples of the characteristic among them), random polynomials and classics (x^n ± 1,
+x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime). The polynomials are random and adversarial: degrees up
 to 30 (up to 90 for products, past every Kronecker crossover), coefficients from 0 to 300 bits, sparse ones, trailing
 zeros on input, shared factors for the GCDs and the resultants, repeated roots for the discriminants, divisors whose
 leading coefficient is not a unit modulo a composite.
@@ -11,7 +13,8 @@ SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, result
 discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
 here; its resultant has the sign wrong when the first polynomial has the smaller degree and both are odd, so it is
 asked the other way). Bézout's coefficients are SymPy's too (both run Euclid's algorithm), checked by their identity
-when an operand is zero, where SymPy fails. Over a composite modulus, the ring operators and pseudo-division are
+when an operand is zero, where SymPy fails. Square-free decompositions, factorisations and irreducibility are
+SymPy's, each factor normalised as the library gives it and the list put in the library's order. Over a composite modulus, the ring operators and pseudo-division are
 images of the integers' (computed here), and division has a reference written here that fails exactly on a leading
 coefficient that is not a unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
 then exits with status 1:
@@ -181,7 +184,8 @@ def poly(rng, ring, top=None, bits=None):
 
 
 def ring_for(rng, op):
-    kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ"}
+    kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ",
+             "sqf": "ZQPPC", "factor": "ZZQPPC", "irred": "PPPC"}
     kind = rng.choice(kinds.get(op, "ZQPC"))
     if kind == "P":
         return Ring("P", rng.choice(PRIMES + [sympy.randprime(2, 2 ** rng.choice([8, 32, 64, 130]))]))
@@ -226,6 +230,76 @@ class Bezout:
         return t == [] and degree(s) == 0 if not self.b else s == [] and degree(t) == 0
 
 
+def factor_poly(rng, ring):
+    """A polynomial to factor: a product of random factors with multiplicities (multiples of small primes among
+    them, for the p-th roots), now and then a random polynomial or a classic (x^n − 1, x^n + 1, x^4 − 10x^2 + 1)."""
+    choice = rng.randrange(10)
+    if choice == 0:
+        return poly(rng, ring, rng.choice([0, 3, 8, 16]), rng.choice([4, 20, 64]))
+    if choice == 1:
+        n = rng.randrange(1, 25)
+        return trim(ring, [rng.choice([-1, 1])] + [0] * (n - 1) + [1])
+    if choice == 2:
+        return trim(ring, [1, 0, -10, 0, 1])
+    out = [coefficient(rng, ring, 8) or 1]
+    out = trim(ring, out) or [1]
+    total = 0
+    for _ in range(rng.randrange(0, 5)):
+        f = poly(rng, ring, rng.choice([1, 1, 2, 3, 4]), rng.choice([2, 4, 8, 20]))
+        if degree(f) < 1:
+            continue
+        m = rng.choice([1, 1, 1, 2, 3])
+        if ring.kind == "P" and ring.modulus <= 7 and rng.randrange(3) == 0:
+            m = ring.modulus * rng.choice([1, 1, 2])
+        if total + m * degree(f) > 40:
+            continue
+        total += m * degree(f)
+        for _ in range(m):
+            out = mul(ring, out, f)
+    return out
+
+
+def normalise(ring, f):
+    """A factor as the library gives it: primitive with a positive leading coefficient over Z, monic otherwise."""
+    if ring.kind == "Z":
+        c = math.gcd(*f) * (1 if f[-1] > 0 else -1)
+        return [x // c for x in f]
+    if ring.kind == "Q":
+        return [x / f[-1] for x in f]
+    inverse = pow(f[-1], -1, ring.modulus)
+    return trim(ring, [x * inverse for x in f])
+
+
+def order_key(ring, f):
+    """The library's order of factors: by degree, then by coefficients from the leading one down (over Q, those of
+    the primitive integer multiple)."""
+    if ring.kind == "Q":
+        scale = math.lcm(*(x.denominator for x in f))
+        f = normalise(Ring("Z"), [int(x * scale) for x in f])
+    return (len(f), list(reversed(f)))
+
+
+def factor_expected(ring, a, op):
+    if ring.kind == "C":
+        return "error: domain"
+    if op == "irred":
+        return "1" if degree(a) >= 1 and ring.sympy(a).is_irreducible else "0"
+    if not a:
+        return ring.text(0)
+    poly_ = ring.sympy(a)
+    found = poly_.sqf_list()[1] if op == "sqf" else poly_.factor_list()[1]
+    parts = [(normalise(ring, ring.from_sympy(f)), m) for f, m in found]
+    if op == "sqf":
+        parts.sort(key=lambda part: part[1])
+    else:
+        parts.sort(key=lambda part: order_key(ring, part[0]))
+    if ring.kind == "Z":
+        unit = math.gcd(*a) * (1 if a[-1] > 0 else -1)
+    else:
+        unit = a[-1]
+    return " ; ".join([ring.text(unit)] + [f"{text(ring, f)}^{m}" for f, m in parts])
+
+
 def parse(ring, part):
     if part == "0":
         return []
@@ -236,7 +310,7 @@ def parse(ring, part):
 
 def make_case(rng):
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
-                     "res", "disc", "deriv", "compose", "eval", "content"])
+                     "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred"])
     ring = ring_for(rng, op)
     name = ring.name()
     if op in ("add", "sub", "mul"):
@@ -245,6 +319,9 @@ def make_case(rng):
         result = {"add": lambda: add(ring, a, b), "sub": lambda: add(ring, a, neg(ring, b)),
                   "mul": lambda: mul(ring, a, b)}[op]()
         return f"{op} {name} {write(ring, a)} {write(ring, b)}", text(ring, result)
+    if op in ("sqf", "factor", "irred"):
+        a = factor_poly(rng, ring)
+        return f"{op} {name} {write(ring, a)}", factor_expected(ring, a, op)
     if op == "deriv":
         a = poly(rng, ring)
         return f"deriv {name} {write(ring, a)}", text(ring, derivative(ring, a))
@@ -326,6 +403,8 @@ def main():
     if sympy is None:
         print("fuzz/poly.py: SymPy is missing (pip install sympy into .venv): skipped")
         return 0
+    if hasattr(sys, "set_int_max_str_digits"):
+        sys.set_int_max_str_digits(0)  # pseudo-remainders over Q reach thousands of digits
     rng = random.Random(args.seed)
     random.seed(args.seed)  # sympy.randprime and write() draw from the random module's own generator
     done = 0

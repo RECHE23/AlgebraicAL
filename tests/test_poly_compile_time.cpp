@@ -1,4 +1,6 @@
 // The polynomial layer during compilation: results checked by the compiler.
+#include <vector>
+
 #include <algebraical/field/field.hpp>
 #include <algebraical/poly/poly.hpp>
 #include <sciforge/test/framework.hpp>
@@ -32,12 +34,47 @@ namespace {
            discriminant(f) == 4 && (x / y) * y + (x % y) == x && bezout.s * p + bezout.t * q == bezout.gcd;
   }
 
+  // A factorisation modulo 5 (Cantor and Zassenhaus's): x^4 − 1, four linear factors.
+  constexpr bool factorisation()
+  {
+    return factor(polynomial<zmod>::from_integers({-1, 0, 0, 0, 1}, integer {5})).factors.size() == 4;
+  }
+
+  // A square-free decomposition over Q and irreducibility modulo 2.
+  constexpr bool square_free()
+  {
+    const auto q {square_free_decomposition(polynomial<rational> {rational(1), rational(2), rational(1)})};
+    return q.factors.size() == 1 && q.factors[0].multiplicity == 2 &&
+           is_irreducible(polynomial<zmod>::from_integers({1, 1, 0, 1}, integer {2}));
+  }
+
+  // Zassenhaus's algorithm over Z, step by step (the whole of it exceeds Clang's default limit of constant evaluation,
+  // spent mostly on copies of the residues' integers): x^2 − 1 ≡ (x + 1)(x + 2) modulo 3 lifted to 81 by Hensel's
+  // lemma, then the lifted factors recombined.
+  constexpr bool zassenhaus()
+  {
+    using zpoly = polynomial<zmod>;
+    const std::vector<zpoly> modular {zpoly::from_integers({1, 1}, integer {3}), zpoly::from_integers({2, 1}, integer {3})};
+    std::vector<zpoly>       lifted;
+    algebraical::detail::hensel_lift(ipoly {-1, 0, 1}, modular, integer {3}, integer {81}, lifted);
+    std::vector<ipoly> factors;
+    algebraical::detail::recombine(ipoly {-1, 0, 1}, lifted, factors);
+    return lifted[1] == zpoly::from_integers({80, 1}, integer {81}) && factors.size() == 2 &&
+           factors[0] == ipoly {1, 1} && factors[1] == ipoly {-1, 1};
+  }
+
   static_assert(arithmetic());
   static_assert(functions());
+  static_assert(factorisation());
+  static_assert(square_free());
+  static_assert(zassenhaus());
 } // namespace
 
 TEST(poly_compile_time)
 {
   EXPECT(arithmetic());
   EXPECT(functions());
+  EXPECT(factorisation());
+  EXPECT(square_free());
+  EXPECT(zassenhaus());
 }

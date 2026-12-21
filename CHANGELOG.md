@@ -28,6 +28,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   ring must offer. `constexpr`, 100 % covered on each ring, fuzzed against SymPy over Z, Q and GF(p) and against
   references written in the campaign for composite moduli.
 
+- **Polynomial factorisation** (`poly/factor.hpp`): `square_free_decomposition` over Z, Q and GF(p) (Yun's algorithm,
+  with `p`-th roots for the multiplicities the characteristic divides), `factor` over GF(p) (distinct-degree, then
+  Cantor and Zassenhaus's equal-degree splitting, the trace for `p = 2`, a fixed seed so that the result is the same on
+  every run), over Z (Zassenhaus's: the best of three primes, multifactor Hensel lifting past Mignotte's bound,
+  recombination by subsets of increasing size) and over Q, and `is_irreducible` over GF(p). A factorisation is a unit
+  and factors with multiplicities (`polynomial_factorization<R>`), primitive with a positive leading coefficient over
+  Z, monic otherwise, by degree then by coefficients. `constexpr` (over Z beyond Clang's default limit of constant
+  evaluation for all but its steps), 100 % covered, fuzzed against SymPy.
+
 ### Fixed
 
 - **A value moved from is canonical**: an `integer` moved from is zero, no longer a negative zero (equal to nothing,

@@ -173,17 +173,32 @@ formal degree `n − 1`, so that over `GF(q)` with `q` dividing `n` it is still 
 `p′` at its true degree there). SymPy 1.14's resultant has the wrong sign when the first polynomial has the smaller
 degree and both degrees are odd; the fuzz campaign asks it the other way.
 
+Factorisation starts from the square-free decomposition: Yun's algorithm over Z (on the primitive part, every
+division exact by Gauss's lemma) and over Q (through Z); over `GF(p)` the same loop takes the factors whose
+multiplicity `p` does not divide, and what remains is a polynomial in `x^p`, whose `p`-th root (the Frobenius is the
+identity on `GF(p)`) is decomposed in turn, its multiplicities times `p`. Over `GF(p)`, each square-free part is split
+by degree (`gcd(f, x^(p^d) − x)`), then each product of factors of one degree by Cantor and Zassenhaus's random
+splitting, `gcd(f, a^((p^d − 1)/2) − 1)` (the trace `a + a² + … + a^(2^(d − 1))` for `p = 2`); its generator has a
+fixed seed and the factors are sorted, so the result is a function of the input. Over Z (Zassenhaus's algorithm),
+each square-free part is factored modulo the best of the first three primes that keep its degree and its
+square-freeness (the fewest factors bound the recombination), the factorisation is lifted by Hensel's lemma
+(quadratic steps, von zur Gathen and Gerhard's 15.10, along a balanced tree of the factors) to a modulus past twice
+Mignotte's bound times the leading coefficient, and the subsets of the lifted factors, by increasing size, are tried:
+a subset whose product times `lc(f)`, read in `(−m/2, m/2]`, has a primitive part dividing `f` is a true factor. The
+worst case is exponential in the number of modular factors (Swinnerton-Dyer polynomials); van Hoeij's lattice
+reduction, after the `matrix` layer's LLL, will remove it. Over Z the whole algorithm exceeds Clang's default limit
+of constant evaluation (each residue copies two integers); the compile-time tests run its steps one by one.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
 2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
    `poly`, whose irreducible polynomials they need) (`zmod` and the `ring` and `field` concepts are in).
-3. `poly`: multimodular NTT multiplication, Newton's division, the modular GCD (the dense type, Kronecker's
-   substitution, division and pseudo-division, the subresultant GCD and resultant are in), square-free decomposition,
-   factorisation over GF(p)
-   (Cantor–Zassenhaus) and over Z (Hensel lifting, then van Hoeij with LLL), resultants, real root isolation
-   (Descartes, VCA). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
+3. `poly`: multimodular NTT multiplication, Newton's division, the modular GCD, van Hoeij's factorisation with LLL,
+   roots (over GF(p), rational roots), real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution,
+   division and pseudo-division, the subresultant GCD and resultant, the square-free decomposition, factorisation over
+   GF(p), Z and Q are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
 4. `matrix`: dense matrices over Z, Q and GF(p): fraction-free elimination (Bareiss), determinant, rank, kernel,
    inverse, Hermite and Smith normal forms, LLL, characteristic polynomial.
 5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
