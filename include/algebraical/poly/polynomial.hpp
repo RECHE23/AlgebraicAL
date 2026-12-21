@@ -434,7 +434,7 @@ namespace algebraical {
         coefficients_.resize(other.coefficients_.size(), zero());
       }
       for (std::size_t k {0}; k < other.coefficients_.size(); ++k) {
-        coefficients_[k] = coefficients_[k] + other.coefficients_[k];
+        coefficients_[k] += other.coefficients_[k];
       }
       trim();
       return *this;
@@ -448,7 +448,7 @@ namespace algebraical {
         coefficients_.resize(other.coefficients_.size(), zero());
       }
       for (std::size_t k {0}; k < other.coefficients_.size(); ++k) {
-        coefficients_[k] = coefficients_[k] - other.coefficients_[k];
+        coefficients_[k] -= other.coefficients_[k];
       }
       trim();
       return *this;
@@ -466,7 +466,7 @@ namespace algebraical {
     {
       same_ring(scalar);
       for (R& c : coefficients_) {
-        c = c * scalar;
+        c *= scalar;
       }
       trim();
       return *this;
@@ -518,7 +518,7 @@ namespace algebraical {
       std::vector<R> product(a.coefficients_.size() + b.coefficients_.size() - 1, a.zero());
       for (std::size_t i {0}; i < a.coefficients_.size(); ++i) {
         for (std::size_t j {0}; j < b.coefficients_.size(); ++j) {
-          product[i + j] = product[i + j] + (a.coefficients_[i] * b.coefficients_[j]);
+          product[i + j] += a.coefficients_[i] * b.coefficients_[j];
         }
       }
       return polynomial {std::move(product), a.context_};

@@ -5,17 +5,20 @@
  *
  *        Its one key idea: a `zmod` carries its modulus, so it reads as a number (`x * y + 1`, `x / y`, `pow(x, e)`)
  *        and an operation on residues of two moduli is an error, not a silent reduction. Its value is always in
- *        `[0, n)`, so equality is equality of the representation. A single product is a product and a division;
- *        powers run in Montgomery's form, through \ref algebraical::pow_mod.
+ *        `[0, n)`, so equality is equality of the representation. Modulo one limb, a product is reduced by a
+ *        multiplication by the modulus's reciprocal (Möller and Granlund's division), prepared with the modulus; a
+ *        longer modulus divides; powers run in Montgomery's form, through \ref algebraical::pow_mod.
  */
 #ifndef ALGEBRAICAL_FIELD_ZMOD_HPP
 #define ALGEBRAICAL_FIELD_ZMOD_HPP
 
+#include <bit>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "../core/limb.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -45,7 +48,8 @@ namespace algebraical {
     constexpr zmod(const integer& value,
                    integer        modulus)
       : modulus_ {checked(std::move(modulus))}
-        , value_ {reduce(value, modulus_)}
+        , word_ {prepare(modulus_)}
+        , value_ {reduce_value(value)}
     {}
 
     /*!
@@ -128,6 +132,19 @@ namespace algebraical {
     constexpr zmod& operator+=(const zmod& other)
     {
       same_modulus(other);
+      if (word_.divisor != 0) {
+        const limb a   {low_word(value_)};
+        const limb sum {a + low_word(other.value_)};
+        const limb n   {low_word(modulus_)};
+        // A carry past 2^64 or a sum at or past n: one subtraction (wrapping) brings it into [0, n).
+        if (sum < a || sum >= n) {
+          value_ = integer {sum - n};
+        }
+        else {
+          value_ = integer {sum};
+        }
+        return *this;
+      }
       value_ += other.value_;
       if (value_ >= modulus_) {
         value_ -= modulus_;
@@ -139,6 +156,18 @@ namespace algebraical {
     constexpr zmod& operator-=(const zmod& other)
     {
       same_modulus(other);
+      if (word_.divisor != 0) {
+        const limb a {low_word(value_)};
+        const limb b {low_word(other.value_)};
+        // Below zero, adding n (wrapping) brings it into [0, n).
+        if (a < b) {
+          value_ = integer {a - b + low_word(modulus_)};
+        }
+        else {
+          value_ = integer {a - b};
+        }
+        return *this;
+      }
       value_ -= other.value_;
       if (value_.is_negative()) {
         value_ += modulus_;
@@ -150,6 +179,11 @@ namespace algebraical {
     constexpr zmod& operator*=(const zmod& other)
     {
       same_modulus(other);
+      if (word_.divisor != 0) {
+        const double_limb product {mul_wide(low_word(value_), low_word(other.value_))};
+        value_ = integer {word_remainder(product.high, product.low)};
+        return *this;
+      }
       value_ = (value_ * other.value_) % modulus_;
       return *this;
     }
@@ -341,8 +375,69 @@ namespace algebraical {
                    integer value,
                    integer modulus)
       : modulus_ {std::move(modulus)}
+        , word_ {prepare(modulus_)}
         , value_ {std::move(value)}
     {}
+
+    /*!
+     * \brief A one-limb modulus `n` made ready for division by products (Möller and Granlund): `n` shifted up until
+     *        its top bit is set, and that divisor's reciprocal. All zero for a longer modulus.
+     */
+    struct word_modulus
+    {
+      limb     divisor;    //!< `n · 2^shift`, its top bit set; 0 when `n` has more than one limb.
+      limb     reciprocal; //!< `reciprocal_2by1(divisor)`.
+      unsigned shift;      //!< The shift, in [0, 63].
+
+      //! \brief Equality of the members. \return Whether they are equal.
+      [[nodiscard]] constexpr bool operator==(const word_modulus& other) const noexcept = default;
+    };
+
+    //! \brief The word form of a modulus. \param[in] modulus The modulus, positive. \return It; zero when the
+    //!        modulus has more than one limb.
+    [[nodiscard]] static constexpr word_modulus prepare(const integer& modulus)
+    {
+      if (modulus.limbs().size() != 1) {
+        return {.divisor = 0, .reciprocal = 0, .shift = 0};
+      }
+      const limb     n     {modulus.limbs()[0]};
+      const auto     shift {static_cast<unsigned>(std::countl_zero(n))};
+      const limb     d     {n << shift};
+      return {.divisor = d, .reciprocal = reciprocal_2by1(d), .shift = shift};
+    }
+
+    //! \brief The lowest limb of a value, 0 for zero. \param[in] x The value. \return The limb.
+    [[nodiscard]] static constexpr limb low_word(const integer& x) noexcept
+    {
+      const natural::const_limbs digits {x.limbs()};
+      return digits.empty() ? limb {0} : digits[0];
+    }
+
+    //! \brief `(high · 2^64 + low) mod n` for a one-limb `n`, `high < n`. \param[in] high,low The dividend.
+    //! \return The remainder.
+    [[nodiscard]] constexpr limb word_remainder(limb high,
+                                                limb low) const noexcept
+    {
+      // Shifted by `shift` the dividend stays below divisor · 2^64; `(low >> 1) >> (63 − shift)` is `low >> (64 −
+      // shift)` without the undefined shift by 64 when `shift` is 0.
+      const unsigned s     {word_.shift};
+      const limb     upper {(high << s) | ((low >> 1U) >> (63U - s))};
+      return div_2by1(upper, low << s, word_.divisor, word_.reciprocal).remainder >> s;
+    }
+
+    //! \brief A value reduced modulo this residue's modulus, through the word form when both fit one limb.
+    //! \param[in] x The value. \return `x mod n`, in `[0, n)`.
+    [[nodiscard]] constexpr integer reduce_value(const integer& x) const
+    {
+      if (word_.divisor != 0 && x.limbs().size() <= 1) {
+        const limb r {word_remainder(0, low_word(x))};
+        if (x.is_negative() && r != 0) {
+          return integer {low_word(modulus_) - r};
+        }
+        return integer {r};
+      }
+      return reduce(x, modulus_);
+    }
 
     //! \brief The modulus, checked. \param[in] modulus The modulus. \return It. \throws std::domain_error when it is
     //!        not positive.
@@ -365,13 +460,21 @@ namespace algebraical {
     //! \throws std::domain_error when they do not.
     constexpr void same_modulus(const zmod& other) const
     {
+      // A one-limb modulus is its word form (a longer one has none): comparing those spares comparing the integers.
+      if (word_.divisor != 0) {
+        if (word_ != other.word_) {
+          throw std::domain_error {"zmod: residues of different moduli"};
+        }
+        return;
+      }
       if (modulus_ != other.modulus_) {
         throw std::domain_error {"zmod: residues of different moduli"};
       }
     }
 
-    integer modulus_ {1}; //!< `n`, positive.
-    integer value_;       //!< The value, in `[0, n)`.
+    integer      modulus_ {1};                    //!< `n`, positive.
+    word_modulus word_    {prepare(integer {1})}; //!< `n` made ready for division by products, when it fits one limb.
+    integer      value_;                          //!< The value, in `[0, n)`.
   };
 } // namespace algebraical
 

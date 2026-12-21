@@ -24,7 +24,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **Factorisation over GF(p) is 10 to 65 times faster**: products modulo the polynomial are reduced by Newton's
   division (the power-series inverse of its reversal) from degree 16, and the distinct-degree factorisation takes
   `x^(p^d)` from a table of the Frobenius map packed by Kronecker's substitution rather than by repeated squaring.
-  Degree 200 modulo `2^61 − 1`: 31 s before, 0.5 s now (SymPy: 15 s); modulo 65537: 3.3 s before, 0.3 s now.
+  Degree 200 modulo `2^61 − 1`: 31 s before, 0.3 s now (SymPy: 15 s); modulo 65537: 3.3 s before, 0.16 s now, with
+  the next entry.
+- **`zmod` modulo one limb is about five times faster**: the modulus is prepared once (shifted, with its reciprocal),
+  a product is reduced by Möller and Granlund's division by products (41 ns to 8 ns for `*=`), sums and differences
+  are word operations, and the check that two residues share their modulus compares those words rather than the
+  integers. The polynomial loops use the compound operators, sparing a temporary per coefficient.
 
 ## 2026.12.4 — 2026-12-21
 

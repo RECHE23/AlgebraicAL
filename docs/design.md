@@ -139,6 +139,12 @@ products share one modulus, so it stays where they do: `pow` (through `pow_mod`)
 which will run on `montgomery_ring` and `division_ring` directly over arrays of residues rather than on `zmod`, whose
 copies of the modulus would weigh on a polynomial's every coefficient.
 
+A modulus of one limb is also kept in a word form, prepared once with it: shifted until its top bit is set, with that
+divisor's reciprocal. A product of two residues is then one double-word product and one division by products (Möller
+and Granlund's algorithm 4), sums and differences are word operations, and two residues share their modulus when their
+word forms are equal (no comparison of integers). A product falls from about 41 ns to 8 ns, which makes the
+polynomial algorithms over `GF(p)` about 1.6 times faster; a longer modulus takes the integer path.
+
 A square root modulo any `n` factors it; modulo each `p^k`, `a = p^v · u` with `u` a unit has a root only for `v`
 even, `p^(v/2)` times a root of `u` modulo `p^(k − v)`. That one comes from Tonelli–Shanks modulo `p`, lifted by
 Newton's iteration (each step doubling the exponent, `2r` a unit) for an odd `p`; modulo `2^k` a unit has a root

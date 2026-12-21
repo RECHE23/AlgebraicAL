@@ -143,7 +143,7 @@ namespace algebraical {
       const std::size_t at {i - 1};
       const R           c  {r[at + n - 1] * inverse};
       for (std::size_t j {0}; j + 1 < n; ++j) {
-        r[at + j] = r[at + j] - (c * divisor[j]);
+        r[at + j] -= c * divisor[j];
       }
       q[at] = c;
     }
@@ -198,14 +198,14 @@ namespace algebraical {
       const std::size_t at {i - 1};
       const R           c  {r[at + n - 1]};
       for (std::size_t k {at + 1}; k < q.size(); ++k) {
-        q[k] = q[k] * lead;
+        q[k] *= lead;
       }
       q[at] = c;
       for (std::size_t j {0}; j + 1 < at + n; ++j) {
-        r[j] = r[j] * lead;
+        r[j] *= lead;
       }
       for (std::size_t j {0}; j + 1 < n; ++j) {
-        r[at + j] = r[at + j] - (c * divisor[j]);
+        r[at + j] -= c * divisor[j];
       }
     }
     r.resize(n - 1, a.zero());

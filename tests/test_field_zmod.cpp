@@ -1,12 +1,14 @@
 // The residues modulo n: the ring operators, division, inverses and powers against integer arithmetic below 40 (every
 // pair of values); square roots against brute force below 300 (every value, every modulus, primes, prime powers of 2
 // and of odd primes, products); roots and powers on large moduli; orders, primitive roots and logarithms through the
-// residue; the errors: a modulus that is not positive, moduli that differ, a non-unit divided by.
+// residue; the errors: a modulus that is not positive, moduli that differ, a non-unit divided by; one-limb moduli,
+// reduced by their reciprocal, against integer arithmetic.
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
 
+#include <algebraical/core/random.hpp>
 #include <algebraical/field/field.hpp>
 #include <algebraical/integer/functions.hpp>
 #include <algebraical/ntheory/ntheory.hpp>
@@ -164,4 +166,44 @@ TEST(field_zmod_group)
   EXPECT_EQ(*log(zmod(1, 1), zmod(0, 1)), 0);
   EXPECT_THROWS(order(zmod(6, 9)), std::domain_error);
   EXPECT_THROWS(log(zmod(1, 7), zmod(1, 11)), std::domain_error);
+}
+
+TEST(field_zmod_word)
+{
+  // One-limb moduli, reduced by the reciprocal, against integer arithmetic: 1, small, a top bit clear and set (shift 0),
+  // 2^64 − 59 (sums carry past 2^64); values near the modulus, negative, and of two limbs.
+  const integer           limit {integer {1} << 64};
+  algebraical::splitmix64 rng   {41};
+  for (const integer& n : {integer {1}, integer {2}, integer {97}, (integer {1} << 32) + 15, (integer {1} << 61) - 1,
+                           (integer {1} << 63) + 29, limit - 59, limit - 1}) {
+    const auto reduce = [&](const integer& x) { return div_rem(x, n, algebraical::rounding::euclidean).remainder; };
+    for (int round {0}; round < 200; ++round) {
+      integer a {rng.next()};
+      integer b {rng.next()};
+      if (round % 4 == 0) {
+        a = n - 1 - integer {rng.below(3)};
+        b = n - 1;
+      }
+      if (round % 5 == 1) {
+        a = -a;
+      }
+      if (round % 7 == 2) {
+        b = (b << 70) + integer {rng.next()};
+      }
+      const zmod x {a, n};
+      const zmod y {b, n};
+      EXPECT_EQ(x.value(), reduce(a));
+      EXPECT_EQ(y.value(), reduce(b));
+      EXPECT_EQ((x + y).value(), reduce(a + b));
+      EXPECT_EQ((x - y).value(), reduce(a - b));
+      EXPECT_EQ((x * y).value(), reduce(a * b));
+    }
+    EXPECT_EQ(zmod(-n, n).value(), integer {});
+  }
+  // Moduli that differ: two one-limb ones, one-limb against two-limb.
+  EXPECT_THROWS(static_cast<void>(zmod(1, 7) + zmod(1, 11)), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(zmod(1, 7) * zmod(1, limit + 7)), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(zmod(1, limit + 7) - zmod(1, 7)), std::domain_error);
+  // Default residues, modulo 1, agree with explicit ones.
+  EXPECT(zmod {} == zmod(0, 1) && (zmod {} *zmod {}).is_zero());
 }
