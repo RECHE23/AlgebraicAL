@@ -491,6 +491,275 @@ namespace {
                         return tuple_of(owned {to_python(out->residue)}, owned {to_python(out->modulus)});
                       });
   }
+
+  // Polynomials, as lists of coefficients from the constant up: ints over the integers (ring 0) and modulo `modulus`
+  // (ring 2), (numerator, denominator) pairs over the rationals (ring 1). The Python module algebraical.poly chooses
+  // the ring and turns pairs into Fractions.
+
+  struct integer_ring
+  {
+    using type = integer;
+
+    static algebraical::polynomial<integer> read(PyObject* coefficients,
+                                                 const integer& /* modulus */)
+    {
+      std::vector<integer> out;
+      for_each_item(coefficients, [&](PyObject* item) { out.push_back(sb::caster<integer>::from_python(item)); });
+      return algebraical::polynomial<integer> {std::move(out)};
+    }
+
+    static PyObject* write(const integer& c)
+    {
+      return to_python(c);
+    }
+
+    // Calls `body` on each item of an iterable, the item borrowed.
+    template <class F>
+    static void for_each_item(PyObject* iterable,
+                              F&&       body)
+    {
+      const owned iterator {PyObject_GetIter(iterable)};
+      while (PyObject* item = PyIter_Next(iterator.get())) {
+        const owned held {item};
+        body(held.get());
+      }
+      if (PyErr_Occurred() != nullptr) {
+        throw sb::error_already_set {};
+      }
+    }
+  };
+  struct rational_ring
+  {
+    using type = rational;
+
+    static algebraical::polynomial<rational> read(PyObject* coefficients,
+                                                  const integer& /* modulus */)
+    {
+      std::vector<rational> out;
+      integer_ring::for_each_item(coefficients, [&](PyObject* item) {
+                                    if (PyTuple_Check(item) == 0 || PyTuple_Size(item) != 2) {
+                                      throw sb::cast_error {"expected (numerator, denominator) pairs, got " +
+                                                            sb::py_type_name(item)};
+                                    }
+                                    out.push_back(from_terms(sb::caster<integer>::from_python(PyTuple_GetItem(item, 0)),
+                                                             sb::caster<integer>::from_python(PyTuple_GetItem(item, 1))));
+                                  });
+      return algebraical::polynomial<rational> {std::move(out)};
+    }
+
+    static PyObject* write(const rational& c)
+    {
+      return terms_of(c);
+    }
+  };
+  struct residue_ring
+  {
+    using type = algebraical::zmod;
+
+    static algebraical::polynomial<algebraical::zmod> read(PyObject*      coefficients,
+                                                           const integer& modulus)
+    {
+      std::vector<integer> out;
+      integer_ring::for_each_item(coefficients, [&](PyObject* item) { out.push_back(sb::caster<integer>::from_python(item)); });
+      return algebraical::polynomial<algebraical::zmod>::from_integers(out, modulus);
+    }
+
+    static PyObject* write(const algebraical::zmod& c)
+    {
+      return to_python(c.value());
+    }
+  };
+
+  // Calls `body` with the ring numbered `ring`.
+  template <class F>
+  PyObject* on_ring(int  ring,
+                    F && body)
+  {
+    switch (ring) {
+      case 0:
+        return body(integer_ring {});
+      case 1:
+        return body(rational_ring {});
+      case 2:
+        return body(residue_ring {});
+      default:
+        throw std::invalid_argument {"poly: unknown ring"};
+    }
+  }
+
+  template <class Ring>
+  PyObject* coefficients_of(const algebraical::polynomial<typename Ring::type>& p)
+  {
+    return list_of(p.coefficients(), [](const typename Ring::type& c) { return Ring::write(c); });
+  }
+
+  // A polynomial large enough that the work on it outlasts releasing and taking back the GIL.
+  template <class R>
+  bool heavy(const algebraical::polynomial<R>& p)
+  {
+    constexpr std::size_t coefficients {16};
+    return p.coefficients().size() > coefficients;
+  }
+
+  PyObject* poly_mul(int            ring,
+                     const integer& modulus,
+                     PyObject*      a,
+                     PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {Ring::read(a, modulus)};
+                                         const auto y {Ring::read(b, modulus)};
+                                         return coefficients_of<Ring>(computed(heavy(x) || heavy(y), [&] { return x * y; }));
+                                       });
+                      });
+  }
+
+  // The quotient and remainder over a field (the rationals or the residues).
+  PyObject* poly_div_rem(int            ring,
+                         const integer& modulus,
+                         PyObject*      a,
+                         PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto x {Ring::read(a, modulus)};
+                                           const auto y {Ring::read(b, modulus)};
+                                           const auto out {computed(heavy(x), [&] { return algebraical::div_rem(x, y); })};
+                                           return tuple_of(owned {coefficients_of<Ring>(out.quotient)},
+                                                           owned {coefficients_of<Ring>(out.remainder)});
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"poly: division needs a field"};
+                                         }
+                                       });
+                      });
+  }
+
+  PyObject* poly_gcd(int            ring,
+                     const integer& modulus,
+                     PyObject*      a,
+                     PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {Ring::read(a, modulus)};
+                                         const auto y {Ring::read(b, modulus)};
+                                         return coefficients_of<Ring>(computed(heavy(x) || heavy(y), [&] { return gcd(x, y); }));
+                                       });
+                      });
+  }
+
+  // g, s, t with s·a + t·b = g, over a field.
+  PyObject* poly_gcdext(int            ring,
+                        const integer& modulus,
+                        PyObject*      a,
+                        PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto x {Ring::read(a, modulus)};
+                                           const auto y {Ring::read(b, modulus)};
+                                           const auto out {computed(heavy(x) || heavy(y), [&] { return algebraical::gcdext(x, y); })};
+                                           return tuple_of(owned {coefficients_of<Ring>(out.gcd)}, owned {coefficients_of<Ring>(out.s)},
+                                                           owned {coefficients_of<Ring>(out.t)});
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"poly: gcdext needs a field"};
+                                         }
+                                       });
+                      });
+  }
+
+  PyObject* poly_resultant(int            ring,
+                           const integer& modulus,
+                           PyObject*      a,
+                           PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {Ring::read(a, modulus)};
+                                         const auto y {Ring::read(b, modulus)};
+                                         return Ring::write(computed(heavy(x) || heavy(y), [&] { return resultant(x, y); }));
+                                       });
+                      });
+  }
+
+  PyObject* poly_discriminant(int            ring,
+                              const integer& modulus,
+                              PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {Ring::read(a, modulus)};
+                                         return Ring::write(computed(heavy(x), [&] { return discriminant(x); }));
+                                       });
+                      });
+  }
+
+  template <class Ring>
+  PyObject* factorization_of(const algebraical::polynomial_factorization<typename Ring::type>& f)
+  {
+    owned factors {list_of(f.factors, [](const algebraical::polynomial_factor<typename Ring::type>& part) {
+                             return tuple_of(owned {coefficients_of<Ring>(part.factor)},
+                                             owned {PyLong_FromUnsignedLongLong(part.multiplicity)});
+                           })};
+    return tuple_of(owned {Ring::write(f.unit)}, owned {factors.release()});
+  }
+
+  // (unit, [(factor, multiplicity), ...]): the square-free decomposition (`full` false) or the factorisation.
+  PyObject* poly_factor(int            ring,
+                        const integer& modulus,
+                        PyObject*      a,
+                        bool           full)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {Ring::read(a, modulus)};
+                                         return factorization_of<Ring>(computed(true, [&] {
+                                                                                  if (full) {
+                                                                                    return algebraical::factor(x);
+                                                                                  }
+                                                                                  return algebraical::square_free_decomposition(x);
+                                                                                }));
+                                       });
+                      });
+  }
+
+  // [(root, multiplicity), ...], increasing: in the field of the residues, or the rational roots.
+  PyObject* poly_roots(int            ring,
+                       const integer& modulus,
+                       PyObject*      a)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x   {Ring::read(a, modulus)};
+                                         const auto out {computed(true, [&] { return algebraical::roots(x); })};
+                                         using Root = typename decltype(out)::value_type;
+                                         return list_of(out, [](const Root& root) {
+                                                          if constexpr (std::same_as<decltype(root.value), algebraical::zmod>) {
+                                                            return tuple_of(owned {to_python(root.value.value())},
+                                                                            owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
+                                                          }
+                                                          else {
+                                                            return tuple_of(owned {terms_of(root.value)},
+                                                                            owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
+                                                          }
+                                                        });
+                                       });
+                      });
+  }
+
+  bool poly_is_irreducible(const integer& modulus,
+                           PyObject*      a)
+  {
+    return translated([&] {
+                        const auto x {residue_ring::read(a, modulus)};
+                        return computed(true, [&] { return algebraical::is_irreducible(x); });
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -525,6 +794,24 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&multiplicative_order>("multiplicative_order", "multiplicative_order(a, n) -> int", sb::arg("a"), sb::arg("n"));
   m.def<&is_primitive_root>("is_primitive_root", "is_primitive_root(a, n) -> bool", sb::arg("a"), sb::arg("n"));
   m.def<&primitive_root>("primitive_root", "primitive_root(n) -> int | None", sb::arg("n"));
+  m.def<&poly_mul>("poly_mul", "poly_mul(ring, modulus, a, b) -> list", sb::arg("ring"), sb::arg("modulus"),
+                   sb::arg("a"), sb::arg("b"));
+  m.def<&poly_div_rem>("poly_div_rem", "poly_div_rem(ring, modulus, a, b) -> (list, list)", sb::arg("ring"),
+                       sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
+  m.def<&poly_gcd>("poly_gcd", "poly_gcd(ring, modulus, a, b) -> list", sb::arg("ring"), sb::arg("modulus"),
+                   sb::arg("a"), sb::arg("b"));
+  m.def<&poly_gcdext>("poly_gcdext", "poly_gcdext(ring, modulus, a, b) -> (list, list, list)", sb::arg("ring"),
+                      sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
+  m.def<&poly_resultant>("poly_resultant", "poly_resultant(ring, modulus, a, b)", sb::arg("ring"),
+                         sb::arg("modulus"), sb::arg("a"), sb::arg("b"));
+  m.def<&poly_discriminant>("poly_discriminant", "poly_discriminant(ring, modulus, a)", sb::arg("ring"),
+                            sb::arg("modulus"), sb::arg("a"));
+  m.def<&poly_factor>("poly_factor", "poly_factor(ring, modulus, a, full) -> (unit, list[(list, int)])",
+                      sb::arg("ring"), sb::arg("modulus"), sb::arg("a"), sb::arg("full"));
+  m.def<&poly_roots>("poly_roots", "poly_roots(ring, modulus, a) -> list[(root, int)]", sb::arg("ring"),
+                     sb::arg("modulus"), sb::arg("a"));
+  m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),
+                              sb::arg("a"));
   m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
                        sb::arg("n"));
 }

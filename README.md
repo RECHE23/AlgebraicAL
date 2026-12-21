@@ -177,7 +177,7 @@ Python (3.11 and later, one abi3 wheel per platform, free-threaded wheels for 3.
 and `fractions.Fraction`:
 
 ```python
-from algebraical import integer, ntheory, rational
+from algebraical import integer, ntheory, poly, rational
 
 ntheory.factor(2**64 + 1)                      # {274177: 1, 67280421310721: 1}
 ntheory.is_prime(2**127 - 1)                   # True
@@ -185,10 +185,15 @@ ntheory.crt([2, 3, 2], [3, 5, 7])              # (23, 105)
 ntheory.discrete_log(13, 3, 998244353)         # 834170439, the least x with 3^x ≡ 13
 rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 integer.iroot(10**100, 7)                      # 193069772888325
+poly.factor([-1, 0, 0, 0, 1])                  # (1, [([-1, 1], 1), ([1, 1], 1), ([1, 0, 1], 1)]): x⁴ − 1
+poly.roots([-4, 8, -5, 1], modulus=5)          # [(1, 1), (2, 2)]: (x − 1)(x − 2)² modulo 5
 ```
 
-`factor`, `is_prime` on large numbers and the other long computations run without the GIL. The package also carries
-the headers: `algebraical.get_include()` is the directory to add to a C++ include path.
+`algebraical.poly` takes a polynomial as its coefficients from the constant up; the ring is the residues when
+`modulus=` is given, else the rationals when a coefficient is a non-integer `Fraction`, else the integers.
+
+`factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the
+GIL. The package also carries the headers: `algebraical.get_include()` is the directory to add to a C++ include path.
 
 C++: add `include/` to the include path, or, after `cmake --install`:
 

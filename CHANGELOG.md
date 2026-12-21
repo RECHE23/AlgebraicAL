@@ -14,6 +14,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   factored), and the rational roots of a polynomial over Z or Q, from its linear factors; each root with its
   multiplicity (`polynomial_root<R>`), increasing. The zero polynomial throws `std::domain_error`. `constexpr`, 100 %
   covered, fuzzed against SymPy.
+- **Python: `algebraical.poly`**, polynomials as lists of coefficients from the constant up, over the integers, the
+  rationals (`Fraction` coefficients) or the residues (`modulus=`): `mul`, `div_rem`, `gcd`, `gcdext`, `resultant`,
+  `discriminant`, `square_free`, `factor`, `roots` and `is_irreducible`, the long ones without the GIL. Typed (mypy
+  strict).
 
 ### Changed
 
