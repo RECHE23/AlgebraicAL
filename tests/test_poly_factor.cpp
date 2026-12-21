@@ -258,3 +258,35 @@ TEST(poly_factor_helpers)
   EXPECT_EQ(count, std::size_t {6});
   EXPECT((pick == (std::vector<std::size_t> {2, 3})));
 }
+
+TEST(poly_factor_newton)
+{
+  using algebraical::detail::make_reducer;
+  using algebraical::detail::reduce;
+  // Newton's division against the schoolbook's, below and past the threshold, for products of two remainders.
+  algebraical::splitmix64 rng {23};
+  for (const integer& p : {integer {2}, integer {65537}, (integer {1} << 61) - 1}) {
+    for (const std::uint64_t n : {std::uint64_t {3}, std::uint64_t {16}, std::uint64_t {41}}) {
+      const zpoly m {to_z(random_monic(rng, n), p)};
+      const auto  r {make_reducer(m)};
+      for (int round {0}; round < 3; ++round) {
+        const zpoly a {to_z(random_monic(rng, n - 1), p) * to_z(random_monic(rng, n - 1), p)};
+        EXPECT(reduce(a, r) == a % m);
+        EXPECT(reduce(a % m, r) == a % m);
+      }
+    }
+  }
+  // Large factorisations: degree 60 modulo 65537 and modulo 2, through the Frobenius table and Newton's division.
+  for (const integer& p : {integer {65537}, integer {2}}) {
+    zpoly product {to_z(ipoly {1}, p)};
+    for (const int degree : {1, 2, 3, 5, 8, 13, 13, 15}) {
+      product *= to_z(random_monic(rng, static_cast<std::uint64_t>(degree)), p);
+    }
+    const auto out {factor(product)};
+    EXPECT(expand(out, product) == product);
+    for (const auto& part : out.factors) {
+      EXPECT(is_irreducible(part.factor));
+    }
+    EXPECT(roots(product).size() <= 60);
+  }
+}

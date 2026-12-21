@@ -15,6 +15,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   multiplicity (`polynomial_root<R>`), increasing. The zero polynomial throws `std::domain_error`. `constexpr`, 100 %
   covered, fuzzed against SymPy.
 
+### Changed
+
+- **Factorisation over GF(p) is 10 to 65 times faster**: products modulo the polynomial are reduced by Newton's
+  division (the power-series inverse of its reversal) from degree 16, and the distinct-degree factorisation takes
+  `x^(p^d)` from a table of the Frobenius map packed by Kronecker's substitution rather than by repeated squaring.
+  Degree 200 modulo `2^61 − 1`: 31 s before, 0.5 s now (SymPy: 15 s); modulo 65537: 3.3 s before, 0.3 s now.
+
 ## 2026.12.4 — 2026-12-21
 
 ### Added

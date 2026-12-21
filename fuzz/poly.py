@@ -6,8 +6,8 @@ modulo composites (powers of two, products, a prime squared). The polynomials ar
 to 30 (up to 90 for products, past every Kronecker crossover), coefficients from 0 to 300 bits, sparse ones, trailing
 zeros on input, shared factors for the GCDs and the resultants, repeated roots for the discriminants, divisors whose
 leading coefficient is not a unit modulo a composite. Those to factor are products of random factors with
-multiplicities (multiples of the characteristic among them), random polynomials and classics (x^n ± 1, and
-x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime).
+multiplicities (multiples of the characteristic among them), random polynomials (up to degree 60 over GF(p)) and
+classics (x^n ± 1, and x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime).
 
 SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, resultants and discriminants (SymPy's
 discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
@@ -243,6 +243,8 @@ def factor_poly(rng, ring):
         return trim(ring, [rng.choice([-1, 1])] + [0] * (n - 1) + [1])
     if choice == 2:
         return trim(ring, [1, 0, -10, 0, 1])
+    if choice == 3 and ring.kind == "P":
+        return poly(rng, ring, 60)  # past Newton's division threshold, for the Frobenius table
     out = [coefficient(rng, ring, 8) or 1]
     out = trim(ring, out) or [1]
     total = 0

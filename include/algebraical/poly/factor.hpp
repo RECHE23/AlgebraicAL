@@ -15,6 +15,7 @@
 #define ALGEBRAICAL_POLY_FACTOR_HPP
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -318,48 +319,179 @@ namespace algebraical {
       return out;
     }
 
+    //! \brief A polynomial modulo `x^count`: its first coefficients. \param[in] p The polynomial.
+    //! \param[in] count The coefficient count. \return `p mod x^count`.
+    [[nodiscard]] constexpr polynomial<zmod> truncate(const polynomial<zmod>& p,
+                                                      std::size_t             count)
+    {
+      const std::vector<zmod>& c   {p.coefficients()};
+      const auto               end {static_cast<std::ptrdiff_t>(std::min(count, c.size()))};
+      return polynomial<zmod> {std::vector<zmod>(c.begin(), std::next(c.begin(), end)), p.context()};
+    }
+
+    //! \brief A polynomial's coefficients reversed within a length: `x^(length − 1) · p(1/x)`. \param[in] p The
+    //! polynomial, of degree below `length`. \param[in] length The length. \return The reversal.
+    [[nodiscard]] constexpr polynomial<zmod> reverse(const polynomial<zmod>& p,
+                                                     std::size_t             length)
+    {
+      std::vector<zmod> out(length, p.zero());
+      for (std::size_t k {0}; k < p.coefficients().size(); ++k) {
+        out[length - 1 - k] = p.coefficients()[k];
+      }
+      return polynomial<zmod> {std::move(out), p.context()};
+    }
+
+    /*!
+     * \brief The inverse of a power series by Newton's iteration, `g ← g + g · (1 − h · g)`, each step doubling the
+     *        precision.
+     * \param[in] h The series, its constant term a unit.
+     * \param[in] count The precision, at least 1.
+     * \return `h^(−1) mod x^count`.
+     */
+    [[nodiscard]] constexpr polynomial<zmod> series_inverse(const polynomial<zmod>& h,
+                                                            std::size_t             count)
+    {
+      const polynomial<zmod> one    {one_like(h)};
+      polynomial<zmod>       g      {std::vector<zmod> {h.one() / h.coefficient(0)}, h.context()};
+      std::size_t            length {1};
+      while (length < count) {
+        length = std::min(2 * length, count);
+        const polynomial<zmod> e {one - truncate(truncate(h, length) * g, length)};
+        g = truncate(g + (g * e), length);
+      }
+      return g;
+    }
+
+    //! \brief The modulus degree from which \ref reduce divides by Newton's method rather than the schoolbook's.
+    inline constexpr std::int64_t newton_threshold {16};
+
+    //! \brief A monic modulus with the inverse of its reversal, which reduces by two products (Newton's division).
+    struct reducer
+    {
+      polynomial<zmod> modulus; //!< `m`, monic, of degree `n`.
+      polynomial<zmod> inverse; //!< `rev(m)^(−1) mod x^n`, from \ref newton_threshold on (zero below).
+    };
+
+    //! \brief The reducer of a monic modulus. \param[in] m The modulus, monic, of degree at least 1.
+    //! \return It.
+    [[nodiscard]] constexpr reducer make_reducer(const polynomial<zmod>& m)
+    {
+      reducer r {.modulus = m, .inverse = zero_like(m)};
+      if (m.degree() >= newton_threshold) {
+        const auto n {static_cast<std::size_t>(m.degree())};
+        r.inverse = series_inverse(reverse(m, n + 1), n);
+      }
+      return r;
+    }
+
+    /*!
+     * \brief `a mod m` by Newton's division: the quotient's top coefficients are those of `rev(a) · rev(m)^(−1)`.
+     * \param[in] a The polynomial, of degree below `2n`.
+     * \param[in] r The modulus's reducer.
+     * \return The remainder, of degree below `n`.
+     */
+    [[nodiscard]] constexpr polynomial<zmod> reduce(const polynomial<zmod>& a,
+                                                    const reducer&          r)
+    {
+      const std::int64_t n {r.modulus.degree()};
+      if (a.degree() < n) {
+        return a;
+      }
+      if (n < newton_threshold) {
+        return a % r.modulus;
+      }
+      const auto             length   {static_cast<std::size_t>(a.degree() + 1)};
+      const std::size_t      count    {length - static_cast<std::size_t>(n)};
+      const polynomial<zmod> quotient {
+        reverse(truncate(truncate(reverse(a, length), count) * truncate(r.inverse, count), count), count)};
+      return a - (quotient * r.modulus);
+    }
+
     //! \brief `base^e mod m` by squaring. \param[in] base The base, reduced modulo `m`. \param[in] e The exponent.
-    //! \param[in] m The modulus, monic. \return The power, reduced.
+    //! \param[in] r The modulus's reducer. \return The power, reduced.
     [[nodiscard]] constexpr polynomial<zmod> power_mod(const polynomial<zmod>& base,
                                                        const integer&          e,
-                                                       const polynomial<zmod>& m)
+                                                       const reducer&          r)
     {
       polynomial<zmod> out {one_like(base)};
       for (std::size_t i {e.bit_length()}; i > 0; --i) {
-        out = (out * out) % m;
+        out = reduce(out * out, r);
         if (e.test_bit(i - 1)) {
-          out = (out * base) % m;
+          out = reduce(out * base, r);
         }
       }
       return out;
     }
 
     /*!
+     * \brief The Frobenius map `h ↦ h^p` modulo `m` as a table: `x^(i·p) mod m` for `i < n`, each packed into one
+     *        integer by Kronecker's substitution, so that `h^p = Σ h_i · x^(i·p)` (the `h_i` are fixed by the
+     *        Frobenius) is a sum of integer multiples, unpacked and reduced once.
+     */
+    struct frobenius_table
+    {
+      std::vector<integer> rows;  //!< `x^(i·p) mod m`, packed.
+      std::size_t          width; //!< The bit width of a place, room for a sum of `n` products below `p²`.
+      integer              p;     //!< The characteristic.
+    };
+
+    //! \brief The Frobenius table modulo a monic `m`. \param[in] r The modulus's reducer. \return The table.
+    [[nodiscard]] constexpr frobenius_table make_frobenius(const reducer& r)
+    {
+      const integer&         p     {r.modulus.context()};
+      const auto             n     {static_cast<std::size_t>(r.modulus.degree())};
+      const polynomial<zmod> x     {reduce(polynomial<zmod>::monomial(r.modulus.one(), 1), r)};
+      const polynomial<zmod> xp    {power_mod(x, p, r)};
+      frobenius_table        table {.rows = {}, .width = (2 * p.bit_length()) + static_cast<std::size_t>(std::bit_width(n)) + 2, .p = p};
+      polynomial<zmod>       row   {one_like(x)};
+      for (std::size_t i {0}; i < n; ++i) {
+        table.rows.push_back(kronecker_pack(values(row), table.width));
+        row = reduce(row * xp, r);
+      }
+      return table;
+    }
+
+    //! \brief `h^p mod m` from the Frobenius table. \param[in] h The polynomial, reduced modulo `m`.
+    //! \param[in] table The table. \return `h^p mod m`.
+    [[nodiscard]] constexpr polynomial<zmod> frobenius(const polynomial<zmod>& h,
+                                                       const frobenius_table&  table)
+    {
+      integer sum;
+      for (std::size_t i {0}; i < h.coefficients().size(); ++i) {
+        sum += h.coefficients()[i].value() * table.rows[i];
+      }
+      return polynomial<zmod>::from_integers(kronecker_unpack(sum, table.rows.size(), table.width), table.p);
+    }
+
+    /*!
      * \brief The distinct-degree factorisation of a monic square-free polynomial over `GF(p)`: for `d = 1, 2, …`,
      *        `gcd(f, x^(p^d) − x)` is the product of its irreducible factors of degree `d`, each divided out in turn;
-     *        what is left once `2d` passes its degree is irreducible.
+     *        what is left once `2d` passes its degree is irreducible. The powers `x^(p^d)` are taken modulo the
+     *        whole `f`, by its Frobenius table, which serves for every divisor of it.
      * \param[in] f The polynomial, monic, square-free, of degree at least 1, modulo a prime.
      * \return The products of the factors of each degree present, by increasing degree.
      */
-    [[nodiscard]] constexpr std::vector<degree_part> distinct_degree(polynomial<zmod> f)
+    [[nodiscard]] constexpr std::vector<degree_part> distinct_degree(const polynomial<zmod>& f)
     {
       std::vector<degree_part> out;
-      const polynomial<zmod>   x {polynomial<zmod>::monomial(f.one(), 1)};
-      polynomial<zmod>         h {x % f};
-      std::int64_t             d {0};
-      while (2 * (d + 1) <= f.degree()) {
+      const reducer            r     {make_reducer(f)};
+      const frobenius_table    table {make_frobenius(r)};
+      const polynomial<zmod>   x     {polynomial<zmod>::monomial(f.one(), 1)};
+      polynomial<zmod>         h     {reduce(x, r)};
+      polynomial<zmod>         rest  {f};
+      std::int64_t             d     {0};
+      while (2 * (d + 1) <= rest.degree()) {
         ++d;
-        h = power_mod(h, f.context(), f);
-        polynomial<zmod> g {gcd(f, h - x)};
+        h = frobenius(h, table);
+        polynomial<zmod> g {gcd(rest, h - x)};
         if (g.degree() > 0) {
-          f                       = f / g;
-          h                       = h % f;
+          rest                    = rest / g;
           out.push_back({.product = std::move(g), .degree = d});
         }
       }
-      if (f.degree() > 0) {
-        const std::int64_t degree {f.degree()};
-        out.push_back({.product = std::move(f), .degree = degree});
+      if (rest.degree() > 0) {
+        const std::int64_t degree {rest.degree()};
+        out.push_back({.product = std::move(rest), .degree = degree});
       }
       return out;
     }
@@ -407,17 +539,18 @@ namespace algebraical {
           out.push_back(std::move(u));
         }
         else {
+          const reducer          r {make_reducer(u)};
           const polynomial<zmod> a {random_polynomial(random, static_cast<std::size_t>(u.degree()), p)};
           polynomial<zmod>       b {a};
           if (two) {
             polynomial<zmod> square {a};
             for (std::int64_t i {1}; i < d; ++i) {
-              square = (square * square) % u;
+              square = reduce(square * square, r);
               b     += square;
             }
           }
           else {
-            b = power_mod(a, half, u) - one_like(u);
+            b = power_mod(a, half, r) - one_like(u);
           }
           polynomial<zmod> g {gcd(u, b)};
           if (g.degree() > 0 && g.degree() < u.degree()) {

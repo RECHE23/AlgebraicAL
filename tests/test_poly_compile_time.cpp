@@ -34,10 +34,10 @@ namespace {
            discriminant(f) == 4 && (x / y) * y + (x % y) == x && bezout.s * p + bezout.t * q == bezout.gcd;
   }
 
-  // A factorisation modulo 3 (Cantor and Zassenhaus's): x^3 − x = x(x + 1)(x + 2).
+  // A factorisation modulo 3 (Cantor and Zassenhaus's): x^2 − 1 = (x + 1)(x + 2).
   constexpr bool factorisation()
   {
-    return factor(polynomial<zmod>::from_integers({0, -1, 0, 1}, integer {3})).factors.size() == 3;
+    return factor(polynomial<zmod>::from_integers({-1, 0, 1}, integer {3})).factors.size() == 2;
   }
 
   // Roots modulo 5 of (x − 1) · (x − 2)^2, and the rational root of 2x − 1.

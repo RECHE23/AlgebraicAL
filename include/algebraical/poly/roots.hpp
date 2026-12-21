@@ -56,8 +56,9 @@ namespace algebraical {
                                  std::uint64_t                       multiplicity,
                                  std::vector<polynomial_root<zmod>>& out)
     {
+      const reducer          r      {make_reducer(f)};
       const polynomial<zmod> x      {polynomial<zmod>::monomial(f.one(), 1)};
-      const polynomial<zmod> linear {gcd(f, power_mod(x % f, f.context(), f) - x)};
+      const polynomial<zmod> linear {gcd(f, power_mod(reduce(x, r), f.context(), r) - x)};
       if (linear.degree() > 0) {
         std::vector<polynomial<zmod>> factors;
         equal_degree(linear, 1, factors);
