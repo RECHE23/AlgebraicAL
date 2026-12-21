@@ -34,10 +34,10 @@ namespace {
            discriminant(f) == 4 && (x / y) * y + (x % y) == x && bezout.s * p + bezout.t * q == bezout.gcd;
   }
 
-  // A factorisation modulo 5 (Cantor and Zassenhaus's): x^4 − 1, four linear factors.
+  // A factorisation modulo 3 (Cantor and Zassenhaus's): x^3 − x = x(x + 1)(x + 2).
   constexpr bool factorisation()
   {
-    return factor(polynomial<zmod>::from_integers({-1, 0, 0, 0, 1}, integer {5})).factors.size() == 4;
+    return factor(polynomial<zmod>::from_integers({0, -1, 0, 1}, integer {3})).factors.size() == 3;
   }
 
   // A square-free decomposition over Q and irreducibility modulo 2.
