@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -167,6 +168,38 @@ namespace algebraical {
         }
       }
       return true;
+    }
+
+    /*!
+     * \brief The Gram determinants of independent rows, `d[0] = 1` and `d[k]` that of the first `k` rows, by the
+     *        integral Gram–Schmidt recurrence (every division exact): `|b*_k|² = d[k + 1] / d[k]`.
+     * \param[in] b The rows, linearly independent.
+     * \return `d[0..rows]`.
+     */
+    [[nodiscard]] constexpr std::vector<integer> gram_determinants(const matrix<integer>& b)
+    {
+      const std::size_t    m {b.rows()};
+      std::vector<integer> d(m + 1);
+      std::vector<integer> lambda(m * m);
+      d[0] = integer {1};
+      for (std::size_t k {1}; k <= m; ++k) {
+        for (std::size_t j {1}; j <= k; ++j) {
+          integer u {};
+          for (std::size_t z {0}; z < b.columns(); ++z) {
+            u += b(k - 1, z) * b(j - 1, z);
+          }
+          for (std::size_t i {1}; i < j; ++i) {
+            u = ((d[i] * u) - (lambda[((k - 1) * m) + i - 1] * lambda[((j - 1) * m) + i - 1])) / d[i - 1];
+          }
+          if (j < k) {
+            lambda[((k - 1) * m) + j - 1] = std::move(u);
+          }
+          else {
+            d[k] = std::move(u);
+          }
+        }
+      }
+      return d;
     }
 
     //! \brief Throws unless `1/4 < δ < 1`. \param[in] delta `δ`. \throws std::invalid_argument when not.
@@ -377,6 +410,22 @@ namespace algebraical {
   [[nodiscard]] constexpr unimodular_reduction hermite_with_transform(const matrix<integer>& a)
   {
     return detail::hermite(a, true);
+  }
+
+  //! \brief The nonzero rows of a matrix, in their order (a Hermite form without its zero rows: a basis of its row
+  //!        lattice). \param[in] a The matrix. \return Its nonzero rows.
+  [[nodiscard]] constexpr matrix<integer> nonzero_rows(const matrix<integer>& a)
+  {
+    std::vector<integer> entries;
+    std::size_t          rows {0};
+    for (std::size_t i {0}; i < a.rows(); ++i) {
+      const auto row {std::span {a.entries()}.subspan(i * a.columns(), a.columns())};
+      if (!std::ranges::all_of(row, [](const integer& x) { return x.is_zero(); })) {
+        entries.insert(entries.end(), row.begin(), row.end());
+        ++rows;
+      }
+    }
+    return matrix<integer> {rows, a.columns(), std::move(entries), {}};
   }
 
   /*!

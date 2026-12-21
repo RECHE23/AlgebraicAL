@@ -34,6 +34,8 @@
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
+#include "../matrix/functions.hpp"
+#include "../matrix/lattice.hpp"
 #include "../ntheory/primes.hpp"
 #include "../rational/value.hpp"
 #include "functions.hpp"
@@ -734,9 +736,240 @@ namespace algebraical {
       out.push_back(std::move(f));
     }
 
+    //! \brief From this many modular factors on, van Hoeij's lattice reduction replaces Zassenhaus's subsets.
+    inline constexpr std::size_t van_hoeij_threshold {10};
+
+    //! \brief At most this many traces join the lattice at each reduction.
+    inline constexpr std::size_t van_hoeij_batch {4};
+
+    /*!
+     * \brief The power sums `Σ (c · α)^j`, `j = 1 … count`, of the roots `α` of a monic polynomial modulo `m`, by
+     *        Newton's identities, in `[0, m)`.
+     * \param[in] g The polynomial, monic, modulo `m`.
+     * \param[in] c The scale (the leading coefficient of the integer polynomial, which makes the sums integers).
+     * \param[in] count The number of sums.
+     * \return The sums, `out[j − 1]` for `j`.
+     */
+    [[nodiscard]] constexpr std::vector<integer> scaled_power_sums(const polynomial<zmod>& g,
+                                                                   const integer&          c,
+                                                                   std::size_t             count)
+    {
+      const integer&             m {g.context()};
+      const std::vector<integer> a {values(g)};
+      const std::size_t          d {a.size() - 1};
+      std::vector<integer>       sums(count + 1);
+      for (std::size_t k {1}; k <= count; ++k) {
+        integer s {};
+        if (k <= d) {
+          s = integer {static_cast<std::uint64_t>(k)} *a[d - k];
+        }
+        for (std::size_t i {1}; i < k && i <= d; ++i) {
+          s += a[d - i] * sums[k - i];
+        }
+        sums[k] = div_rem(-s, m, rounding::euclidean).remainder;
+      }
+      std::vector<integer> out;
+      integer              power {1};
+      for (std::size_t k {1}; k <= count; ++k) {
+        power = (power * c) % m;
+        out.push_back(div_rem(sums[k] * power, m, rounding::euclidean).remainder);
+      }
+      return out;
+    }
+
+    //! \brief A residue in `(−m/2, m/2]`. \param[in] x The value. \param[in] m The modulus. \return It.
+    [[nodiscard]] constexpr integer balanced(const integer& x,
+                                             const integer& m)
+    {
+      integer v {div_rem(x, m, rounding::euclidean).remainder};
+      if ((v << 1U) > m) {
+        v -= m;
+      }
+      return v;
+    }
+
+    /*!
+     * \brief The blocks of the lifted factors that a lattice basis spans, when its reduced row echelon form is the
+     *        indicator vectors of a partition (each column one 1, zeros elsewhere).
+     * \param[in] basis The basis, of the lattice in `Z^r` that holds the true factors' indicator vectors.
+     * \return The blocks, or nothing when the form is not a partition.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<std::vector<std::size_t>>> partition_of(
+      const matrix<integer>& basis)
+    {
+      std::vector<rational> entries;
+      for (const integer& x : basis.entries()) {
+        entries.emplace_back(x);
+      }
+      const row_echelon<rational>           form {rref(matrix<rational> {basis.rows(), basis.columns(), std::move(entries), {}})};
+      std::vector<std::vector<std::size_t>> blocks(basis.rows());
+      for (std::size_t j {0}; j < basis.columns(); ++j) {
+        std::size_t found {0};
+        std::size_t at    {0};
+        for (std::size_t i {0}; i < basis.rows(); ++i) {
+          const rational& x {form.reduced(i, j)};
+          if (!x.is_zero()) {
+            if (x != rational {1}) {
+              return std::nullopt;
+            }
+            ++found;
+            at = i;
+          }
+        }
+        if (found != 1) {
+          return std::nullopt;
+        }
+        blocks[at].push_back(j);
+      }
+      return blocks;
+    }
+
+    /*!
+     * \brief The factors the blocks of a partition give, when each divides: the product of a block's lifted factors
+     *        times `lc(f)`, read in `(−m/2, m/2]`, its primitive part dividing what is left of `f`.
+     * \param[in] f The polynomial.
+     * \param[in] lifted Its monic factors modulo `m`.
+     * \param[in] blocks The partition of their indices.
+     * \return The factors, or nothing when a block's does not divide.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<polynomial<integer>>> block_factors(
+      const polynomial<integer>&                   f,
+      const std::vector<polynomial<zmod>>&         lifted,
+      const std::vector<std::vector<std::size_t>>& blocks)
+    {
+      const integer&                   m    {lifted.front().context()};
+      polynomial<integer>              rest {f};
+      std::vector<polynomial<integer>> out;
+      for (const std::vector<std::size_t>& block : blocks) {
+        polynomial<zmod> product {polynomial<zmod> {std::vector<zmod> {zmod {f.leading(), m}}, m}};
+        for (const std::size_t i : block) {
+          product *= lifted[i];
+        }
+        polynomial<integer>                      candidate {primitive_part(symmetric(product))};
+        const std::optional<polynomial<integer>> quotient  {divide_if_exact(rest, candidate)};
+        if (!quotient.has_value()) {
+          return std::nullopt;
+        }
+        rest = *quotient;
+        out.push_back(std::move(candidate));
+      }
+      return out;
+    }
+
+    /*!
+     * \brief Van Hoeij's factorisation (the knapsack of traces, reduced by LLL): the lattice in `Z^r` that holds the
+     *        indicator vector of every true factor's set of lifted factors shrinks as traces join it, until its
+     *        reduced row echelon form is a partition whose blocks divide `f`.
+     *
+     *        With `R = |lc(f)| + max |f_i|`, every `lc(f) · α` has modulus at most `R` (Cauchy), so the `j`-th power
+     *        sum of a true factor's `lc(f) · α` is an integer of modulus at most `n · R^j`. The lattice spanned by
+     *        `[C · B | B · T mod m]` and `[0 | m · I]` (`B` the current basis, `T` the lifted factors' power sums,
+     *        `C = n · R^j` for the batch's last `j`) holds each true factor's vector `(C · w, its sums)` of squared
+     *        norm at most `C² · (r + traces)`; after LLL, a last vector whose Gram–Schmidt norm passes that bound
+     *        holds no such vector and is dropped. The first `r` coordinates of the rest, divided by `C`, span the new
+     *        lattice, which still holds every true `w`. A partition whose blocks all divide `f` is then the
+     *        factorisation: each true set is a union of blocks (a 0/1 vector in their span) and each block's factor
+     *        divides `f`, so the two partitions are one. A trace joins a batch only when `m` is well past `C` (the
+     *        gap LLL needs); when no trace is left to join, the lifting goes on to `m²`.
+     * \param[in] f The polynomial, square-free, primitive, with a positive leading coefficient, of degree n.
+     * \param[in] image The prime and the monic factors modulo it, at least two.
+     * \param[in] start The first modulus, a power of the prime past the reconstruction bound.
+     * \param[out] out Receives the irreducible factors of `f`.
+     */
+    constexpr void van_hoeij(const polynomial<integer>&        f,
+                             const modular_image&              image,
+                             const integer&                    start,
+                             std::vector<polynomial<integer>>& out)
+    {
+      const std::size_t r       {image.factors.size()};
+      const std::size_t n       {static_cast<std::size_t>(f.degree())};
+      integer           radius  {abs(f.leading())};
+      integer           largest {};
+      for (std::size_t i {0}; i < n; ++i) {
+        largest = std::max(largest, abs(f.coefficient(i)));
+      }
+      radius += largest;
+      matrix<integer> basis {matrix<integer>::identity(r)};
+      integer         m     {start};
+      while (true) {
+        std::vector<polynomial<zmod>> lifted;
+        hensel_lift(f, image.factors, image.prime, m, lifted);
+        std::vector<std::vector<integer>> sums;
+        sums.reserve(lifted.size());
+        for (const polynomial<zmod>& g : lifted) {
+          sums.push_back(scaled_power_sums(g, f.leading(), n));
+        }
+        const std::size_t precision {m.bit_length()};
+        std::size_t       j         {1};
+        bool              more      {true};
+        while (more) {
+          // The batch: traces j, j + 1, … while m stays past C by the gap.
+          const std::size_t limit {std::min(n + 1 - j, van_hoeij_batch)};
+          std::size_t       count {0};
+          integer           scale {integer {static_cast<std::uint64_t>(n)} *pow(radius, j)};
+          while (count < limit && scale.bit_length() + ((basis.rows() + count + 1) / 2) + 16 < precision) {
+            ++count;
+            scale *= radius;
+          }
+          more = count > 0;
+          if (more) {
+            scale = integer {static_cast<std::uint64_t>(n)} *pow(radius, j + count - 1);
+            const std::size_t    s {basis.rows()};
+            std::vector<integer> rows;
+            for (std::size_t k {0}; k < s; ++k) {
+              for (std::size_t i {0}; i < r; ++i) {
+                rows.push_back(scale * basis(k, i));
+              }
+              for (std::size_t t {0}; t < count; ++t) {
+                integer entry {};
+                for (std::size_t i {0}; i < r; ++i) {
+                  entry += basis(k, i) * sums[i][j + t - 1];
+                }
+                rows.push_back(balanced(entry, m));
+              }
+            }
+            for (std::size_t t {0}; t < count; ++t) {
+              rows.insert(rows.end(), r, integer {});
+              for (std::size_t u {0}; u < count; ++u) {
+                rows.push_back(u == t ? m : integer {});
+              }
+            }
+            const matrix<integer>      reduced {lll(matrix<integer> {s + count, r + count, std::move(rows), {}})};
+            const std::vector<integer> d       {gram_determinants(reduced)};
+            const integer              bound   {scale * scale * integer {static_cast<std::uint64_t>(r + count)}};
+            std::size_t                kept    {reduced.rows()};
+            while (d[kept] > bound * d[kept - 1]) {
+              --kept;
+            }
+            std::vector<integer> projected;
+            for (std::size_t k {0}; k < kept; ++k) {
+              for (std::size_t i {0}; i < r; ++i) {
+                projected.push_back(reduced(k, i) / scale);
+              }
+            }
+            basis = lll(nonzero_rows(hermite_form(matrix<integer> {kept, r, std::move(projected), {}})));
+            if (basis.rows() == 1) {
+              out.push_back(f);
+              return;
+            }
+            const std::optional<std::vector<std::vector<std::size_t>>> blocks {partition_of(basis)};
+            if (blocks.has_value()) {
+              std::optional<std::vector<polynomial<integer>>> factors {block_factors(f, lifted, *blocks)};
+              if (factors.has_value()) {
+                out.insert(out.end(), factors->begin(), factors->end());
+                return;
+              }
+            }
+            j += count;
+          }
+        }
+        m = m * m;
+      }
+    }
+
     /*!
      * \brief The irreducible factors over the integers of a square-free primitive polynomial with a positive
-     *        leading coefficient, by Zassenhaus's algorithm.
+     *        leading coefficient: Zassenhaus's algorithm, with van Hoeij's recombination past a few modular factors.
      * \param[in] f The polynomial, of degree at least 1.
      * \param[out] out Receives its factors, primitive with positive leading coefficients.
      */
@@ -763,6 +996,10 @@ namespace algebraical {
       integer           m     {image.prime};
       while (m <= bound) {
         m = m * m;
+      }
+      if (image.factors.size() >= van_hoeij_threshold) {
+        van_hoeij(f, image, m, out);
+        return;
       }
       std::vector<polynomial<zmod>> lifted;
       hensel_lift(f, image.factors, image.prime, m, lifted);

@@ -136,7 +136,8 @@ def square_free(a: Coefficients, modulus: Optional[SupportsIndex] = None) -> Fac
 def factor(a: Coefficients, modulus: Optional[SupportsIndex] = None) -> Factorisation:
     """Return the factorisation into irreducibles ``(unit, [(factor, multiplicity), ...])``, normalised as by
     :func:`square_free`, the factors by degree then by coefficients: over ``GF(p)`` by Cantor and Zassenhaus's
-    algorithm, over the integers by Zassenhaus's (Hensel's lifting), over the rationals through the integers.
+    algorithm, over the integers by Hensel's lifting and Zassenhaus's recombination (van Hoeij's, by lattice
+    reduction, from ten modular factors on), over the rationals through the integers.
 
     Raises:
         ValueError: ``modulus`` is not prime.

@@ -17,6 +17,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   algorithm basis for basis, every transform by its product and its determinant ±1. The fuzzing found that SymPy
   1.14's LLL rounds `μ` through a float, wrong past 2^53; its oracle makes that rounding exact.
 - **Python:** `algebraical.matrix.hermite`, `hermite_with_transform`, `smith`, `lll` and `lll_with_transform`.
+- **Van Hoeij's factorisation over Z**: from ten modular factors on, the recombination reduces a lattice of power
+  sums (traces of `lc(f) · α`) by the exact LLL instead of trying subsets, keeps only the vectors whose Gram–Schmidt
+  norm proves them possible, and reads the factorisation from a partition whose blocks divide `f`; the result is
+  proven, the precision only decides how soon (more traces, then more Hensel lifting). The degree-32
+  Swinnerton-Dyer polynomial: 1.8 s by subsets, 0.1 s now; the degree-64 one: 2.1 s (SymPy did not finish in
+  200 s). Fuzzed against SymPy with products of eight to fourteen small factors and Swinnerton-Dyer polynomials.
+- `nonzero_rows` (a matrix's nonzero rows, a basis of the row lattice of a Hermite form).
 
 ## 2026.12.5 — 2026-12-21
 

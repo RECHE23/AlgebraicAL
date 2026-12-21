@@ -196,9 +196,21 @@ square-freeness (the fewest factors bound the recombination), the factorisation 
 (quadratic steps, von zur Gathen and Gerhard's 15.10, along a balanced tree of the factors) to a modulus past twice
 Mignotte's bound times the leading coefficient, and the subsets of the lifted factors, by increasing size, are tried:
 a subset whose product times `lc(f)`, read in `(−m/2, m/2]`, has a primitive part dividing `f` is a true factor. The
-worst case is exponential in the number of modular factors (Swinnerton-Dyer polynomials); van Hoeij's lattice
-reduction, after the `matrix` layer's LLL, will remove it. Over Z the whole algorithm exceeds Clang's default limit
-of constant evaluation (each residue copies two integers); the compile-time tests run its steps one by one.
+worst case is exponential in the number of modular factors (Swinnerton-Dyer polynomials), so from ten modular
+factors on van Hoeij's recombination replaces the subsets. The power sums of `lc(f) · α` over the roots of a true
+factor are integers of modulus at most `n · R^j` (`R = |lc(f)| + max |f_i|`, Cauchy's bound); modulo `m` they are the
+sums, over the factor's set of lifted factors, of each lifted factor's power sums (Newton's identities). The lattice
+spanned by `[C · B | B · T mod m]` and `[0 | m · I]`, `B` a basis of the lattice in `Z^r` known to hold every true
+factor's 0/1 indicator vector and `C = n · R^j`, holds each such vector with squared norm at most `C² · (r + traces)`;
+after the `matrix` layer's exact LLL, the last vectors whose Gram–Schmidt norm passes that bound are dropped (no
+short vector depends on them), and the first `r` coordinates of the rest, divided by `C`, give the next `B`. Up to four
+traces join at a time, while `m` stays past `C` by a margin; when none can, the lifting goes on to `m²`. When the
+reduced row echelon form of `B` is the indicator vectors of a partition and each block's factor divides `f`, the
+blocks are the factorisation: no step rests on a heuristic, the precision only decides how soon. The degree-32
+Swinnerton-Dyer polynomial (√2, √3, √5, √7, √11, 16 modular factors or more) is proven irreducible in 0.1 s, against
+1.8 s by Zassenhaus's subsets alone and 0.16 s for SymPy; the degree-64 one (with √13) in 2.1 s, where SymPy did not
+finish in 200 s. Over Z the whole algorithm exceeds Clang's default limit of constant evaluation (each residue copies
+two integers); the compile-time tests run its steps one by one.
 
 The roots over `GF(p)` need no factorisation: for each square-free part `f`, `gcd(f, x^p − x)` is the product of its
 linear factors, which the equal-degree splitting separates. The rational roots over Z and Q come from the linear
@@ -233,7 +245,7 @@ exact, and the size reductions round `μ` to `⌊μ + 1/2⌋` exactly; it makes 
 textbook algorithm on fractions, so the basis is the one SymPy's `DomainMatrix.lll` gives, except where SymPy's own
 rounding (`math.floor` on its rationals, through a float) is wrong, past 2^53, which the fuzzing found: its oracle is
 SymPy's code with that rounding made exact. Next: the modular Hermite form, LLL on floating-point Gram–Schmidt for
-large dimensions, van Hoeij's factorisation, the characteristic polynomial and multimodular determinants.
+large dimensions, the characteristic polynomial and multimodular determinants.
 
 ### Later layers, in order
 
@@ -241,10 +253,11 @@ large dimensions, van Hoeij's factorisation, the characteristic polynomial and m
    in).
 2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
    `poly`, whose irreducible polynomials they need) (`zmod` and the `ring` and `field` concepts are in).
-3. `poly`: multimodular NTT multiplication, Newton's division, the modular GCD, van Hoeij's factorisation with LLL,
-   real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and pseudo-division, the
-   subresultant GCD and resultant, the square-free decomposition, factorisation over GF(p), Z and Q, roots over GF(p)
-   and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger, then F4).
+3. `poly`: multimodular NTT multiplication, the modular GCD, real root isolation (Descartes, VCA) (the dense type,
+   Kronecker's substitution, division and pseudo-division, the subresultant GCD and resultant, the square-free
+   decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
+   over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
+   then F4).
 4. `matrix`: the modular Hermite form, floating-point LLL, the characteristic polynomial, multimodular
    determinants (the dense type over Z, Q and GF(p), Bareiss's determinant and rank, the reduced row echelon form,
    the kernel, the inverse, the solution of systems, the Hermite and Smith forms and exact LLL are in).

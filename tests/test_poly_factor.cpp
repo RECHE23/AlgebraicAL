@@ -2,7 +2,9 @@
 // GF(p) (multiplicities that p divides, through p-th roots); factorisations over GF(p) for p = 2 (the trace), small
 // odd primes, 2^61 − 1 and 2^127 − 1 (residues of two limbs); over Z by Zassenhaus's algorithm (linear and quadratic
 // factors, x^n − 1, a Swinnerton-Dyer polynomial that splits modulo every prime, leading coefficients that the first
-// primes divide, a polynomial that is not square-free modulo 3, large coefficients) and over Q; irreducibility over
+// primes divide, a polynomial that is not square-free modulo 3, large coefficients), by van Hoeij's lattice reduction
+// past ten modular factors (Swinnerton-Dyer polynomials of degree 32, their products, twelve quadratics, a start
+// below the reconstruction bound) and over Q; irreducibility over
 // GF(p); the order of the factors; the helpers' edge cases (exact division, combinations).
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +14,7 @@
 
 #include <algebraical/core/random.hpp>
 #include <algebraical/field/field.hpp>
+#include <algebraical/matrix/matrix.hpp>
 #include <algebraical/poly/poly.hpp>
 #include <sciforge/test/framework.hpp>
 
@@ -76,6 +79,44 @@ namespace {
     }
     out.emplace_back(1);
     return ipoly {std::move(out)};
+  }
+
+  // The Swinnerton-Dyer polynomial of the square roots of `radicands`: Π (x ± √a ± √b …), irreducible over Z but
+  // split into factors of degree at most 2 modulo every prime. From s to s(x + √a) · s(x − √a) = E² − a · O², where
+  // s(x + √a) = E + √a · O.
+  ipoly swinnerton_dyer(const std::vector<std::int64_t>& radicands)
+  {
+    ipoly s {0, 1};
+    for (const std::int64_t a : radicands) {
+      const std::size_t    size {s.coefficients().size()};
+      std::vector<integer> even(size);
+      std::vector<integer> odd(size);
+      for (std::size_t i {0}; i < size; ++i) {
+        integer binomial {1};
+        integer power    {1};
+        for (std::size_t k {0}; k <= i; ++k) {
+          const integer term {s.coefficients()[i] * binomial * power};
+          if (k % 2 == 0) {
+            even[i - k] += term;
+          }
+          else {
+            odd[i - k] += term;
+            power      *= integer {a};
+          }
+          binomial = binomial * integer {static_cast<std::uint64_t>(i - k)} / integer {static_cast<std::uint64_t>(k + 1)};
+        }
+      }
+      const ipoly e {std::move(even)};
+      const ipoly o {std::move(odd)};
+      s = (e * e) - (integer {a} *o * o);
+    }
+    return s;
+  }
+
+  // s(x + 1).
+  ipoly shifted(const ipoly& s)
+  {
+    return compose(s, ipoly {1, 1});
   }
 } // namespace
 
@@ -182,6 +223,56 @@ TEST(poly_factor_irreducible)
   EXPECT((!is_irreducible(to_z(ipoly {3}, five))));                                // a constant
   EXPECT((is_irreducible(to_z(ipoly {4, 3}, five))));                              // linear, not monic
   EXPECT_THROWS(static_cast<void>(is_irreducible(to_z(ipoly {1, 1}, integer {6}))), std::domain_error);
+}
+
+TEST(poly_factor_van_hoeij)
+{
+  // Swinnerton-Dyer polynomials: 16 modular factors or more, past the threshold; irreducible.
+  const ipoly sd4  {swinnerton_dyer({2, 3, 5, 7})};
+  EXPECT((sd4.degree() == 16 && sd4.coefficient(0) == integer {46225}));
+  const ipoly sd5  {swinnerton_dyer({2, 3, 5, 7, 11})};
+  const auto  five {factor(sd5)};
+  EXPECT((five.factors.size() == 1 && five.factors[0].factor == sd5 && five.unit == 1));
+  // Two of them: the lattice must split the modular factors into the two true blocks.
+  const ipoly two {sd4 * shifted(sd4)};
+  const auto  pair {factor(two)};
+  EXPECT(pair.factors.size() == 2 && expand(pair, two) == two);
+  // Twelve quadratics; seven non-monic ones and a quartic, whose leading coefficient scales the traces.
+  ipoly many {1};
+  for (std::int64_t k {1}; k <= 12; ++k) {
+    many *= ipoly {k, 0, 1};
+  }
+  const auto twelve {factor(many)};
+  EXPECT(twelve.factors.size() == 12 && expand(twelve, many) == many);
+  ipoly scaled      {1};
+  for (std::int64_t k {2}; k <= 8; ++k) {
+    scaled *= ipoly {1, k, k};
+  }
+  scaled *= ipoly {-1, 0, 0, 0, 3};
+  const auto mixed {factor(scaled)};
+  EXPECT(mixed.factors.size() == 8 && expand(mixed, scaled) == scaled);
+  // Started at the prime itself, far below the reconstruction bound: no trace fits, the lifting goes on, and the
+  // first partitions may not divide.
+  for (const ipoly& f : {two, sd5, many}) {
+    const algebraical::detail::modular_image image {algebraical::detail::choose_prime(f)};
+    EXPECT(image.factors.size() >= algebraical::detail::van_hoeij_threshold);
+    std::vector<ipoly> out;
+    algebraical::detail::van_hoeij(f, image, image.prime, out);
+    ipoly product {1};
+    for (const ipoly& g : out) {
+      product *= g;
+    }
+    EXPECT(product == f);
+    EXPECT_EQ(out.size(), f == sd5 ? std::size_t {1} : (f == two ? std::size_t {2} : std::size_t {12}));
+  }
+  // The helpers: power sums past a factor's degree, balanced residues, bases that are not partitions.
+  const auto sums {algebraical::detail::scaled_power_sums(to_z(ipoly {-2, 0, 1}, integer {101}), integer {3}, 4)};
+  EXPECT((sums == std::vector<integer> {integer {0}, integer {36}, integer {0}, integer {42}})); // (±3√2)^j mod 101
+  EXPECT(algebraical::detail::balanced(integer {60}, integer {101}) == integer {-41});
+  EXPECT(algebraical::detail::balanced(integer {-60}, integer {101}) == integer {41});
+  EXPECT(!algebraical::detail::partition_of(algebraical::matrix<integer> {{1, 1, 0}, {0, 2, 1}}).has_value());
+  EXPECT(!algebraical::detail::partition_of(algebraical::matrix<integer> {{1, 0, 0}, {0, 1, 0}}).has_value());
+  EXPECT(algebraical::detail::partition_of(algebraical::matrix<integer> {{1, 1, 1}}).has_value());
 }
 
 TEST(poly_factor_integers)

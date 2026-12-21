@@ -155,6 +155,8 @@ TEST(matrix_lattice_hermite)
   EXPECT(hermite_form(imatrix {{-4}, {6}}) == (imatrix {{2}, {0}}));
   EXPECT(hermite_form(imatrix {{0, 0}, {0, -5}}) == (imatrix {{0, 5}, {0, 0}}));
   EXPECT(hermite_form(imatrix {}) == imatrix {});
+  EXPECT(nonzero_rows(imatrix {{0, 0}, {1, 2}, {0, 0}, {0, 3}}) == (imatrix {{1, 2}, {0, 3}}));
+  EXPECT(nonzero_rows(imatrix(2, 2)).rows() == 0);
   EXPECT(hermite_with_transform(imatrix(0, 3)).transform == imatrix {});
 }
 

@@ -159,7 +159,8 @@ In `algebraical`:
   `discriminant`.
 - **Factorisation:** `square_free_decomposition` (Yun's algorithm; over GF(p), the multiplicities that `p` divides
   through `p`-th roots), `factor` over GF(p) (distinct-degree, then Cantor and Zassenhaus's equal-degree splitting),
-  over Z (Zassenhaus's: modulo a prime, Hensel's lifting, recombination) and over Q, and `is_irreducible` over GF(p).
+  over Z (modulo a prime, Hensel's lifting, then Zassenhaus's recombination, or van Hoeij's by LLL from ten modular
+  factors on: the degree-64 Swinnerton-Dyer polynomial in 2 s) and over Q, and `is_irreducible` over GF(p).
   Each gives a unit and the factors with their multiplicities, in a fixed order.
 - **Roots:** `roots` over GF(p) (each square-free part's linear factors, split out of `gcd(f, x^p − x)`, without
   factoring the rest) and the rational roots of a polynomial over Z or Q, each with its multiplicity, increasing.

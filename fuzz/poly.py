@@ -6,8 +6,10 @@ modulo composites (powers of two, products, a prime squared). The polynomials ar
 to 30 (up to 90 for products, past every Kronecker crossover), coefficients from 0 to 300 bits, sparse ones, trailing
 zeros on input, shared factors for the GCDs and the resultants, repeated roots for the discriminants, divisors whose
 leading coefficient is not a unit modulo a composite. Those to factor are products of random factors with
-multiplicities (multiples of the characteristic among them), random polynomials (up to degree 60 over GF(p)) and
-classics (x^n ± 1, and x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime).
+multiplicities (multiples of the characteristic among them), random polynomials (up to degree 60 over GF(p)),
+classics (x^n ± 1, and x^4 − 10x^2 + 1, irreducible over Z but split modulo every prime), and, over Z and Q,
+polynomials with ten modular factors or more for van Hoeij's recombination (products of eight to fourteen small
+factors, Swinnerton-Dyer polynomials of degree 16 and 32, shifted, and their products).
 
 SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, resultants and discriminants (SymPy's
 discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
@@ -245,6 +247,8 @@ def factor_poly(rng, ring):
         return trim(ring, [1, 0, -10, 0, 1])
     if choice == 3 and ring.kind == "P":
         return poly(rng, ring, 60)  # past Newton's division threshold, for the Frobenius table
+    if choice == 4 and ring.kind in ("Z", "Q") and rng.randrange(2) == 0:
+        return many_factors(rng, ring)
     out = [coefficient(rng, ring, 8) or 1]
     out = trim(ring, out) or [1]
     total = 0
@@ -261,6 +265,51 @@ def factor_poly(rng, ring):
         for _ in range(m):
             out = mul(ring, out, f)
     return out
+
+
+def swinnerton_dyer(radicands):
+    """Π (x ± √a ± √b …), irreducible over Z, split into factors of degree at most 2 modulo every prime."""
+    s = [0, 1]
+    for a in radicands:
+        even, odd = [0] * len(s), [0] * len(s)
+        for i, c in enumerate(s):
+            for k in range(i + 1):
+                term = c * math.comb(i, k) * a ** (k // 2)
+                if k % 2 == 0:
+                    even[i - k] += term
+                else:
+                    odd[i - k] += term
+        z = Ring("Z")
+        s = add(z, mul(z, even, even), neg(z, mul(z, [a], mul(z, odd, odd))))
+    return s
+
+
+def shift(ring, f, t):
+    """f(x + t)."""
+    return compose(ring, f, [t, 1])
+
+
+def many_factors(rng, ring):
+    """A polynomial with ten modular factors or more, for van Hoeij's recombination: a product of many linear and
+    quadratic factors with small coefficients, or Swinnerton-Dyer polynomials (of degree 16 and 32), shifted, times
+    one another or a small factor."""
+    z = Ring("Z")
+    if rng.randrange(2) == 0:
+        out = [rng.choice([1, 2, 3])]
+        for _ in range(rng.randrange(8, 15)):
+            f = [rng.randint(-6, 6) for _ in range(rng.choice([2, 3]))] + [rng.choice([1, 1, 2, 3])]
+            out = mul(z, out, trim(z, f) or [1])
+        out = trim(z, out)
+    else:
+        sd = swinnerton_dyer(rng.choice([[2, 3, 5, 7], [2, 3, 5, 7], [2, 3, 5, 7, 11], [2, 3, 7, 11]]))
+        out = shift(z, sd, rng.randint(-2, 2))
+        extra = rng.randrange(3)
+        if extra == 1 and degree(sd) == 16:
+            out = mul(z, out, shift(z, sd, rng.choice([-3, 3, 4])))
+        elif extra == 2:
+            out = mul(z, out, [rng.randint(-5, 5), rng.choice([1, 2])])
+    scale = rng.choice([1, 1, 3])
+    return [Fraction(c, scale) for c in out] if ring.kind == "Q" else out
 
 
 def normalise(ring, f):
