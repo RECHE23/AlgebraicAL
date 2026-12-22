@@ -178,6 +178,10 @@ namespace algebraical {
       if (negative) {
         text.erase(0, 1);
       }
+      if (text.find(' ') != std::string::npos) { // a coefficient that is itself a sum, of an extension field
+        text.insert(text.begin(), '(');
+        text.push_back(')');
+      }
       if (out.empty()) {
         out = negative ? "-" : "";
       }

@@ -1,7 +1,7 @@
 # AlgebraicAL
 
 A header-only C++20 library for **exact and algebraic computation**: arbitrary-precision integers and rationals,
-number theory, residues modulo `n`, polynomials and exact linear algebra, with extension fields GF(pᵏ) and rigorous
+number theory, residues modulo `n`, finite fields GF(p) and GF(pᵏ), polynomials and exact linear algebra, with rigorous
 multiprecision reals to come.
 Every algorithm is `constexpr`, so the same code runs during compilation and at run time. The library depends on
 nothing but the C++ standard library. It is one of the Algorithmic Libraries of the
@@ -27,7 +27,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
-| `field` | Z/nZ and GF(p) (`zmod`), GF(p) for a prime fixed at compile time (`gf<P>`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod`, `gf<P>` in; GF(pᵏ) next |
+| `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, balls | planned |
@@ -149,6 +149,19 @@ In `algebraical`:
   using F = algebraical::gf<(1ULL << 61) - 1>;
   static_assert(inverse(F {2}) * F {2} == F {1});
   const algebraical::matrix<F> a {{1, 2}, {3, 4}};      // determinant(a) == F {-2}
+  ```
+- **`algebraical::gfq<P, K>`**: the finite field `GF(P^K) = GF(P)[a] / (f(a))`, its element `K` words in the basis
+  `1, a, …, a^(K − 1)` held in an array (no allocation), its ring's context empty. `f` is a template argument, checked
+  irreducible during compilation (Rabin's test); by default the least monic irreducible polynomial of degree `K`
+  (over GF(2) in degree 8, AES's `x^8 + x^4 + x^3 + x + 1`), found during compilation. The ring operators, `/`,
+  `inverse` (extended Euclid over GF(P)), `pow`, `frobenius`, `trace` and `norm` into `gf<P>`; built from integers,
+  from coefficients (`from_coefficients`) or from `generator()`, `a`; text as a polynomial in `a`. Polynomials and
+  matrices over it work as over any field.
+
+  ```cpp
+  using F256 = algebraical::gfq<2, 8>;
+  const F256 a {F256::generator()};
+  static_assert(pow(a + F256 {1}, algebraical::integer {255}) == F256 {1});   // a + 1 generates GF(256)*
   ```
 
 ```cpp

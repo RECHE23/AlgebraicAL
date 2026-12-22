@@ -166,7 +166,26 @@ does not ask for cases another `P` cannot reach. The functions on polynomials ov
 in the same order; the elimination and the products run on `gf<P>` itself: a 200 × 200 determinant over
 `GF(2^61 − 1)` takes 23 ms against 96 ms with `zmod`. Products of polynomials over `gf<P>` keep the schoolbook's to
 112 coefficients, where Kronecker's substitution over integers starts to win (from 4 coefficients with `zmod`, whose
-own products cost more). The concept `residue_ring` names `zmod` and `gf<P>` alike: an element's representative,
+own products cost more).
+
+`gfq<P, K, F>` is `GF(P)[a] / (f(a))` for a monic irreducible `f` of degree `K`, all three fixed in the type, so that
+its context is empty too and its element is an array of `K` words with no allocation; the modulus being part of
+the type, two fields of different moduli are different types. `F` defaults to the least monic irreducible
+polynomial of degree `K` (its lower coefficients read as the digits of a number in base `P`, the constant first),
+found during compilation once for each `P` and `K` (a variable template): candidates with a root among the first 64
+elements of `GF(P)` are rejected by evaluation, the others by Rabin's test, `a^(P^K) = a` modulo `f` and
+`gcd(a^(P^(K/q)) − a, f) = 1` for each prime `q` dividing `K`. The powers `a^(P^j)` come from `a^P` raised to the
+`P` again for a small `P`, by composition for a large one (`(Σ c_i a^i)^P = Σ c_i (a^P)^i` over `GF(P)`: `K`
+products rather than `log P`), and `a^P` itself by four-bit windows past 16 bits of exponent. Constant evaluation
+counts every call, so the inner loops index raw pointers and, below 2^32, take the product of two words with one
+remainder rather than the double-word division: GF(256)'s modulus costs Clang under 400 000 steps, GF((2^61 − 1)^3)'s
+under 700 000; a larger `P` with a larger `K` should pass its modulus, which then costs one Rabin test. An explicit
+`F` is checked irreducible by a `static_assert`; the default, all zeros, `x^K`, is reducible from `K = 2` and the
+least for `K = 1`, so it cannot name a modulus by mistake. Products are schoolbook products reduced by `f`, the
+inverse comes from the extended Euclidean algorithm over `GF(P)`, and the trace and the norm from the Frobenius map.
+As with `gf<P>`, every branch lives in functions over spans of words that take `P` and `f` as arguments.
+
+The concept `residue_ring` names `zmod` and `gf<P>` alike: an element's representative,
 `value()`, and the modulus of a context, `ring_traits<R>::modulus`, by which polynomials and matrices write
 themselves.
 
@@ -275,17 +294,15 @@ large dimensions and multimodular determinants.
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `field`, its second part: prime fields `gf<P>` with a compile-time modulus, extension fields GF(pᵏ) (after
-   `poly`, whose irreducible polynomials they need) (`zmod` and the `ring` and `field` concepts are in).
-3. `poly`: multimodular NTT multiplication, the modular GCD, real root isolation (Descartes, VCA) (the dense type,
+2. `poly`: multimodular NTT multiplication, the modular GCD, real root isolation (Descartes, VCA) (the dense type,
    Kronecker's substitution, division and pseudo-division, the subresultant GCD and resultant, the square-free
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
-4. `matrix`: the modular Hermite form, floating-point LLL, multimodular determinants (the dense type over Z, Q and
+3. `matrix`: the modular Hermite form, floating-point LLL, multimodular determinants (the dense type over Z, Q and
    GF(p), Bareiss's determinant and rank, the reduced row echelon form, the kernel, the inverse, the solution of
    systems, the characteristic polynomial, the Hermite and Smith forms and exact LLL are in).
-5. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
+4. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 
 ## The constexpr contract

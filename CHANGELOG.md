@@ -16,7 +16,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   A 200 × 200 determinant over `GF(2^61 − 1)`: 23 ms against `zmod`'s 96 ms; products of polynomials up to twice as
   fast. Tested against `zmod` (every pair in GF(2), GF(3), GF(7); random values modulo 2^61 − 1 and 2^64 − 59) and
   over polynomials and matrices.
+- **`gfq<P, K>`** (`field/extension.hpp`): the finite field `GF(P^K)`, `K` words per element in an array, its
+  irreducible modulus a template argument checked during compilation (Rabin's test), by default the least one of
+  degree `K` found during compilation (AES's polynomial for GF(256)). The operators, `inverse`, `pow`, `frobenius`,
+  `trace`, `norm`, `generator`, `from_coefficients`; polynomials and matrices over it. Tested on the field axioms
+  over every pair of GF(4), GF(9) and GF(49), Fermat, generators, and the trace and the norm against the
+  conjugates, up to GF((2^61 − 1)^2).
 - The concept `residue_ring` (`zmod`, `gf<P>`) and `ring_traits<zmod>::modulus`.
+- A polynomial's coefficient that is itself a sum (over `gfq`) is written in parentheses: `(a + 1)*x + 1`.
 
 ## 2026.12.6 — 2026-12-22
 
