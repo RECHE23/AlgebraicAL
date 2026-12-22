@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.6 — 2026-12-22
+
 ### Added
 
 - **Lattices over Z** (`matrix/lattice.hpp`): `hermite_form` and `hermite_with_transform` (the row Hermite normal
