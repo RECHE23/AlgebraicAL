@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.7 — 2026-12-22
+
 ### Added
 
 - **`gf<P>`** (`field/gf.hpp`): the prime field `GF(P)` for a prime `P` below 2^64 fixed at compile time, checked
