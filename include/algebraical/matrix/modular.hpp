@@ -67,6 +67,15 @@ namespace algebraical::detail {
     return r >= p ? r - p : r;
   }
 
+  //! \brief `x mod p` in `[0, p)`, any sign. \param[in] x The value. \param[in] p The modulus, a word.
+  //! \return The residue.
+  [[nodiscard]] constexpr limb word_residue(const integer& x,
+                                            limb           p) noexcept
+  {
+    const limb r {ntheory::detail::residue(x, p)};
+    return x.is_negative() && r != 0 ? p - r : r;
+  }
+
   /*!
    * \brief The determinant of a square matrix modulo a prime, by Gaussian elimination: the product of the pivots,
    *        negated at each exchange of rows.
@@ -171,9 +180,7 @@ namespace algebraical::detail {
       prime = determinant_prime_below(prime);
       const ntheory::detail::modulus64 modulus {prime};
       for (std::size_t k {0}; k < n * n; ++k) {
-        const integer& x {a.entries()[k]};
-        const limb     r {ntheory::detail::residue(x, prime)};
-        m[k] = x.is_negative() && r != 0 ? prime - r : r;
+        m[k] = word_residue(a.entries()[k], prime);
       }
       const limb residue     {determinant_mod(m, n, modulus)};
       // value += product · ((residue − value) · product^−1 mod p): Garner's step, value then fits both moduli.

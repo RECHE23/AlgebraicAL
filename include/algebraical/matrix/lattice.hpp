@@ -9,6 +9,12 @@
  *        `d_i` and `λ_{k,j} = d_{j+1} · μ_{k,j}` as integers where the textbook algorithm keeps the Gram–Schmidt
  *        coefficients `μ` as fractions, and makes the same exchanges and the same size reductions (`μ` rounded to
  *        `⌊μ + 1/2⌋`).
+ *
+ *        The Hermite form of a matrix of full column rank `n` from order 8 is modular (Domich, Kannan and Trotter;
+ *        Cohen's algorithm 2.4.8, by rows): `n` rows independent modulo a prime give a nonzero minor `D`, a multiple
+ *        of the lattice's determinant, so the lattice holds `D · Zⁿ` and every entry can be kept modulo `D`, then
+ *        modulo `D` divided by the pivots found; the entries stay below `D` where the classical elimination lets them
+ *        explode.
  */
 #ifndef ALGEBRAICAL_MATRIX_LATTICE_HPP
 #define ALGEBRAICAL_MATRIX_LATTICE_HPP
@@ -25,6 +31,8 @@
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
 #include "dense.hpp"
+#include "functions.hpp"
+#include "modular.hpp"
 
 namespace algebraical {
 
@@ -156,6 +164,116 @@ namespace algebraical {
         return {.form = std::move(form), .transform = matrix<integer> {}};
       }
       return {.form = std::move(form), .transform = matrix<integer> {m, m, std::move(u.values), {}}};
+    }
+
+    //! \brief The order from which \ref hermite_form takes the modular method on a matrix of full column rank.
+    inline constexpr std::size_t modular_hermite_order {8};
+
+    //! \brief `x mod r` in `[0, r)`. \param[in] x The value. \param[in] r The modulus, positive. \return It.
+    [[nodiscard]] constexpr integer reduced_modulo(const integer& x,
+                                                   const integer& r)
+    {
+      return div_rem(x, r, rounding::euclidean).remainder;
+    }
+
+    /*!
+     * \brief `n` rows of an `m × n` matrix independent modulo the first prime below `2^62`, so independent over Q, by
+     *        Gaussian elimination that records its pivot rows.
+     * \param[in] a The matrix.
+     * \return The rows, increasing; empty when the matrix's rank modulo that prime is below `n` (its rank over Q may
+     *         still be `n`, for an unlucky prime).
+     */
+    [[nodiscard]] constexpr std::vector<std::size_t> independent_rows(const matrix<integer>& a)
+    {
+      const std::size_t                 m       {a.rows()};
+      const std::size_t                 n       {a.columns()};
+      const limb                        p       {determinant_prime_below(determinant_prime_start + 1)};
+      const ntheory::detail::modulus64  modulus {p};
+      std::vector<limb>                 w(checked_product(m, n));
+      for (std::size_t k {0}; k < w.size(); ++k) {
+        w[k] = word_residue(a.entries()[k], p);
+      }
+      std::vector<bool>        used(m, false);
+      std::vector<std::size_t> rows;
+      for (std::size_t c {0}; c < n; ++c) {
+        std::size_t r {0};
+        while (r < m && (used[r] || w[(r * n) + c] == 0)) {
+          ++r;
+        }
+        if (r == m) {
+          return {};
+        }
+        used[r] = true;
+        rows.push_back(r);
+        const limb inverse {modulus.pow(w[(r * n) + c], p - 2)};
+        for (std::size_t i {0}; i < m; ++i) {
+          if (!used[i] && w[(i * n) + c] != 0) {
+            const shoup_factor factor {shoup(modulus.mul(w[(i * n) + c], inverse), modulus)};
+            for (std::size_t j {c}; j < n; ++j) {
+              const limb t {shoup_mul(factor, w[(r * n) + j], p)};
+              w[(i * n) + j] = w[(i * n) + j] >= t ? w[(i * n) + j] - t : w[(i * n) + j] + (p - t);
+            }
+          }
+        }
+      }
+      std::ranges::sort(rows);
+      return rows;
+    }
+
+    /*!
+     * \brief The Hermite normal form of an `m × n` matrix of rank `n`, modulo a multiple `D` of its lattice's
+     *        determinant (Cohen's algorithm 2.4.8, by rows): the rows below each pivot folded into it by Bézout's
+     *        transforms modulo `R` (first `D`); the pivot row then multiplied by the Bézout coefficient of its pivot
+     *        against `R`, so the pivot becomes `g = gcd(pivot, R)` (or `R` itself when the pivot is 0 modulo `R`), and
+     *        `R ← R / g`; the rows above reduced at the end.
+     * \param[in] a The matrix, of full column rank. \param[in] d A positive multiple of its lattice's determinant.
+     * \return The form.
+     */
+    [[nodiscard]] constexpr matrix<integer> modular_hermite(const matrix<integer>& a,
+                                                            const integer&         d)
+    {
+      const std::size_t    m {a.rows()};
+      const std::size_t    n {a.columns()};
+      integer_rows         h {.values = a.entries(), .width = n};
+      std::vector<integer> w(checked_product(m, n));
+      integer              r {d};
+      for (integer& x : h.values) {
+        x = reduced_modulo(x, r);
+      }
+      for (std::size_t c {0}; c < n; ++c) {
+        for (std::size_t i {c + 1}; i < m; ++i) {
+          if (!h.at(i, c).is_zero()) {
+            const bezout  e {gcdext(h.at(c, c), h.at(i, c))};
+            const integer x {h.at(c, c) / e.gcd};
+            const integer y {h.at(i, c) / e.gcd};
+            for (std::size_t j {c}; j < n; ++j) {
+              integer top {reduced_modulo((e.s * h.at(c, j)) + (e.t * h.at(i, j)), r)};
+              h.at(i, j) = reduced_modulo((x * h.at(i, j)) - (y * h.at(c, j)), r);
+              h.at(c, j) = std::move(top);
+            }
+          }
+        }
+        const bezout e {gcdext(h.at(c, c), r)};
+        for (std::size_t j {c}; j < n; ++j) {
+          w[(c * n) + j] = reduced_modulo(e.s * h.at(c, j), r);
+        }
+        if (w[(c * n) + c].is_zero()) {
+          w[(c * n) + c] = r;
+        }
+        r /= e.gcd;
+      }
+      // The rows above each pivot, reduced into [0, pivot).
+      for (std::size_t c {0}; c < n; ++c) {
+        for (std::size_t i {0}; i < c; ++i) {
+          const integer q {div_rem(w[(i * n) + c], w[(c * n) + c], rounding::floor).quotient};
+          if (!q.is_zero()) {
+            for (std::size_t j {c}; j < n; ++j) {
+              w[(i * n) + j] -= q * w[(c * n) + j];
+            }
+          }
+        }
+      }
+      return matrix<integer> {m, n, std::move(w), {}};
     }
 
     //! \brief Whether every entry off the diagonal is zero. \param[in] a The matrix. \return Whether it is.
@@ -406,6 +524,20 @@ namespace algebraical {
    */
   [[nodiscard]] constexpr matrix<integer> hermite_form(const matrix<integer>& a)
   {
+    // The modular method needs n rows independent over Q, found modulo a prime: rank deficient, short or unlucky
+    // matrices take the classical elimination.
+    if (a.columns() >= detail::modular_hermite_order && a.rows() >= a.columns()) {
+      const std::vector<std::size_t> rows {detail::independent_rows(a)};
+      if (!rows.empty()) {
+        std::vector<integer> minor;
+        for (const std::size_t i : rows) {
+          const auto row {std::span {a.entries()}.subspan(i * a.columns(), a.columns())};
+          minor.insert(minor.end(), row.begin(), row.end());
+        }
+        const integer d {abs(determinant(matrix<integer> {a.columns(), a.columns(), std::move(minor), {}}))};
+        return detail::modular_hermite(a, d);
+      }
+    }
     return detail::hermite(a, false).form;
   }
 

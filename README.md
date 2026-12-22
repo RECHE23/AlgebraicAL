@@ -214,7 +214,8 @@ const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x
   `kernel` (a basis as columns), `inverse` and `solve` (`A · X = B`). Modulo a composite they work until a pivot is
   not a unit, which throws. `trace` and `characteristic_polynomial` (Berkowitz's algorithm, which divides nowhere)
   over every ring.
-- **Lattices over Z:** `hermite_form` (the row Hermite normal form, unique for a row lattice) and
+- **Lattices over Z:** `hermite_form` (the row Hermite normal form, unique for a row lattice; modular from 8
+  columns at full column rank, Domich, Kannan and Trotter's method, so its entries stay below a minor) and
   `hermite_with_transform` (with the unimodular `U`, `U · A = H`), `smith_form` (the invariant factors on the
   diagonal), and `lll` / `lll_with_transform`: Lenstra, Lenstra and Lovász's reduction in exact integer arithmetic
   (Cohen's integral algorithm), the same basis as the textbook algorithm on fractions for any `δ` in `(1/4, 1)`.

@@ -282,9 +282,18 @@ pivot rule) modulo composites.
 The lattice reductions over Z are sequences of unimodular row operations. The Hermite normal form folds the rows
 below each pivot into it by the transform `(s, t; −y/g, x/g)` of Bézout's coefficients, of determinant 1, then
 reduces the rows above modulo the positive pivot; the same operations on the identity give `U` with `U · A = H`. The
-form is unique, so equal forms mean equal lattices, which the tests and the fuzzing use to check LLL; the entries of
-the rows below a pivot are not reduced on the way (a modular algorithm, Domich, Kannan and Trotter's, will bound them
-by the determinant). The Smith form alternates the Hermite forms of the matrix and of its transpose until it is
+form is unique, so equal forms mean equal lattices, which the tests and the fuzzing use to check LLL. The entries of
+the rows below a pivot are not reduced on the way, and they explode: 38 s for a random 35 × 30 matrix of 8-bit
+entries whose form has 1-bit entries. So a matrix of full column rank `n` from 8 columns takes Domich, Kannan and
+Trotter's modular method (Cohen's algorithm 2.4.8, by rows): `n` rows independent modulo the first prime below 2^62
+(Gaussian elimination on words that records its pivot rows; independent modulo a prime means independent over Q)
+give a nonzero minor `D`, the multimodular determinant, a multiple of the lattice's determinant, so the lattice holds
+`D · Zⁿ` and every operation can be taken modulo `R = D`. Each pivot row, once the rows below are folded into it,
+is multiplied by the Bézout coefficient of its pivot against `R`, which makes the pivot `g = gcd(pivot, R)` (`R`
+itself when the pivot vanishes modulo `R`), and `R ← R / g` for the next columns; the rows above are reduced at the
+end. The entries stay below `D`: that 35 × 30 matrix takes 7 ms, 100 × 100 1.4 s. A rank-deficient or wide
+matrix, or one whose rank drops modulo that prime, takes the classical elimination, so the form is always exact.
+The Smith form alternates the Hermite forms of the matrix and of its transpose until it is
 diagonal, then replaces each pair of diagonal entries by their gcd and lcm. LLL is Cohen's integral version
 (algorithm 2.6.7): the Gram determinants `d_i` and `λ_{k,j} = d_{j+1} · μ_{k,j}` stay integers, every division is
 exact, and the size reductions round `μ` to `⌊μ + 1/2⌋` exactly; it makes the exchanges and reductions of the
@@ -294,8 +303,7 @@ SymPy's code with that rounding made exact. The characteristic polynomial is Ber
 `det(x·I − A)` is a lower triangular Toeplitz matrix (first column `1, −a, −R·C, −R·A₁·C, …`) times the coefficients
 of `det(x·I − A₁)`, from the last diagonal entry up, `O(n⁴)` ring operations and no division, so one code serves Z,
 Q and every `Z/nZ`, and the polynomial of an image is the image of the polynomial (which the fuzzing uses modulo
-composites). Next: the modular Hermite form and LLL on floating-point Gram–Schmidt for
-large dimensions.
+composites). Next: LLL on floating-point Gram–Schmidt for large dimensions.
 
 ### Later layers, in order
 
@@ -306,8 +314,8 @@ large dimensions.
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
-3. `matrix`: the modular Hermite form, floating-point LLL (the dense type over Z, Q and GF(p), Bareiss's and the
-   multimodular determinant, the rank, the reduced row echelon form, the kernel, the inverse, the solution of
+3. `matrix`: floating-point LLL (the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant,
+   the modular Hermite form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of
    systems, the characteristic polynomial, the Hermite and Smith forms and exact LLL are in).
 4. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.

@@ -403,12 +403,16 @@ def lattice_matrix(rng, rows, columns):
 def lattice_case(rng, op):
     ring = Ring("Z")
     if op == "hnf":
-        a = random_matrix(rng, ring, rng.randint(0, 6),
-                          rng.randint(0, 6))
+        if rng.random() < 0.3:  # the modular method: at least 8 columns, at least as many rows
+            columns = rng.randint(8, 12)
+            a = random_matrix(rng, ring, columns + rng.randint(0, 3), columns)
+        else:
+            a = random_matrix(rng, ring, rng.randint(0, 6), rng.randint(0, 6))
         a = (a[0], a[1], [x % 2**20 - 2**19 if abs(x) > 2**20 else x for x in a[2]])
         return f"hnf Z {write(ring, a)}", Reduction(ring, a, write(ring, hermite_reference(a)))
     if op == "smith":
-        a = random_matrix(rng, ring, rng.randint(0, 5), rng.randint(0, 5))
+        size = rng.randint(8, 10) if rng.random() < 0.2 else None
+        a = random_matrix(rng, ring, size or rng.randint(0, 5), size or rng.randint(0, 5))
         a = (a[0], a[1], [x % 2**12 - 2**11 if abs(x) > 2**12 else x for x in a[2]])
         rows, columns = a[0], a[1]
         factors = [abs(int(f)) for f in invariant_factors(Ring("Z").dm(a).to_Matrix())] if rows and columns else []

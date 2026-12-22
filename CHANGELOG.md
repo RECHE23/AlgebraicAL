@@ -40,6 +40,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   CRT until the primes' product exceeds twice Hadamard's bound, so exact. 100 × 100 with 64-bit entries: 0.086 s
   against Bareiss's 1.4 s; 200 × 200: 1.2 s against 36 s. Fuzzed against SymPy at orders 16 to 24.
 
+- **The modular Hermite form** (Domich, Kannan and Trotter; Cohen's algorithm 2.4.8 by rows), which `hermite_form`
+  and so `smith_form` take for a matrix of full column rank from 8 columns: a nonzero minor `D` (rows independent
+  modulo a prime, their multimodular determinant) bounds every entry. A random 35 × 30 matrix: 7 ms against the
+  classical elimination's 38 s; 100 × 100 in 1.4 s. Fuzzed against the reference at 8 to 12 columns.
+
 ### Changed
 
 - Python: a polynomial division by zero raises `ZeroDivisionError` (was `ValueError`).

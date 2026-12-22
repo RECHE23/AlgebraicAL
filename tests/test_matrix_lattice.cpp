@@ -160,6 +160,52 @@ TEST(matrix_lattice_hermite)
   EXPECT(hermite_with_transform(imatrix(0, 3)).transform == imatrix {});
 }
 
+TEST(matrix_lattice_modular_hermite)
+{
+  // From 8 columns, a matrix of full column rank takes the modular method: the same form as the classical
+  // elimination, on square and tall matrices, small and large entries; rank-deficient ones take the classical.
+  namespace detail = algebraical::detail;
+  algebraical::splitmix64 rng {20261223};
+  for (int round {0}; round < 120; ++round) {
+    const std::size_t n {8 + below(rng, 5)};
+    const std::size_t m {n + below(rng, 4)};
+    const std::size_t r {round % 10 == 0 ? n - 1 - below(rng, 3) : n};
+    const imatrix     a {random_matrix(rng, m, n, r, round % 3 == 0 ? 40U : 6U)};
+    EXPECT_EQ(hermite_form(a), detail::hermite(a, false).form);
+  }
+  // A wide matrix (fewer rows than columns) has no full column rank: the classical elimination.
+  const imatrix wide {random_matrix(rng, 5, 9, 5, 8)};
+  EXPECT_EQ(hermite_form(wide), detail::hermite(wide, false).form);
+  // An unlucky prime: the identity with one diagonal entry the first prime is regular, but singular modulo that
+  // prime, so the classical elimination serves.
+  const algebraical::limb p {detail::determinant_prime_below(detail::determinant_prime_start + 1)};
+  std::vector<integer>    unlucky(64);
+  for (std::size_t k {0}; k < 8; ++k) {
+    unlucky[(k * 8) + k] = integer {1};
+  }
+  unlucky[0] = integer {p};
+  const imatrix u {8, 8, unlucky, {}};
+  EXPECT(detail::independent_rows(u).empty());
+  EXPECT_EQ(hermite_form(u), detail::hermite(u, false).form);
+  // A lattice whose determinant is far below the minor's: 2·I and a row of ones.
+  constexpr std::size_t width {8};
+  std::vector<integer>  sparse(9 * width);
+  for (std::size_t k {0}; k < width; ++k) {
+    sparse[(k * width) + k] = integer {2};
+    sparse[(8 * width) + k] = integer {1};
+  }
+  const imatrix s {9, 8, sparse, {}};
+  EXPECT_EQ(hermite_form(s), detail::hermite(s, false).form);
+  // The Smith form, through Hermite forms of 9 × 9 matrices: the product of its diagonal is |det|.
+  const imatrix big     {random_matrix(rng, 9, 9, 9, 8)};
+  const imatrix smith   {smith_form(big)};
+  integer       product {1};
+  for (std::size_t k {0}; k < 9; ++k) {
+    product *= smith(k, k);
+  }
+  EXPECT_EQ(product, abs(determinant(big)));
+}
+
 TEST(matrix_lattice_smith)
 {
   algebraical::splitmix64 rng {22};
