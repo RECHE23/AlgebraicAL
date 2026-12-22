@@ -1,0 +1,33 @@
+name: Fuzz (long)
+
+# Every layer's comparative fuzzing, long: 20000 cases per layer from a fresh seed each week (make fuzz-long), printed
+# so that a disagreement can be replayed with make fuzz SEED=… ITERATIONS=…. The release's quality step runs the same
+# target locally.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: 'Cases per layer'
+        default: '20000'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz-long:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: The oracles (SymPy for the number-theory and matrix layers)
+        run: python -m pip install --quiet sympy
+      - name: The long comparative fuzzing
+        env:
+          ITERATIONS: ${{ inputs.iterations || '20000' }}
+        run: make fuzz-long PYTHON=python CXX=g++-14 ITERATIONS="$ITERATIONS"
