@@ -289,4 +289,12 @@ TEST(integer_functions_factorial_and_binomial)
   EXPECT_EQ(algebraical::binomial(100, 50).to_string(), "100891344545564193334812497256");
   EXPECT_EQ(algebraical::binomial(300, 150), algebraical::factorial(300) / (algebraical::factorial(150) *
                                                                             algebraical::factorial(150)));
+  // The largest n: the factors run up to 2^64 − 1 without wrapping. C(m, 2) = m (m − 1) / 2.
+  constexpr std::uint64_t top {~std::uint64_t {0}};
+  EXPECT_EQ(algebraical::binomial(top, 2), integer {top} *integer {top - 1} / 2);
+  EXPECT_EQ(algebraical::binomial(top, top - 1), integer {top});
+  EXPECT_EQ(algebraical::binomial(top, top), 1);
+  // Pascal's rule on a coefficient of thousands of limbs, the products packed over many words.
+  EXPECT_EQ(algebraical::binomial(20001, 7000), algebraical::binomial(20000, 6999) + algebraical::binomial(20000, 7000));
+  static_assert(algebraical::binomial(30, 15) == 155117520);
 }

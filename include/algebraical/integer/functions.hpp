@@ -1222,6 +1222,37 @@ namespace algebraical {
       const std::size_t middle {first + ((last - first) / 2)};
       return product_tree(factors, first, middle) * product_tree(factors, middle, last);
     }
+
+    //! \brief Half the limbs a `std::vector` can hold, the size past which `pow` and `factorial` refuse.
+    //! \return It.
+    [[nodiscard]] constexpr std::uint64_t result_capacity() noexcept
+    {
+      return static_cast<std::uint64_t>(std::vector<limb> {}.max_size() / 2);
+    }
+
+    /*!
+     * \brief The product of the `count` consecutive integers from `first`: packed into words while their product
+     *        fits, then multiplied by halving.
+     * \param[in] first The first factor, positive. \param[in] count The factors' count, `first + count − 1` at most
+     *        `2^64 − 1`.
+     * \return The product; 1 for no factor.
+     */
+    [[nodiscard]] constexpr integer consecutive_product(std::uint64_t first,
+                                                        std::uint64_t count)
+    {
+      std::vector<limb> factors;
+      limb              word {1};
+      for (std::uint64_t j {0}; j < count; ++j) { // counted, so that a last factor of 2^64 − 1 does not wrap
+        const std::uint64_t i {first + j};
+        if (mul_wide(word, i).high != 0) {
+          factors.push_back(word);
+          word = 1;
+        }
+        word *= i;
+      }
+      factors.push_back(word);
+      return product_tree(factors, 0, factors.size());
+    }
   } // namespace detail
 
   /*!
@@ -1234,29 +1265,21 @@ namespace algebraical {
   {
     // n! >= (n / e)^n, so it has at least n · (bit_width(n) − 3) bits; refused past half the limbs a vector can hold,
     // as pow refuses, which also keeps the loop below from wrapping at the largest n.
-    const auto          width    {static_cast<std::uint64_t>(std::bit_width(n))};
-    const std::uint64_t capacity {static_cast<std::uint64_t>(std::vector<limb> {}.max_size() / 2)};
-    if (width > 4 && n / limb_bits > capacity / (width - 3)) {
+    const auto width {static_cast<std::uint64_t>(std::bit_width(n))};
+    if (width > 4 && n / limb_bits > detail::result_capacity() / (width - 3)) {
       throw std::length_error {"factorial: the factorial is too large"};
     }
-    std::vector<limb> factors;
-    limb              word {1};
-    for (std::uint64_t i {2}; i <= n; ++i) {
-      if (mul_wide(word, i).high != 0) {
-        factors.push_back(word);
-        word = 1;
-      }
-      word *= i;
-    }
-    factors.push_back(word);
-    return detail::product_tree(factors, 0, factors.size());
+    return detail::consecutive_product(1, n);
   }
 
   /*!
-   * \brief The binomial coefficient `C(n, k)`, 0 for `k > n`, by the exact products `C(n, i) = C(n, i - 1) ·
-   *        (n - i + 1) / i`.
+   * \brief The binomial coefficient `C(n, k)`, 0 for `k > n`: the product of the `s = min(k, n − k)` largest
+   *        factors of `n!` divided by `s!`, both by halving.
    * \param[in] n,k The arguments.
-   * \return The coefficient.
+   * \return The coefficient, below `2^n`: on a 64-bit target it always fits a vector's size, so it needs no guard
+   *         as `factorial` and `pow` have; memory runs out first (`std::bad_alloc`).
+   * \throws std::length_error on a 32-bit target, from `std::vector`, when the coefficient has more limbs than one can
+   *         hold.
    */
   [[nodiscard]] constexpr integer binomial(std::uint64_t n,
                                            std::uint64_t k)
@@ -1265,12 +1288,7 @@ namespace algebraical {
       return integer {};
     }
     const std::uint64_t smaller {k < n - k ? k : n - k};
-    integer             result  {1};
-    for (std::uint64_t i {1}; i <= smaller; ++i) {
-      result *= integer {n - smaller + i};
-      result /= integer {i};
-    }
-    return result;
+    return detail::consecutive_product(n - smaller + 1, smaller) / factorial(smaller);
   }
 } // namespace algebraical
 
