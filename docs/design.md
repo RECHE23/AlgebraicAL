@@ -56,7 +56,7 @@ license, and **usable during compilation**. A factorisation, a resultant or a Gr
 | `integer` | `algebraical`, `algebraical::natural` | GMP's `mpn` and `mpz` | CPython `int` |
 | `ntheory` | `algebraical::ntheory` | PARI, FLINT | SymPy, CPython |
 | `rational` | `algebraical` | GMP's `mpq` | `fractions.Fraction` |
-| `real` | `algebraical::real` | MPFR, Arb | mpmath at higher precision |
+| `real` | `algebraical::real` | MPFR, Arb | exact reference on fractions, mpmath |
 | `field` | `algebraical` | FLINT, NTL | SymPy, brute force for small moduli |
 | `poly` | `algebraical` | FLINT, NTL | SymPy, references for composite moduli |
 | `matrix` | `algebraical` | FLINT, LinBox | SymPy |
@@ -341,6 +341,34 @@ q-ary lattice 1.7 s against 3.5 s, and van Hoeij's lattices on SD6, the degree-6
 against 2.1 s for its whole factorisation. On a knapsack lattice the exact reduction is as fast (its Gram
 determinants stay the size of the weights, while a 63-bit pass needs several rounds to reduce a 400-bit `μ`).
 
+### `real`
+
+`bigfloat` is MPFR's model on the library's `integer`: a value is NaN, ±∞, ±0, or `±m · 2^e` with `m` odd (so each
+value has one representation and equality is that of the fields), and carries its precision, 1 to 2^31 − 1 bits. An
+operation takes the precision of its result and a rounding mode: the five of IEEE 754 (ties to even, ties away,
+toward zero, toward +∞, toward −∞) and MPFR's away from zero. Each result is the exact one rounded once: the product
+is exact before its rounding, the quotient and the square root are computed to `p + 1` bits with a sticky bit (the
+remainder's), and a sum whose smaller term lies more than `p + 3` bits below the larger keeps of it only its leading
+bits and a sticky bit, so that an addend 2^1000000 times smaller costs nothing. The special values follow IEEE 754
+(`∞ − ∞`, `0 · ∞`, `0 / 0` and `√−x` are NaN; `x / 0` is an infinity; an exact zero sum is +0 but −0 toward −∞).
+The position of the leading bit is held within ±2^61, so exponent sums never overflow `std::int64_t`; a result past
+it throws `std::range_error` rather than giving an infinity, since a precision chosen per value has no fixed
+largest number to overflow to.
+
+The decimal conversions are correctly rounded. Reading `d · 10^k` is exact while `10^|k|` is small against the
+precision (a product, or one division with a sticky bit); farther out, Ziv's loop computes `10^|k|` by squarings
+rounded in a known direction to a working precision, which brackets the result, and doubles the working precision
+until both ends of the bracket round to the same value. Writing takes the leading digit's position from the leading
+bit's, `⌊(t + 1/2) · log10 2⌋` corrected by one either way, and as many digits as a read-back needs, `⌈p · log10 2⌉ +
+1`, or as asked, rounded in the mode, through the same machinery. The conversion from `double` is exact (its bits
+decoded by `std::bit_cast`, so during compilation too), the one to `double` rounds to nearest even with the
+subnormals and the overflow to an infinity.
+
+Measured nothing yet against MPFR: this first part is for correctness, and checked by the fuzzer against an exact
+reference (the result computed on fractions and rounded by the definition of the mode) and against mpmath's `libmp`
+in the four modes it shares. Next: the elementary functions (`exp`, `log`, the trigonometric functions, `π`), with
+Ziv's loop on error bounds, then midpoint-radius balls.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
@@ -354,8 +382,9 @@ determinants stay the size of the weights, while a 63-bit pass needs several rou
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
-   elementary functions, and midpoint-radius balls that carry a proven error bound.
+4. `real`: correctly rounded elementary functions, then midpoint-radius balls that carry a proven error bound (binary
+   floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square root and the
+   conversions are in).
 
 ## The constexpr contract
 

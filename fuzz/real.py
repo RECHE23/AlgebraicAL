@@ -1,0 +1,515 @@
+"""Comparative fuzzing of AlgebraicAL's real layer against an exact reference written here, and against mpmath.
+
+Each case is one line of fuzz/real_driver.cpp's format (see the comment at the top of that file). The reference
+computes each result exactly, with integers and fractions.Fraction, and rounds it once by the definition of the mode;
+mpmath (libmp's mpf_add, mpf_mul, mpf_div, mpf_sqrt at the same precision) checks the same results in the four
+directed modes and to nearest where it has them. The operands are random and adversarial: mantissas of 1 to 300 bits,
+precisions of 1 to 300 bits, exponents far apart (the sum's sticky bit), exact cancellations, ties of every mode
+(values one bit past the precision, half-integers), the special values, rationals with odd and power-of-two
+denominators, decimal text with and without point and exponent (exponents far out read through Ziv's loop, checked by
+their round trip), doubles of every kind (subnormal, near the overflow, ties between two doubles), and exponents near
+±2^61 for the range errors.
+
+The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
+then exits with status 1:
+
+    python3 fuzz/real.py --driver build/fuzz/fuzz/real_driver --seed S --iterations N
+"""
+import argparse
+import math
+import random
+import struct
+import subprocess
+import sys
+from fractions import Fraction
+
+try:
+    from mpmath import libmp
+except ImportError:  # mpmath is optional: the exact reference stands alone
+    libmp = None
+
+MODES = ["ne", "na", "tz", "tp", "tn", "az"]
+LIMIT = 2 ** 61
+NAN = ("nan",)
+RANGE = "error: range"
+DOMAIN = "error: domain"
+MPMATH_MODES = {"ne": "n", "tz": "d", "tp": "c", "tn": "f", "az": "u"}
+
+
+class Range(Exception):
+    """A finite result whose leading bit lies beyond ±2^61."""
+
+
+def inf(neg):
+    return ("inf", neg)
+
+
+def zero(neg):
+    return ("zero", neg)
+
+
+def fin(neg, m, e):
+    """±m·2^e canonical: m odd and positive."""
+    shift = (m & -m).bit_length() - 1
+    m >>= shift
+    e += shift
+    if abs(e + m.bit_length() - 1) > LIMIT:
+        raise Range
+    return ("fin", neg, m, e)
+
+
+def text(v):
+    if v[0] == "nan":
+        return "nan"
+    if v[0] == "inf":
+        return "-inf" if v[1] else "inf"
+    if v[0] == "zero":
+        return "-0" if v[1] else "0"
+    return f"{'-' if v[1] else ''}{v[2]}:{v[3]}"
+
+
+def carries(mode, neg, odd, above, tie, inexact):
+    if mode == "ne":
+        return above or (tie and odd)
+    if mode == "na":
+        return above or tie
+    if mode == "tz":
+        return False
+    if mode == "tp":
+        return inexact and not neg
+    if mode == "tn":
+        return inexact and neg
+    return inexact
+
+
+def round_int(neg, n, e, p, mode):
+    """±n·2^e, n > 0 an integer, rounded to p bits."""
+    lowest = e + n.bit_length() - p
+    if e >= lowest:
+        return fin(neg, n, e)
+    shift = lowest - e
+    q = n >> shift
+    r = n - (q << shift)
+    half = 1 << (shift - 1)
+    q += carries(mode, neg, q & 1, r > half, r == half, r != 0)
+    return fin(neg, q, lowest)
+
+
+def floor_log2(a):
+    """⌊log2 a⌋ for a positive Fraction."""
+    t = a.numerator.bit_length() - a.denominator.bit_length()
+    return t if a >= Fraction(2) ** t else t - 1
+
+
+def round_fraction(neg, a, p, mode):
+    """±a, a > 0 a Fraction, rounded to p bits."""
+    lowest = floor_log2(a) - p + 1
+    scaled = a / Fraction(2) ** lowest
+    q = scaled.numerator // scaled.denominator
+    r = scaled - q
+    q += carries(mode, neg, q & 1, r > Fraction(1, 2), r == Fraction(1, 2), r != 0)
+    return fin(neg, q, lowest)
+
+
+def value(v):
+    """The exact Fraction of a finite value."""
+    if v[0] == "zero":
+        return Fraction(0)
+    x = Fraction(v[2]) * Fraction(2) ** v[3]
+    return -x if v[1] else x
+
+
+def from_fraction(x, p, mode, zero_neg=False):
+    if x == 0:
+        return zero(zero_neg)
+    return round_fraction(x < 0, abs(x), p, mode)
+
+
+def ref_round(x, p, mode):
+    if x[0] != "fin":
+        return x
+    return round_int(x[1], x[2], x[3], p, mode)
+
+
+def ref_add(x, y, p, mode):
+    if x[0] == "nan" or y[0] == "nan" or (x[0] == "inf" and y[0] == "inf" and x[1] != y[1]):
+        return NAN
+    if x[0] == "inf" or y[0] == "inf":
+        return x if x[0] == "inf" else y
+    if x[0] == "zero" and y[0] == "zero":
+        return zero(x[1] if x[1] == y[1] else mode == "tn")
+    s = value(x) + value(y)
+    if s == 0 and x[0] == "fin" and y[0] == "fin":
+        return zero(mode == "tn")
+    if x[0] == "zero" or y[0] == "zero":
+        return ref_round(y if x[0] == "zero" else x, p, mode)
+    return from_fraction(s, p, mode)
+
+
+def negate(x):
+    if x[0] == "nan":
+        return x
+    if x[0] == "fin":
+        return ("fin", not x[1], x[2], x[3])
+    return (x[0], not x[1])
+
+
+def ref_mul(x, y, p, mode):
+    neg = x[1] != y[1] if x[0] != "nan" and y[0] != "nan" else False
+    if x[0] == "nan" or y[0] == "nan" or {x[0], y[0]} == {"inf", "zero"}:
+        return NAN
+    if x[0] == "inf" or y[0] == "inf":
+        return inf(neg)
+    if x[0] == "zero" or y[0] == "zero":
+        return zero(neg)
+    return round_int(neg, x[2] * y[2], x[3] + y[3], p, mode)
+
+
+def ref_div(x, y, p, mode):
+    if x[0] == "nan" or y[0] == "nan" or (x[0] == y[0] and x[0] in ("inf", "zero")):
+        return NAN
+    neg = x[1] != y[1]
+    if x[0] == "inf" or y[0] == "zero":
+        return inf(neg)
+    if x[0] == "zero" or y[0] == "inf":
+        return zero(neg)
+    return round_fraction(neg, abs(value(x) / value(y)), p, mode)
+
+
+def ref_sqrt(x, p, mode):
+    if x[0] == "nan" or (x[0] != "zero" and x[1]):
+        return NAN
+    if x[0] in ("inf", "zero"):
+        return x
+    a = value(x)
+    lowest = floor_log2(a) // 2 - p + 1
+    b = a / Fraction(4) ** lowest
+    q = math.isqrt(b.numerator * b.denominator) // b.denominator
+    mid = (Fraction(2 * q + 1, 2)) ** 2
+    q += carries(mode, False, q & 1, b > mid, b == mid, b != q * q)
+    return fin(False, q, lowest)
+
+
+def digits_of(x, d, mode):
+    """The library's decimal text of a finite nonzero exact value: k from the leading digit, then d digits."""
+    neg, a = x < 0, abs(x)
+    k = math.floor(math.log10(a.numerator) - math.log10(a.denominator)) if a.denominator < 10 ** 300 else 0
+    while Fraction(10) ** k > a:
+        k -= 1
+    while Fraction(10) ** (k + 1) <= a:
+        k += 1
+    scaled = a * Fraction(10) ** (d - 1 - k)
+    q = scaled.numerator // scaled.denominator
+    r = scaled - q
+    q += carries(mode, neg, q & 1, r > Fraction(1, 2), r == Fraction(1, 2), r != 0)
+    if q == 10 ** d:
+        q, k = 10 ** (d - 1), k + 1
+    s = str(q).rstrip("0") or "0"
+    body = s[0] + ("." + s[1:] if len(s) > 1 else "")
+    return f"{'-' if neg else ''}{body}e{k}"
+
+
+def ref_str(x, p, d, mode):
+    if x[0] == "nan":
+        return "nan"
+    if x[0] == "inf":
+        return "-inf" if x[1] else "inf"
+    if x[0] == "zero":
+        return "-0" if x[1] else "0"
+    return digits_of(value(x), d or ((p * 1234 + 4095) // 4096) + 1, mode)
+
+
+def ref_double(x):
+    if x[0] == "nan":
+        return None
+    if x[0] == "inf":
+        f = -math.inf if x[1] else math.inf
+    elif x[0] == "zero":
+        f = -0.0 if x[1] else 0.0
+    else:
+        top = x[3] + x[2].bit_length() - 1
+        if top > 1100:
+            f = -math.inf if x[1] else math.inf
+        elif top < -1100:
+            f = -0.0 if x[1] else 0.0
+        else:
+            try:
+                f = float(value(x))
+            except OverflowError:
+                f = -math.inf if x[1] else math.inf
+            if f == 0:
+                f = -0.0 if x[1] else 0.0
+    return struct.pack(">d", f).hex()
+
+
+def ref_toint(x, mode):
+    if x[0] in ("nan", "inf"):
+        return DOMAIN
+    if x[0] == "zero":
+        return "0"
+    a = abs(value(x))
+    q = a.numerator // a.denominator
+    r = a - q
+    q += carries(mode, x[1], q & 1, r > Fraction(1, 2), r == Fraction(1, 2), r != 0)
+    return str(-q if x[1] else q)
+
+
+def ref_cmp(x, y):
+    if x[0] == "nan" or y[0] == "nan":
+        return "u"
+
+    def key(v):
+        if v[0] == "inf":
+            return (-2 if v[1] else 2, 0)
+        return (0, value(v))
+    a, b = key(x), key(y)
+    return "<" if a < b else ">" if a > b else "="
+
+
+def checked(f, *args):
+    try:
+        return text(f(*args))
+    except Range:
+        return RANGE
+
+
+# Generation.
+
+def mantissa(rng, bits=None):
+    bits = bits or rng.choice([1, 2, 3, 8, 24, 53, 54, 64, 100, 200, 300])
+    m = rng.getrandbits(bits) | (1 << (bits - 1))
+    return m if rng.random() < 0.7 else m | 1
+
+
+def operand(rng, exponent_span=300):
+    roll = rng.random()
+    if roll < 0.03:
+        return NAN
+    if roll < 0.07:
+        return inf(rng.random() < 0.5)
+    if roll < 0.12:
+        return zero(rng.random() < 0.5)
+    m = mantissa(rng)
+    e = rng.randint(-exponent_span, exponent_span) - m.bit_length() // 2
+    return fin(rng.random() < 0.4, m, e)
+
+
+def operand_text(x):
+    return text(x)
+
+
+def precision(rng):
+    return rng.choice([1, 2, 3, 5, 10, 24, 53, 64, 100, 113, 200, 300])
+
+
+def near_tie(rng, p):
+    """A value one bit past p bits: a tie, or just off one."""
+    m = (mantissa(rng, p) << 1) | 1
+    m = (m << rng.choice([0, 0, 3])) + rng.choice([0, 0, 1, -1]) if rng.random() < 0.5 else m
+    return fin(rng.random() < 0.5, max(m, 1), rng.randint(-60, 60))
+
+
+def mp(x):
+    if x[0] == "nan":
+        return libmp.fnan
+    if x[0] == "inf":
+        return libmp.fninf if x[1] else libmp.finf
+    if x[0] == "zero":
+        return libmp.fzero
+    return libmp.from_man_exp(-x[2] if x[1] else x[2], x[3])
+
+
+def check_mpmath(op, p, mode, x, y, expected):
+    """mpmath's answer, where it has the mode and the case is finite and nonzero, must agree."""
+    if libmp is None or mode not in MPMATH_MODES or expected in (RANGE,):
+        return True
+    if any(v[0] != "fin" for v in (x, y) if v is not None) or expected in ("nan", "inf", "-inf", "0", "-0"):
+        return True
+    rnd = MPMATH_MODES[mode]
+    if op == "add":
+        r = libmp.mpf_add(mp(x), mp(y), p, rnd)
+    elif op == "sub":
+        r = libmp.mpf_sub(mp(x), mp(y), p, rnd)
+    elif op == "mul":
+        r = libmp.mpf_mul(mp(x), mp(y), p, rnd)
+    elif op == "div":
+        r = libmp.mpf_div(mp(x), mp(y), p, rnd)
+    else:
+        r = libmp.mpf_sqrt(mp(x), p, rnd)
+    sign, man, exp, _ = r
+    return expected == f"{'-' if sign else ''}{man}:{exp}"
+
+
+def make_case(rng):
+    op = rng.choice(["add", "add", "sub", "mul", "mul", "div", "div", "sqrt", "sqrt", "round", "rat", "dec", "dec",
+                     "str", "str", "todouble", "fromdouble", "toint", "cmp", "range"])
+    p = precision(rng)
+    mode = rng.choice(MODES)
+    if op in ("add", "sub", "mul", "div"):
+        x = operand(rng)
+        if rng.random() < 0.15:  # far apart: b only as a sticky bit
+            y = fin(rng.random() < 0.5, mantissa(rng), (x[3] if x[0] == "fin" else 0) - rng.randint(300, 4000))
+        elif rng.random() < 0.15 and x[0] == "fin":  # an exact cancellation, or nearly
+            y = negate(x) if op == "add" else x
+            if rng.random() < 0.5:
+                y = fin(y[1], y[2] + rng.choice([1, 2]), y[3])
+        elif rng.random() < 0.2:
+            y = near_tie(rng, p)
+        else:
+            y = operand(rng)
+        f = {"add": ref_add, "sub": lambda a, b, q, r: ref_add(a, negate(b), q, r), "mul": ref_mul, "div": ref_div}[op]
+        expected = checked(f, x, y, p, mode)
+        return f"{op} {p} {mode} {text(x)} {text(y)}", ("mp", op, p, mode, x, y, expected)
+    if op in ("sqrt", "round"):
+        x = near_tie(rng, p) if op == "round" and rng.random() < 0.5 else operand(rng)
+        if op == "sqrt" and rng.random() < 0.2 and x[0] == "fin":  # perfect squares and their neighbours
+            x = fin(False, x[2] * x[2] + rng.choice([0, 0, 1, -1]) or 1, 2 * x[3])
+        expected = checked(ref_sqrt if op == "sqrt" else ref_round, x, p, mode)
+        return f"{op} {p} {mode} {text(x)}", ("mp", op, p, mode, x, None, expected) if op == "sqrt" else expected
+    if op == "rat":
+        n = rng.randint(-(2 ** rng.choice([1, 10, 64, 200])), 2 ** rng.choice([1, 10, 64, 200]))
+        d = rng.choice([1, 3, 10, 2 ** rng.randint(0, 80), rng.randint(1, 2 ** rng.choice([8, 64, 200]))])
+        return f"rat {p} {mode} {n} {d}", checked(from_fraction, Fraction(n, d), p, mode)
+    if op == "dec":
+        return decimal_case(rng, p, mode)
+    if op == "str":
+        if rng.random() < 0.15:  # far out, through Ziv's loop: the text must read back as the value
+            x = fin(rng.random() < 0.5, mantissa(rng, min(p, 64)), rng.choice([1, -1]) * rng.randint(10 ** 5, 10 ** 12))
+            return f"str {p} 0 ne {text(x)}", ("readback", p, text(x))
+        x = operand(rng, 1500)
+        if x[0] == "fin" and x[2].bit_length() > p:
+            x = ref_round(x, p, "ne")
+        d = rng.choice([0, 0, 1, 2, 5, 17, 40])
+        return f"str {p} {d} {mode} {text(x)}", ref_str(x, p, d, mode)
+    if op == "todouble":
+        x = operand(rng, 1100) if rng.random() < 0.7 else fin(rng.random() < 0.5, mantissa(rng), rng.randint(-1140, -1060))
+        return f"todouble {text(x)}", ("double", ref_double(x))
+    if op == "fromdouble":
+        roll = rng.random()
+        if roll < 0.2:
+            bits = rng.getrandbits(52) | (rng.getrandbits(1) << 63)  # subnormal or zero
+        elif roll < 0.3:
+            bits = (0x7FF << 52) | (rng.getrandbits(52) if rng.random() < 0.5 else 0) | (rng.getrandbits(1) << 63)
+        else:
+            bits = rng.getrandbits(64)
+        f = struct.unpack(">d", bits.to_bytes(8, "big"))[0]
+        if math.isnan(f):
+            expected = "nan"
+        elif math.isinf(f):
+            expected = "-inf" if f < 0 else "inf"
+        elif f == 0:
+            expected = "-0" if math.copysign(1, f) < 0 else "0"
+        else:
+            expected = checked(from_fraction, Fraction(f), p, mode)
+        return f"fromdouble {p} {mode} {bits:016x}", expected
+    if op == "toint":
+        x = near_tie(rng, 4) if rng.random() < 0.4 else operand(rng, 80)
+        return f"toint {mode} {text(x)}", ref_toint(x, mode)
+    if op == "cmp":
+        x = operand(rng)
+        y = x if rng.random() < 0.2 else (negate(x) if rng.random() < 0.1 else operand(rng))
+        return f"cmp {text(x)} {text(y)}", ref_cmp(x, y)
+    # Exponents near ±2^61: a product past the range throws, one inside is exact.
+    big = LIMIT - rng.randint(0, 10)
+    x = fin(False, mantissa(rng, 8), big // 2)
+    y = fin(rng.random() < 0.5, mantissa(rng, 8), big // 2 + rng.choice([-20, -9, -8, 20]))
+    return f"mul {p} {mode} {text(x)} {text(y)}", checked(ref_mul, x, y, p, mode)
+
+
+def decimal_case(rng, p, mode):
+    sign = rng.choice(["", "", "-", "+"])
+    if rng.random() < 0.08:
+        word = rng.choice(["inf", "Infinity", "NaN", "INF"])
+        expected = "nan" if word.lower() == "nan" else ("-inf" if sign == "-" else "inf")
+        return f"dec {p} {mode} {sign}{word}", expected
+    whole = str(rng.randint(0, 10 ** rng.choice([1, 3, 20, 60])))
+    frac = str(rng.randint(0, 10 ** rng.choice([0, 1, 5, 30]))) if rng.random() < 0.6 else None
+    far = rng.random() < 0.15
+    e = rng.choice([10 ** 6, 10 ** 7, 123456789]) * rng.choice([1, -1]) if far else rng.randint(-400, 400)
+    body = whole + ("." + frac if frac is not None else "")
+    if rng.random() < 0.1:
+        body = "." + (frac or "5")
+    t = sign + body + (rng.choice(["e", "E"]) + str(e) if far or rng.random() < 0.7 else "")
+    if far:
+        return f"dec {p} {mode} {t}", ("roundtrip", p, mode, t)
+    digits = body.replace(".", "")
+    scale = len(body.split(".")[1]) if "." in body else 0
+    exponent = int(t.split("e")[-1].split("E")[-1]) if ("e" in t or "E" in t) else 0
+    x = Fraction(int(digits)) * Fraction(10) ** (exponent - scale)
+    return f"dec {p} {mode} {t}", checked(from_fraction, -x if sign == "-" else x, p, mode, sign == "-")
+
+
+def check(expected, got):
+    if isinstance(expected, str):
+        return expected == got
+    if expected[0] == "mp":
+        _, op, p, mode, x, y, value_text = expected
+        return value_text == got and check_mpmath(op, p, mode, x, y, got)
+    if expected[0] == "double":
+        return expected[1] == got if expected[1] is not None else got[3:] != "0000000000000" and got[:3] in ("7ff", "fff")
+    if expected[0] == "either":
+        return got == expected[1]
+    if expected[0] == "roundtrip":
+        return True  # checked by the round trip in a second pass
+    return True
+
+
+def run(driver, lines):
+    out = subprocess.run([driver], input="".join(line + "\n" for line in lines), capture_output=True, text=True,
+                         timeout=600)
+    return out.returncode, out.stdout.splitlines(), out.stderr
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--driver", required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--iterations", type=int, default=1000)
+    parser.add_argument("--batch", type=int, default=500)
+    args = parser.parse_args()
+    rng = random.Random(args.seed)
+    done = 0
+    while done < args.iterations:
+        cases = [make_case(rng) for _ in range(min(args.batch, args.iterations - done))]
+        try:
+            status, answers, errors = run(args.driver, [line for line, _ in cases])
+        except subprocess.TimeoutExpired:
+            print(f"fuzz/real.py: the driver timed out (seed {args.seed}, cases {done}..{done + len(cases)})")
+            return 1
+        if status != 0 or len(answers) != len(cases):
+            print(f"fuzz/real.py: the driver failed (status {status}, seed {args.seed}, cases from {done})")
+            print(errors[-2000:])
+            return 1
+        # Far decimal exponents: the value written back (enough digits, to nearest) must read as the same value.
+        trips = [(k, f"str {e[1]} 0 ne {got}") for k, ((_, e), got) in enumerate(zip(cases, answers))
+                 if not isinstance(e, str) and e[0] == "roundtrip" and not got.startswith("error")]
+        if trips:
+            _, written, _ = run(args.driver, [line for _, line in trips])
+            _, back, _ = run(args.driver, [f"dec {cases[k][1][1]} ne {w}" for (k, _), w in zip(trips, written)])
+            for (k, _), w, b in zip(trips, written, back):
+                if b != answers[k]:
+                    print(f"fuzz/real.py: ROUND TRIP (seed {args.seed}, case {done + k}): {cases[k][0]} -> "
+                          f"{answers[k]} -> {w} -> {b}")
+                    return 1
+        # Far decimal text written: read back at its precision, to nearest, it must be the value.
+        reads = [(k, e) for k, ((_, e), got) in enumerate(zip(cases, answers)) if not isinstance(e, str) and e[0] == "readback"]
+        if reads:
+            _, back, _ = run(args.driver, [f"dec {e[1]} ne {answers[k]}" for k, e in reads])
+            for (k, e), b in zip(reads, back):
+                if b != e[2]:
+                    print(f"fuzz/real.py: READ BACK (seed {args.seed}, case {done + k}): {cases[k][0]} -> {answers[k]} -> {b}")
+                    return 1
+        for k, ((line, expected), got) in enumerate(zip(cases, answers)):
+            if not check(expected, got):
+                print(f"fuzz/real.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
+                print(f"  case:     {line[:4000]}")
+                print(f"  expected: {str(expected)[:4000]}")
+                print(f"  got:      {got[:4000]}")
+                return 1
+        done += len(cases)
+    print(f"fuzz/real.py: {done} cases agree (seed {args.seed}{', mpmath too' if libmp else ''})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

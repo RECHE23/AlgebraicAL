@@ -23,6 +23,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   subresultant sequence at degrees 100 and 200, 2 to 5 times between 15 and 40. Tested against Euclid's over Q, during
   compilation, and fuzzed against SymPy.
 
+- **The real layer, its first part** (`real/value.hpp`, `algebraical::real::bigfloat`): binary floating-point numbers
+  with a precision chosen per value (1 to 2^31 − 1 bits), the special values of IEEE 754, and six rounding modes
+  (IEEE's five and away from zero). `add`, `sub`, `mul`, `div`, `sqrt` and `round` are correctly rounded, as MPFR's;
+  conversions from and to integers, rationals and doubles, and decimal text read and written correctly rounded however
+  far the exponent (Ziv's loop). Exponents within ±2^61, past which `std::range_error`. Tested to 100 % against an
+  exact reference on fractions, during compilation, and fuzzed against that reference and against mpmath.
+
 ### Changed
 
 - The word-sized arithmetic of the multimodular methods (Shoup's products, Garner's step, the primes below 2^62) is

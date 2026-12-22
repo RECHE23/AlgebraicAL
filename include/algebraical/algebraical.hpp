@@ -12,5 +12,6 @@
 #include "ntheory/ntheory.hpp"
 #include "poly/poly.hpp"
 #include "rational/rational.hpp"
+#include "real/real.hpp"
 
 #endif // ALGEBRAICAL_ALGEBRAICAL_HPP
