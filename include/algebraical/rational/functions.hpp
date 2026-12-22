@@ -34,7 +34,7 @@ namespace algebraical {
    * \param[in] base     The base.
    * \param[in] exponent The exponent.
    * \return The power, canonical without reduction (powers of coprime terms are coprime).
-   * \throws std::domain_error when `base` is zero and `exponent` negative.
+   * \throws algebraical::division_by_zero when `base` is zero and `exponent` negative.
    * \throws std::length_error when a term of the power is too large to hold.
    */
   [[nodiscard]] constexpr rational pow(const rational& base,
@@ -45,7 +45,8 @@ namespace algebraical {
       x = reciprocal(base);
     }
     const std::uint64_t n {exponent < 0 ? 0U - static_cast<std::uint64_t>(exponent) : static_cast<std::uint64_t>(exponent)};
-    return rational {pow(x.numerator(), n), pow(x.denominator(), n)};
+    // The reciprocal's denominator is positive, so the terms' powers are canonical as they stand.
+    return rational {rational::canonical_tag {}, pow(x.numerator(), n), pow(x.denominator(), n)};
   }
 
   //! \brief The largest integer not above `x`. \param[in] x The value. \return `⌊x⌋`.

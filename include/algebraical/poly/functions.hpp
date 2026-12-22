@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/error.hpp"
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
@@ -130,7 +131,7 @@ namespace algebraical {
   {
     a.same_ring(b);
     if (b.is_zero()) {
-      throw std::domain_error {"polynomial: division by zero"};
+      throw division_by_zero {"polynomial: division by zero"};
     }
     const std::vector<R>& divisor {b.coefficients()};
     const std::size_t     n       {divisor.size()};
@@ -184,7 +185,7 @@ namespace algebraical {
   {
     a.same_ring(b);
     if (b.is_zero()) {
-      throw std::domain_error {"polynomial: division by zero"};
+      throw division_by_zero {"polynomial: division by zero"};
     }
     const std::vector<R>& divisor {b.coefficients()};
     const std::size_t     n       {divisor.size()};

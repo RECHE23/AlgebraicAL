@@ -23,6 +23,7 @@
 #include <string_view>
 #include <utility>
 
+#include "../core/error.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 
@@ -88,7 +89,7 @@ namespace algebraical {
      * \brief The fraction `numerator / denominator`, reduced.
      * \param[in] numerator   The numerator.
      * \param[in] denominator The denominator, nonzero.
-     * \throws std::domain_error when the denominator is zero.
+     * \throws algebraical::division_by_zero when the denominator is zero.
      */
     constexpr rational(integer numerator,
                        integer denominator)
@@ -96,7 +97,7 @@ namespace algebraical {
         , denominator_ {std::move(denominator)}
     {
       if (denominator_.is_zero()) {
-        throw std::domain_error {"rational: zero denominator"};
+        throw division_by_zero {"rational: zero denominator"};
       }
       reduce();
     }
@@ -106,7 +107,7 @@ namespace algebraical {
      *        never reads as text).
      * \param[in] numerator   The numerator.
      * \param[in] denominator The denominator, nonzero.
-     * \throws std::domain_error when the denominator is zero.
+     * \throws algebraical::division_by_zero when the denominator is zero.
      */
     template <builtin_integer T, builtin_integer U>
     constexpr rational(T numerator,
@@ -120,7 +121,7 @@ namespace algebraical {
      * \param[in] text The text.
      * \param[in] base The base, from 2 to 36.
      * \throws std::invalid_argument when the base is outside [2, 36] or the text is not such a number.
-     * \throws std::domain_error when the denominator is zero.
+     * \throws algebraical::division_by_zero when the denominator is zero.
      */
     constexpr explicit rational(std::string_view text,
                                 unsigned         base = 10)
@@ -310,7 +311,7 @@ namespace algebraical {
      * \brief Divides by `other`.
      * \param[in] other The divisor.
      * \return This value.
-     * \throws std::domain_error when `other` is zero.
+     * \throws algebraical::division_by_zero when `other` is zero.
      */
     constexpr rational& operator/=(const rational& other)
     {
@@ -343,7 +344,7 @@ namespace algebraical {
      * \brief The quotient.
      * \param[in] a,b The operands.
      * \return `a / b`.
-     * \throws std::domain_error when `b` is zero.
+     * \throws algebraical::division_by_zero when `b` is zero.
      */
     [[nodiscard]] friend constexpr rational operator/(const rational& a,
                                                       const rational& b)
@@ -375,18 +376,23 @@ namespace algebraical {
      * \brief The reciprocal, `1 / x`.
      * \param[in] x The value.
      * \return Its reciprocal.
-     * \throws std::domain_error when `x` is zero.
+     * \throws algebraical::division_by_zero when `x` is zero.
      */
     [[nodiscard]] friend constexpr rational reciprocal(const rational& x)
     {
       if (x.is_zero()) {
-        throw std::domain_error {"rational: division by zero"};
+        throw division_by_zero {"rational: division by zero"};
       }
       if (x.numerator_.is_negative()) {
         return rational {canonical_tag {}, -x.denominator_, -x.numerator_};
       }
       return rational {canonical_tag {}, x.denominator_, x.numerator_};
     }
+
+    // pow (rational/functions.hpp) builds its result with the canonical constructor: powers of coprime terms are
+    // coprime.
+    friend constexpr rational pow(const rational& base,
+                                  std::int64_t    exponent);
 
   private:
 

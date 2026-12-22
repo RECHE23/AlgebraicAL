@@ -14,8 +14,8 @@ sequence, or zeros only, is zero). The ring follows from the arguments:
     poly.factor([-1, 0, 0, 0, 1], modulus=5)     # (1, [([1, 1], 1), ([2, 1], 1), ([3, 1], 1), ([4, 1], 1)])
     poly.roots([-2, 3, 1, 2])                    # [(Fraction(1, 2), 1)]
 
-A value outside a function's domain (a division by zero, a composite modulus where a prime is needed, roots of zero)
-raises ``ValueError``.
+A division by zero raises ``ZeroDivisionError``, as for Python's ``int`` and ``Fraction``; another value outside a
+function's domain (a composite modulus where a prime is needed, roots of zero) raises ``ValueError``.
 """
 import operator
 from collections.abc import Iterable
@@ -86,7 +86,8 @@ def div_rem(a: Coefficients, b: Coefficients, modulus: Optional[SupportsIndex] =
     coefficients included) or modulo ``modulus``.
 
     Raises:
-        ValueError: ``b`` is zero, or its leading coefficient is not a unit modulo ``modulus``.
+        ZeroDivisionError: ``b`` is zero.
+        ValueError: ``b``'s leading coefficient is not a unit modulo ``modulus``.
     """
     ring = _Ring((a, b), modulus, field=True)
     q, r = _algebraical.poly_div_rem(ring.kind, ring.modulus, *ring.inputs)

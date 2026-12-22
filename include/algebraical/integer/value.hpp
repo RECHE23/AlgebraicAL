@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/error.hpp"
 #include "../core/limb.hpp"
 #include "../core/size.hpp"
 #include "buffer.hpp"
@@ -59,7 +60,7 @@ namespace algebraical {
    *        It converts implicitly from the built-in integer types, so `x + 1` and `x < 0` read as with a built-in
    *        integer. `/` and `%` truncate, as in C++; \ref algebraical::div_rem takes the rounding. `>>` rounds toward
    *        negative infinity, and `&`, `|`, `^` and `~` act on the two's complement of infinite width, as in Python
-   *        and GMP. A division by zero throws `std::domain_error`.
+   *        and GMP. A division by zero throws `algebraical::division_by_zero`, a `std::domain_error`.
    */
   class integer
   {
@@ -421,7 +422,7 @@ namespace algebraical {
     }
 
     //! \brief Divides by `rhs`, truncating. \param[in] rhs The divisor. \return This integer.
-    //! \throws std::domain_error when `rhs` is zero.
+    //! \throws algebraical::division_by_zero when `rhs` is zero.
     constexpr integer& operator/=(const integer& rhs)
     {
       *this = *this / rhs;
@@ -430,7 +431,7 @@ namespace algebraical {
 
     //! \brief Keeps the remainder of the truncating division by `rhs`. \param[in] rhs The divisor.
     //! \return This integer.
-    //! \throws std::domain_error when `rhs` is zero.
+    //! \throws algebraical::division_by_zero when `rhs` is zero.
     constexpr integer& operator%=(const integer& rhs)
     {
       *this = *this % rhs;
@@ -612,7 +613,7 @@ namespace algebraical {
     }
 
     //! \brief The quotient, truncated toward zero. \param[in] a,b The dividend and the divisor. \return `a / b`.
-    //! \throws std::domain_error when `b` is zero.
+    //! \throws algebraical::division_by_zero when `b` is zero.
     [[nodiscard]] friend constexpr integer operator/(const integer& a,
                                                      const integer& b)
     {
@@ -624,7 +625,7 @@ namespace algebraical {
 
     //! \brief The remainder of the truncating division, of the sign of `a`. \param[in] a,b The dividend and the
     //!        divisor. \return `a % b`.
-    //! \throws std::domain_error when `b` is zero.
+    //! \throws algebraical::division_by_zero when `b` is zero.
     [[nodiscard]] friend constexpr integer operator%(const integer& a,
                                                      const integer& b)
     {
@@ -1173,7 +1174,7 @@ namespace algebraical {
      * \param[in]  mode      The rounding of the quotient.
      * \param[out] quotient  The quotient.
      * \param[out] remainder The remainder.
-     * \throws std::domain_error when `divisor` is zero.
+     * \throws algebraical::division_by_zero when `divisor` is zero.
      */
     static constexpr void divide(const integer& dividend,
                                  const integer& divisor,
@@ -1182,7 +1183,7 @@ namespace algebraical {
                                  integer&       remainder)
     {
       if (divisor.magnitude_.empty()) {
-        throw std::domain_error {"integer: division by zero"};
+        throw division_by_zero {"integer: division by zero"};
       }
       const natural::const_limbs a {dividend.magnitude_};
       const natural::const_limbs b {divisor.magnitude_};
@@ -1294,7 +1295,7 @@ namespace algebraical {
    * \param[in] divisor  The divisor, nonzero.
    * \param[in] mode     The rounding of the quotient.
    * \return The quotient and the remainder, `dividend = quotient · divisor + remainder` and `|remainder| < |divisor|`.
-   * \throws std::domain_error when `divisor` is zero.
+   * \throws algebraical::division_by_zero when `divisor` is zero.
    */
   [[nodiscard]] constexpr quotient_remainder div_rem(const integer& dividend,
                                                      const integer& divisor,

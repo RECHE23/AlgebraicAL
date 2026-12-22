@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../core/error.hpp"
 #include "../core/limb.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/natural.hpp"
@@ -57,12 +58,12 @@ namespace algebraical {
     }
 
     //! \brief `a⁻¹ mod p`, `a^(p − 2)`. \param[in] m The prime `p`, ready for products. \param[in] a The element.
-    //! \return The inverse. \throws std::domain_error when `a` is zero.
+    //! \return The inverse. \throws algebraical::division_by_zero when `a` is zero.
     [[nodiscard]] constexpr limb gf_inverse(const ntheory::detail::modulus64& m,
                                             limb                              a)
     {
       if (a == 0) {
-        throw std::domain_error {"gf: division by zero"};
+        throw division_by_zero {"gf: division by zero"};
       }
       return m.pow(a, m.value - 2);
     }
@@ -73,7 +74,7 @@ namespace algebraical {
      * \param[in] a The base, in `[0, p)`; nonzero when `e` is negative.
      * \param[in] e The exponent.
      * \return The power; `a^0` is 1.
-     * \throws std::domain_error when `e` is negative and `a` is zero.
+     * \throws algebraical::division_by_zero when `e` is negative and `a` is zero.
      */
     [[nodiscard]] constexpr limb gf_pow(const ntheory::detail::modulus64& m,
                                         limb                              a,
@@ -92,7 +93,7 @@ namespace algebraical {
    * \brief An element of the prime field `GF(P)`, held as its representative in `[0, P)` on one word.
    *
    *        The arithmetic is that of \ref algebraical::zmod modulo `P`, without its modulus: `+`, `−`, `·` and `/`
-   *        (division by zero throws `std::domain_error`), `inverse`, `pow` and the text `value (mod P)`.
+   *        (division by zero throws `algebraical::division_by_zero`, a `std::domain_error`), `inverse`, `pow` and the text `value (mod P)`.
    * \tparam P The characteristic, a prime below 2^64.
    */
   template <std::uint64_t P>
@@ -199,7 +200,7 @@ namespace algebraical {
      * \brief `x /= y`, `x` times the inverse of `y`.
      * \param[in] other `y`, nonzero.
      * \return `x`.
-     * \throws std::domain_error when `y` is zero.
+     * \throws algebraical::division_by_zero when `y` is zero.
      */
     constexpr gf& operator/=(const gf& other)
     {
@@ -231,7 +232,7 @@ namespace algebraical {
     }
 
     //! \brief The quotient. \param[in] a,b The operands, `b` nonzero. \return `a / b`.
-    //! \throws std::domain_error when `b` is zero.
+    //! \throws algebraical::division_by_zero when `b` is zero.
     [[nodiscard]] friend constexpr gf operator/(gf        a,
                                                 const gf& b)
     {
@@ -247,7 +248,7 @@ namespace algebraical {
      * \brief The inverse, `x^(P − 2)` by Fermat's little theorem.
      * \param[in] x The element, nonzero.
      * \return `x⁻¹`.
-     * \throws std::domain_error when `x` is zero.
+     * \throws algebraical::division_by_zero when `x` is zero.
      */
     [[nodiscard]] friend constexpr gf inverse(const gf& x)
     {
@@ -259,7 +260,7 @@ namespace algebraical {
      * \param[in] x The base; nonzero when `e` is negative.
      * \param[in] e The exponent; `x^0` is 1.
      * \return The power.
-     * \throws std::domain_error when `e` is negative and `x` is zero.
+     * \throws algebraical::division_by_zero when `e` is negative and `x` is zero.
      */
     [[nodiscard]] friend constexpr gf pow(const gf&      x,
                                           const integer& e)

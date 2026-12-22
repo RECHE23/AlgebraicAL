@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "ecm.hpp"
@@ -186,34 +187,42 @@ namespace algebraical::ntheory {
      *        factor it finds, so ECM goes first for about a third of the sieve's expected time: one level (factors
      *        near 15 digits) from 165 bits, two from 200, three from 240; then the sieve. Past `qs_largest_bits`, ECM
      *        alone.
-     * \param[in] n The value, odd, composite, with no factor below 1000 and not a perfect power.
+     * \param[in] n    The value, odd, composite, with no factor below 1000 and not a perfect power.
+     * \param[in] stop Polled before each curve and each polynomial of the sieve.
      * \return A factor in `(1, n)`.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr integer split(const integer& n)
+    [[nodiscard]] constexpr integer split(const integer& n,
+                                          stop_flag      stop)
     {
       const std::size_t bits {n.bit_length()};
       if (bits > qs_largest_bits) {
-        return ecm(n);
+        return ecm(n, ecm_levels, stop);
       }
       std::size_t pretest {0};
       for (const std::size_t from : {165U, 200U, 240U}) {
         pretest += static_cast<std::size_t>(bits > from);
       }
-      std::optional<integer> found {ecm(n, ecm_levels, pretest)};
+      std::optional<integer> found {ecm(n, ecm_levels, pretest, stop)};
       if (found) {
         return std::move(*found);
       }
-      return quadratic_sieve(n);
+      return quadratic_sieve(n, stop);
     }
   } // namespace detail
 
   /*!
-   * \brief The factorisation of `n` into primes, ascending.
-   * \param[in] n The value, positive.
+   * \brief The factorisation of `n` into primes, ascending. Its time grows with the second largest prime factor
+   *        (ECM) or with `n` itself (the quadratic sieve, up to 290 bits): no bound useful in practice, so a stop
+   *        flag set by another thread ends it.
+   * \param[in] n    The value, positive.
+   * \param[in] stop Polled between factors, before each curve of ECM and each polynomial of the sieve.
    * \return The primes with their exponents; empty for 1.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<prime_power> factor(const integer& n)
+  [[nodiscard]] constexpr std::vector<prime_power> factor(const integer& n,
+                                                          stop_flag      stop = nullptr)
   {
     if (n.sign() <= 0) {
       throw std::domain_error {"factor: the value must be positive"};
@@ -238,6 +247,7 @@ namespace algebraical::ntheory {
       work.push_back({std::move(rest), 1});
     }
     while (!work.empty()) {
+      algebraical::detail::throw_if_stopped(stop);
       prime_power item {std::move(work.back())};
       work.pop_back();
       if (item.prime < 1000 * 1000 || is_prime(item.prime)) {
@@ -256,7 +266,7 @@ namespace algebraical::ntheory {
         divisor = integer {detail::rho(detail::limb_ring {detail::modulus64 {item.prime.limbs()[0]}})};
       }
       else {
-        divisor = detail::split(item.prime);
+        divisor = detail::split(item.prime, stop);
       }
       integer cofactor {item.prime / divisor};
       work.push_back({std::move(divisor), item.exponent});
@@ -276,14 +286,17 @@ namespace algebraical::ntheory {
 
   /*!
    * \brief Euler's totient: the count of the integers in `[1, n]` coprime to `n`.
-   * \param[in] n The value, positive.
+   * \param[in] n    The value, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return `φ(n)`.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr integer totient(const integer& n)
+  [[nodiscard]] constexpr integer totient(const integer& n,
+                                          stop_flag      stop = nullptr)
   {
     integer out {1};
-    for (const prime_power& item : factor(n)) {
+    for (const prime_power& item : factor(n, stop)) {
       out *= pow(item.prime, item.exponent - 1) * (item.prime - 1);
     }
     return out;
@@ -292,13 +305,16 @@ namespace algebraical::ntheory {
   /*!
    * \brief The Möbius function: 0 when a square above 1 divides `n`, otherwise -1 or 1 as `n` has an odd or even
    *        count of prime factors.
-   * \param[in] n The value, positive.
+   * \param[in] n    The value, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return `μ(n)`.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr int moebius(const integer& n)
+  [[nodiscard]] constexpr int moebius(const integer& n,
+                                      stop_flag      stop = nullptr)
   {
-    const std::vector<prime_power> factors {factor(n)};
+    const std::vector<prime_power> factors {factor(n, stop)};
     if (std::ranges::any_of(factors, [](const prime_power& item) { return item.exponent > 1; })) {
       return 0;
     }
@@ -307,14 +323,17 @@ namespace algebraical::ntheory {
 
   /*!
    * \brief The positive divisors of `n`, ascending.
-   * \param[in] n The value, positive.
+   * \param[in] n    The value, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return The divisors.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<integer> divisors(const integer& n)
+  [[nodiscard]] constexpr std::vector<integer> divisors(const integer& n,
+                                                        stop_flag      stop = nullptr)
   {
     std::vector<integer> out {integer {1}};
-    for (const prime_power& item : factor(n)) {
+    for (const prime_power& item : factor(n, stop)) {
       const std::size_t count {out.size()};
       integer           power {1};
       for (std::uint64_t k {0}; k < item.exponent; ++k) {

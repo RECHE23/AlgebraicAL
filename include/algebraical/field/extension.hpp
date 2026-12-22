@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "../core/error.hpp"
 #include "../core/limb.hpp"
 #include "../integer/value.hpp"
 #include "../ntheory/primes.hpp"
@@ -192,7 +193,7 @@ namespace algebraical {
      * \param[in] a The element, `k` coefficients. \param[in] f The modulus below its leading 1.
      * \param[in] m The prime.
      * \return The inverse, `k` coefficients.
-     * \throws std::domain_error when `a` is zero.
+     * \throws algebraical::division_by_zero when `a` is zero.
      */
     [[nodiscard]] constexpr std::vector<limb> ext_inverse(std::span<const limb> a,
                                                           std::span<const limb> f,
@@ -201,7 +202,7 @@ namespace algebraical {
       std::vector<limb> r1 {a.begin(), a.end()};
       ext_trim(r1);
       if (r1.empty()) {
-        throw std::domain_error {"gfq: division by zero"};
+        throw division_by_zero {"gfq: division by zero"};
       }
       std::vector<limb> r0 {f.begin(), f.end()};
       r0.push_back(1);
@@ -279,7 +280,7 @@ namespace algebraical {
      * \brief `base^e` modulo `f`; a negative exponent powers the inverse.
      * \param[in,out] base The base, nonzero when `e` is negative; the power on return.
      * \param[in] e The exponent. \param[in] f The modulus below its leading 1. \param[in] m The prime.
-     * \throws std::domain_error when `e` is negative and `base` is zero.
+     * \throws algebraical::division_by_zero when `e` is negative and `base` is zero.
      */
     constexpr void ext_power(std::span<limb>       base,
                              const integer&        e,
@@ -489,7 +490,7 @@ namespace algebraical {
    * \brief An element of the finite field `GF(P^K) = GF(P)[a] / (f(a))`: `K` coefficients in `GF(P)`, low first, in
    *        the basis `1, a, …, a^(K − 1)`, `a` the class of the variable.
    *
-   *        The ring operators and `/` (division by zero throws `std::domain_error`), `inverse`, `pow`, `frobenius`
+   *        The ring operators and `/` (division by zero throws `algebraical::division_by_zero`, a `std::domain_error`), `inverse`, `pow`, `frobenius`
    *        (`x^P`), `trace` and `norm` into `GF(P)`, and the text, a polynomial in `a`. Made from an integer (its
    *        image in `GF(P)`), from coefficients, or from \ref generator.
    * \tparam P The characteristic, a prime below 2^64.
@@ -650,7 +651,7 @@ namespace algebraical {
      * \brief `x /= y`, `x` times the inverse of `y`.
      * \param[in] other `y`, nonzero.
      * \return `x`.
-     * \throws std::domain_error when `y` is zero.
+     * \throws algebraical::division_by_zero when `y` is zero.
      */
     constexpr gfq& operator/=(const gfq& other)
     {
@@ -682,7 +683,7 @@ namespace algebraical {
     }
 
     //! \brief The quotient. \param[in] a,b The operands, `b` nonzero. \return `a / b`.
-    //! \throws std::domain_error when `b` is zero.
+    //! \throws algebraical::division_by_zero when `b` is zero.
     [[nodiscard]] friend constexpr gfq operator/(gfq        a,
                                                  const gfq& b)
     {
@@ -698,7 +699,7 @@ namespace algebraical {
      * \brief The inverse, by the extended Euclidean algorithm over `GF(P)`.
      * \param[in] x The element, nonzero.
      * \return `x⁻¹`.
-     * \throws std::domain_error when `x` is zero.
+     * \throws algebraical::division_by_zero when `x` is zero.
      */
     [[nodiscard]] friend constexpr gfq inverse(const gfq& x)
     {
@@ -713,7 +714,7 @@ namespace algebraical {
      * \param[in] x The base; nonzero when `e` is negative.
      * \param[in] e The exponent; `x^0` is 1.
      * \return The power.
-     * \throws std::domain_error when `e` is negative and `x` is zero.
+     * \throws algebraical::division_by_zero when `e` is negative and `x` is zero.
      */
     [[nodiscard]] friend constexpr gfq pow(const gfq&     x,
                                            const integer& e)

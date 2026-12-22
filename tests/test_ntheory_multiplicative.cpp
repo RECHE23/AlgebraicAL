@@ -164,12 +164,12 @@ TEST(ntheory_multiplicative_rho)
   const integer n     {p * other};
   const integer g     {joined(element_of_order(q, p), p, integer {1}, other)};
   const integer h     {joined(integer {1}, p, element_of_order(q, other), other)};
-  EXPECT(!nt::detail::rho_log(g, h, q, n));
+  EXPECT(!nt::detail::rho_log(g, h, q, n, nullptr));
   // h = −g, of order 2q: never a power of g.
   const integer gp {element_of_order(q, p)};
-  EXPECT(!nt::detail::rho_log(gp, p - gp, q, p));
+  EXPECT(!nt::detail::rho_log(gp, p - gp, q, p, nullptr));
   // And found.
-  EXPECT(nt::detail::rho_log(gp, pow_mod(gp, integer {777}, p), q, p) == integer {777});
+  EXPECT(nt::detail::rho_log(gp, pow_mod(gp, integer {777}, p), q, p, nullptr) == integer {777});
 }
 
 TEST(ntheory_multiplicative_domain)

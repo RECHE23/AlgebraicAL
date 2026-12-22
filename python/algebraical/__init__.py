@@ -1,7 +1,7 @@
 r"""AlgebraicAL — exact and algebraic computation, exposed to Python.
 
 AlgebraicAL is a header-only C++20 library whose every algorithm also runs during compilation: arbitrary-precision
-integers and rationals, number theory, polynomials and exact linear algebra, with finite fields to come. This package
+integers and rationals, number theory, finite fields, polynomials and exact linear algebra. This package
 carries the headers (:func:`get_include`) and the compiled extension, ``algebraical._algebraical``, under five modules that take and return Python's own ``int`` and ``fractions.Fraction``:
 
 * :mod:`algebraical.integer` — integer roots, the extended GCD, perfect squares;
@@ -18,7 +18,9 @@ carries the headers (:func:`get_include`) and the compiled extension, ``algebrai
     algebraical.ntheory.factor(2**64 + 1)        # {274177: 1, 67280421310721: 1}
     algebraical.rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 
-A failure inside the extension raises :class:`error`; a value outside a function's domain raises ``ValueError``.
+A division by zero raises ``ZeroDivisionError``; another value outside a function's domain raises ``ValueError``; a
+result too large to hold raises ``OverflowError``; a failure inside the extension raises :class:`error`. A
+factorisation or a discrete logarithm that runs long stops at Ctrl-C with ``KeyboardInterrupt``.
 """
 import os as _os
 import types as _types

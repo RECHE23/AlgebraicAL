@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../core/random.hpp"
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "factor.hpp"
@@ -66,11 +67,14 @@ namespace algebraical::ntheory {
     /*!
      * \brief The order of the group modulo `p^k`, `p^(k − 1) · (p − 1)`, as prime powers.
      * \param[in] item `p^k`, `k ≥ 1`.
+     * \param[in] stop Passed to \ref factor.
      * \return Its factors.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<prime_power> prime_power_group_order(const prime_power& item)
+    [[nodiscard]] constexpr std::vector<prime_power> prime_power_group_order(const prime_power& item,
+                                                                             stop_flag          stop)
     {
-      std::vector<prime_power> out {factor(item.prime - 1)};
+      std::vector<prime_power> out {factor(item.prime - 1, stop)};
       out.push_back({item.prime, item.exponent - 1});
       return merged(std::move(out));
     }
@@ -78,13 +82,16 @@ namespace algebraical::ntheory {
     /*!
      * \brief The order of the group modulo `n`, `φ(n)`, as prime powers.
      * \param[in] factors The factors of `n`.
+     * \param[in] stop    Passed to \ref factor.
      * \return Its factors.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<prime_power> group_order(const std::vector<prime_power>& factors)
+    [[nodiscard]] constexpr std::vector<prime_power> group_order(const std::vector<prime_power>& factors,
+                                                                 stop_flag                       stop)
     {
       std::vector<prime_power> out;
       for (const prime_power& item : factors) {
-        for (prime_power& part : prime_power_group_order(item)) {
+        for (prime_power& part : prime_power_group_order(item, stop)) {
           out.push_back(std::move(part));
         }
       }
@@ -192,14 +199,17 @@ namespace algebraical::ntheory {
      *        walk restarts from a random point otherwise, up to 16 times.
      * \param[in] g,h The base and the value.
      * \param[in] q   The order of `g`, prime, above 1000.
-     * \param[in] n   The modulus.
+     * \param[in] n    The modulus.
+     * \param[in] stop Polled at each step of the walk.
      * \return The logarithm in `[0, q)`, or nothing when `h` is not a power of `g` (or, with odds below `q^−16`, when
      *         every walk ends in `v = v'`).
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::optional<integer> rho_log(const integer& g,
                                                            const integer& h,
                                                            const integer& q,
-                                                           const integer& n)
+                                                           const integer& n,
+                                                           stop_flag      stop)
     {
       const auto step {[&](rho_point& p) {
                          switch (p.x.limbs()[0] % 3U) {
@@ -228,6 +238,7 @@ namespace algebraical::ntheory {
         step(fast);
         step(fast);
         while (slow.x != fast.x) {
+          algebraical::detail::throw_if_stopped(stop);
           step(slow);
           step(fast);
           step(fast);
@@ -255,15 +266,18 @@ namespace algebraical::ntheory {
      * \param[in] n     The modulus.
      * \param[in] item  `p^k`.
      * \param[in] limit The largest digit's prime on baby steps and giant steps.
+     * \param[in] stop  Passed to \ref factor and to \ref rho_log.
      * \return `x` and the order `o` of `b`, or nothing when `c` is not a power of `b`.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::optional<congruence> prime_power_log(const integer&     b,
                                                                       const integer&     c,
                                                                       const integer&     n,
                                                                       const prime_power& item,
-                                                                      std::uint64_t      limit)
+                                                                      std::uint64_t      limit,
+                                                                      stop_flag          stop)
     {
-      const std::vector<prime_power> order_factors {element_order(b, n, prime_power_group_order(item))};
+      const std::vector<prime_power> order_factors {element_order(b, n, prime_power_group_order(item, stop))};
       const integer                  order         {product(order_factors)};
       // c^o = 1 is needed; it is also enough for each h to be a power of g but at 2, where the group is not cyclic and
       // baby steps and giant steps settle it. With every digit found, c · b^−x raised to every o / q^e is 1, so it is
@@ -284,7 +298,7 @@ namespace algebraical::ntheory {
             digit = baby_giant_log(g, h, q.prime, n);
           }
           else {
-            digit = rho_log(g, h, q.prime, n);
+            digit = rho_log(g, h, q.prime, n, stop);
           }
           if (!digit) {
             return std::nullopt;
@@ -303,20 +317,23 @@ namespace algebraical::ntheory {
      * \param[in] b,c   The base and the value, in `[0, n)`.
      * \param[in] n     The modulus.
      * \param[in] limit The largest digit's prime on baby steps and giant steps.
+     * \param[in] stop  Passed to \ref factor and to \ref rho_log.
      * \return `x`, or nothing when `c` is not a power of `b`.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::optional<integer> coprime_log(const integer& b,
                                                                const integer& c,
                                                                const integer& n,
-                                                               std::uint64_t  limit)
+                                                               std::uint64_t  limit,
+                                                               stop_flag      stop)
     {
       if (gcd(c, n) != 1) {
         return std::nullopt;
       }
       std::vector<congruence> parts;
-      for (const prime_power& item : factor(n)) {
+      for (const prime_power& item : factor(n, stop)) {
         const integer               modulus {pow(item.prime, item.exponent)};
-        std::optional<congruence>   part    {prime_power_log(reduce(b, modulus), reduce(c, modulus), modulus, item, limit)};
+        std::optional<congruence>   part    {prime_power_log(reduce(b, modulus), reduce(c, modulus), modulus, item, limit, stop)};
         if (!part) {
           return std::nullopt;
         }
@@ -334,12 +351,15 @@ namespace algebraical::ntheory {
      *        steps as a parameter.
      * \param[in] a,base,n As for \ref discrete_log.
      * \param[in] limit    The largest digit's prime on baby steps and giant steps, at least 1000.
+     * \param[in] stop     As for \ref discrete_log.
      * \return As for \ref discrete_log.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::optional<integer> discrete_log(const integer& a,
                                                                 const integer& base,
                                                                 const integer& n,
-                                                                std::uint64_t  limit)
+                                                                std::uint64_t  limit,
+                                                                stop_flag      stop = nullptr)
     {
       if (n.sign() <= 0) {
         throw std::domain_error {"discrete_log: the modulus must be positive"};
@@ -370,7 +390,7 @@ namespace algebraical::ntheory {
         return integer {skipped};
       }
       const integer          c {(split.quotient * mod_inverse(power / d, rest).value_or(integer {})) % rest};
-      std::optional<integer> y {coprime_log(reduce(b, rest), c, rest, limit)};
+      std::optional<integer> y {coprime_log(reduce(b, rest), c, rest, limit, stop)};
       if (!y) {
         return std::nullopt;
       }
@@ -380,13 +400,16 @@ namespace algebraical::ntheory {
 
   /*!
    * \brief The multiplicative order of `a` modulo `n`: the least `k > 0` with `a^k ≡ 1 (mod n)`.
-   * \param[in] a The element, coprime to `n`.
-   * \param[in] n The modulus, positive.
+   * \param[in] a    The element, coprime to `n`.
+   * \param[in] n    The modulus, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return The order; 1 modulo 1.
    * \throws std::domain_error when `n` is not positive or `a` shares a factor with it.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr integer multiplicative_order(const integer& a,
-                                                       const integer& n)
+                                                       const integer& n,
+                                                       stop_flag      stop = nullptr)
   {
     if (n.sign() <= 0) {
       throw std::domain_error {"multiplicative_order: the modulus must be positive"};
@@ -397,18 +420,21 @@ namespace algebraical::ntheory {
     if (n == 1) {
       return integer {1};
     }
-    return detail::product(detail::element_order(detail::reduce(a, n), n, detail::group_order(factor(n))));
+    return detail::product(detail::element_order(detail::reduce(a, n), n, detail::group_order(factor(n, stop), stop)));
   }
 
   /*!
    * \brief Whether `a` is a primitive root modulo `n`: coprime to `n`, of order `φ(n)`.
-   * \param[in] a The element, any integer.
-   * \param[in] n The modulus, positive.
+   * \param[in] a    The element, any integer.
+   * \param[in] n    The modulus, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return Whether it is; false when `a` shares a factor with `n`.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bool is_primitive_root(const integer& a,
-                                                 const integer& n)
+                                                 const integer& n,
+                                                 stop_flag      stop = nullptr)
   {
     if (n.sign() <= 0) {
       throw std::domain_error {"is_primitive_root: the modulus must be positive"};
@@ -419,17 +445,20 @@ namespace algebraical::ntheory {
     if (n == 1) {
       return true;
     }
-    const std::vector<prime_power> order {detail::group_order(factor(n))};
+    const std::vector<prime_power> order {detail::group_order(factor(n, stop), stop)};
     return detail::generates(detail::reduce(a, n), n, detail::product(order), order);
   }
 
   /*!
    * \brief The least primitive root modulo `n`, which exists for `n` in 1, 2, 4, `p^k` and `2 p^k`, `p` an odd prime.
-   * \param[in] n The modulus, positive.
+   * \param[in] n    The modulus, positive.
+   * \param[in] stop Passed to \ref factor.
    * \return The root (0 modulo 1, whose group is trivial), or nothing when the group modulo `n` is not cyclic.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::optional<integer> primitive_root(const integer& n)
+  [[nodiscard]] constexpr std::optional<integer> primitive_root(const integer& n,
+                                                                stop_flag      stop = nullptr)
   {
     if (n.sign() <= 0) {
       throw std::domain_error {"primitive_root: the modulus must be positive"};
@@ -438,7 +467,7 @@ namespace algebraical::ntheory {
       const std::array<int, 5> roots {0, 0, 1, 2, 3};
       return integer {roots[n.to<std::size_t>()]};
     }
-    const std::vector<prime_power> factors {factor(n)};
+    const std::vector<prime_power> factors {factor(n, stop)};
     // n = p^k or 2 p^k: the odd prime is the last factor, after a 2 to the first power at most.
     const bool cyclic                      {factors.back().prime != 2 &&
                                             (factors.size() == 1 ||
@@ -446,7 +475,7 @@ namespace algebraical::ntheory {
     if (!cyclic) {
       return std::nullopt;
     }
-    const std::vector<prime_power> order {detail::group_order(factors)};
+    const std::vector<prime_power> order {detail::group_order(factors, stop)};
     const integer                  phi   {detail::product(order)};
     integer                        g     {2};
     while (gcd(g, n) != 1 || !detail::generates(g, n, phi, order)) {
@@ -461,14 +490,17 @@ namespace algebraical::ntheory {
    * \param[in] a    The value, any integer.
    * \param[in] base The base, any integer.
    * \param[in] n    The modulus, positive.
+   * \param[in] stop Polled while `n` and the group's order are factored and at each step of Pollard's rho.
    * \return `x`, or nothing when no power of `base` is `a` modulo `n`.
    * \throws std::domain_error when `n` is not positive.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::optional<integer> discrete_log(const integer& a,
                                                               const integer& base,
-                                                              const integer& n)
+                                                              const integer& n,
+                                                              stop_flag      stop = nullptr)
   {
-    return detail::discrete_log(a, base, n, detail::baby_giant_limit);
+    return detail::discrete_log(a, base, n, detail::baby_giant_limit, stop);
   }
 } // namespace algebraical::ntheory
 

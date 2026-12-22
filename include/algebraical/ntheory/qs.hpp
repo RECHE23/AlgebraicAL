@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../core/random.hpp"
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "primes.hpp"
@@ -425,13 +426,18 @@ namespace algebraical::ntheory::detail {
    * \param[in] params The parameters.
    * \param[in] extra  The relations gathered past the columns' count, and added each time the dependencies fail.
    * \param[in] seed   The seed of the choice of `A`.
+   * \param[in] stop   Polled before each polynomial.
    * \return The factor.
+   * \throws std::invalid_argument when parameters given directly leave too few primes to sieve or to make `A` of, or
+   *         when every `A` has been used (the parameters for `n`'s size, as \ref factor takes them, never do).
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr integer quadratic_sieve(const integer&       n,
                                                   std::uint64_t        k,
                                                   const qs_parameters& params,
                                                   std::size_t          extra = 64,
-                                                  std::uint64_t        seed  = 0x51E7E5EEDULL)
+                                                  std::uint64_t        seed  = 0x51E7E5EEDULL,
+                                                  stop_flag            stop  = nullptr)
   {
     const integer       kn         {n * k};
     // M rounded up to a multiple of 16, so that the sieve's scan reads whole blocks of 32.
@@ -603,6 +609,7 @@ namespace algebraical::ntheory::detail {
       }
       std::vector<bool> negative(s, false);
       for (std::uint64_t polynomial {0}; polynomial < (std::uint64_t {1} << (s - 1)); ++polynomial) {
+        algebraical::detail::throw_if_stopped(stop);
         if (polynomial != 0) {
           // Gray code: B_l with l = 1 + the trailing zeros flips its sign.
           const std::size_t l {1 + static_cast<std::size_t>(std::countr_zero(polynomial))};
@@ -712,13 +719,16 @@ namespace algebraical::ntheory::detail {
   /*!
    * \brief A proper factor of `n` by the self-initialising quadratic sieve, on Knuth and Schroeppel's multiplier and
    *        the parameters for its size.
-   * \param[in] n The value: odd, composite, not a perfect power, with no factor below 1000.
+   * \param[in] n    The value: odd, composite, not a perfect power, with no factor below 1000.
+   * \param[in] stop Polled before each polynomial.
    * \return The factor.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr integer quadratic_sieve(const integer& n)
+  [[nodiscard]] constexpr integer quadratic_sieve(const integer& n,
+                                                  stop_flag      stop = nullptr)
   {
     const std::uint64_t k {qs_multiplier(n)};
-    return quadratic_sieve(n, k, qs_parameters_for((n * k).bit_length()));
+    return quadratic_sieve(n, k, qs_parameters_for((n * k).bit_length()), 64, 0x51E7E5EEDULL, stop);
   }
 } // namespace algebraical::ntheory::detail
 

@@ -59,8 +59,10 @@ class TestPoly(unittest.TestCase):
         q, r = poly.div_rem([1, 0, 1], [1, 1])
         self.assertEqual((q, r), ([Fraction(-1), Fraction(1)], [Fraction(2)]))
         self.assertEqual(poly.div_rem([1, 0, 1], [1, 1], modulus=7), ([6, 1], [2]))
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ZeroDivisionError):
             poly.div_rem([1, 1], [])
+        with self.assertRaises(ZeroDivisionError):
+            poly.div_rem([1, 1], [0, 0], modulus=7)
         with self.assertRaises(ValueError):
             poly.div_rem([1, 0, 1], [1, 2], modulus=4)  # 2 is not a unit modulo 4
 

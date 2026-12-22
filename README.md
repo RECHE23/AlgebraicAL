@@ -77,8 +77,10 @@ const algebraical::integer x {f100.value()};
   Schönhage–Strassen (FFT, past 12000 limbs) multiplication and squaring, Hensel's exact division, shifts, and
   division by a limb or by a span (Knuth's algorithm D with a 3-by-2 reciprocal estimate, and division by halves,
   whose cost is a product's, past 32 limbs).
-- **Errors** are exceptions: `std::domain_error` for a division by zero or a root of a negative number,
-  `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit its target type.
+- **Errors** are exceptions: `algebraical::division_by_zero` (a `std::domain_error`) for a division by zero,
+  `std::domain_error` for a root of a negative number, `std::invalid_argument` for malformed text,
+  `std::out_of_range` for a value that does not fit its target type, `std::length_error` for a result too large for
+  a `std::vector`.
   Reached during compilation, an exception is a compile error carrying its message.
 
 Products, divisions, conversions to and from text, the GCD and the extended GCD are subquadratic, and quasi-linear

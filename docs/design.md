@@ -324,10 +324,20 @@ Every algorithm is meant to run **during compilation** as well as at run time, f
   forms against each other.
 - Randomness (probabilistic primality tests, random bases, Pollard's walks) comes from `algebraical::splitmix64` with an
   explicit seed. Every result is a pure function of the input and the seed, on every platform.
-- Errors are exceptions thrown from `constexpr` code: `std::domain_error` for a division by zero or a negative
-  square root, `std::invalid_argument` for malformed text, `std::out_of_range` for a value that does not fit a target
-  type, `std::length_error` for a size past what a `std::vector` can hold. An exception reached during compilation is
-  a compile error that carries the message.
+- Errors are exceptions thrown from `constexpr` code, each a standard type or derived from one:
+  `algebraical::division_by_zero` (a `std::domain_error`) for a division by zero of any kind, `std::domain_error` for
+  another value outside a function's domain (a negative square root, a composite modulus where a field is needed, a
+  non-unit pivot), `std::invalid_argument` for an argument of the wrong form (malformed text, a base outside
+  `[2, 36]`, shapes that do not fit, LLL's `δ` outside `(1/4, 1)`, more coefficients than a field's degree, the
+  quadratic sieve's parameters given directly and too small; `factor` itself never throws it), `std::out_of_range` for
+  a value that does not fit a target type, `std::length_error` for a size past what a `std::vector` can hold. An
+  exception reached during compilation is a compile error that carries the message.
+- The computations whose time has no useful bound, factorisation and discrete logarithms (and what is built on them:
+  the totient, the divisors, orders and primitive roots), take a `stop_flag`, LogicAL's convention: a pointer to a
+  `std::atomic<bool>` that another thread may set, null by default and then never read. They poll it between units of
+  work (a factor, a curve of ECM, a polynomial of the sieve, a step of Pollard's rho), one function holding the only
+  branch, and throw `algebraical::stopped` when it is set. The Python binding runs such a call past 100 bits (40 for
+  the logarithm) on a thread of its own and polls the signal handlers from the calling one, so Ctrl-C stops it.
 - A value that must survive into the program is frozen with `algebraical::freeze<[] { … }>()` into a `std::array` of
   limbs, from which an `integer` can be rebuilt at run time.
 - Each layer's tests hold `static_assert`s that compute a non-trivial result at compile time, beside its run-time

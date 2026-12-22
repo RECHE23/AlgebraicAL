@@ -32,7 +32,7 @@ class TestRational(unittest.TestCase):
         self.assertEqual(rational.from_continued_fraction(iter([1, 2, 3])), Fraction(10, 7))
         with self.assertRaises(ValueError):
             rational.from_continued_fraction([])
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ZeroDivisionError):
             rational.from_continued_fraction([1, 0])
         with self.assertRaises(TypeError):
             rational.from_continued_fraction([1, 0.5])

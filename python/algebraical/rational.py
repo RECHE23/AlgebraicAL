@@ -33,7 +33,8 @@ def from_continued_fraction(terms: Iterable[SupportsIndex]) -> Fraction:
     """Return the value of the continued fraction ``[a0; a1, ..., ak]``, any integers.
 
     Raises:
-        ValueError: there is no term, or a denominator vanishes along the way.
+        ValueError: there is no term.
+        ZeroDivisionError: a denominator vanishes along the way.
     """
     return _fraction(_algebraical.from_continued_fraction(terms))
 

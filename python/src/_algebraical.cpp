@@ -14,15 +14,21 @@
 #include <sciforge/binding/gil.hpp>
 #include <sciforge/binding/module.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <concepts>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -161,6 +167,9 @@ namespace {
     catch (const std::bad_alloc&) {
       PyErr_NoMemory();
     }
+    catch (const algebraical::division_by_zero& refused) { // before its base, std::domain_error
+      PyErr_SetString(PyExc_ZeroDivisionError, refused.what());
+    }
     catch (const std::domain_error& refused) {
       PyErr_SetString(PyExc_ValueError, refused.what());
     }
@@ -200,6 +209,77 @@ namespace {
   {
     const sb::scoped_gil_release release {heavy};
     return std::forward<F>(body)();
+  }
+
+  // What a worker thread shares with its caller: whether it has ended, under a lock, and a way to wake the caller.
+  struct worker_state
+  {
+    std::mutex              lock;
+    std::condition_variable finished;
+    bool                    done {false};
+  };
+
+  // Waits up to 50 ms, without the GIL, for the worker to end: whether it has.
+  bool worker_ended(worker_state& state)
+  {
+    constexpr std::chrono::milliseconds slice   {50};
+    const sb::scoped_gil_release        release {true};
+    std::unique_lock<std::mutex>        held    {state.lock};
+    return state.finished.wait_for(held, slice, [&state] { return state.done; });
+  }
+
+  // Runs `body(stop)`, a computation that polls the stop flag it is given: when `slow`, on a thread of its own without
+  // the GIL, while this one takes the GIL back every 50 ms to run the signal handlers (PyErr_CheckSignals works on the
+  // main thread alone, which is the one Ctrl-C reaches). A handler that raises, as Ctrl-C's does, sets the flag; the
+  // computation stops at its next poll (one curve of ECM, one polynomial of the sieve, one step of Pollard's rho) and
+  // the handler's exception is raised. Otherwise `body(nullptr)` runs here, without the GIL.
+  template <class F>
+  auto interruptible(bool slow,
+                     F && body)
+  {
+    using result = decltype(body(algebraical::stop_flag {}));
+    if (!slow) {
+      return computed(true, [&] { return body(algebraical::stop_flag {}); });
+    }
+    std::atomic<bool>     stop {false};
+    std::optional<result> value;
+    std::exception_ptr    failure;
+    worker_state          state;
+    std::thread           worker {[&] {
+                                    try {
+                                      value.emplace(body(&stop));
+                                    }
+                                    catch (...) {
+                                      failure = std::current_exception();
+                                    }
+                                    const std::scoped_lock held {state.lock};
+                                    state.done = true;
+                                    state.finished.notify_one();
+                                  }};
+    bool interrupted {false};
+    while (!worker_ended(state)) {
+      if (PyErr_CheckSignals() != 0) {
+        interrupted = true;
+        stop.store(true, std::memory_order_relaxed);
+        while (!worker_ended(state)) {}
+        break;
+      }
+    }
+    worker.join();
+    if (interrupted) {
+      throw sb::error_already_set {}; // the handler's exception, KeyboardInterrupt for Ctrl-C
+    }
+    if (failure) {
+      std::rethrow_exception(failure);
+    }
+    return std::move(*value);
+  }
+
+  // Whether a factorisation of `n` may outlast a keystroke: past 100 bits, ECM's curves or the sieve.
+  bool factor_may_be_slow(const integer& n)
+  {
+    constexpr std::size_t bits {100};
+    return n.bit_length() > bits;
   }
 
   // An integer large enough that the work on it outlasts releasing and taking back the GIL.
@@ -390,12 +470,13 @@ namespace {
     return translated([&] { return nt::kronecker(a, n); });
   }
 
-  // The factorisation as a list of (prime, exponent) pairs, ascending. Always without the GIL: Pollard's rho can run
-  // long on a small number.
+  // The factorisation as a list of (prime, exponent) pairs, ascending. Always without the GIL, and past 100 bits on a
+  // thread of its own that Ctrl-C stops (see interruptible).
   PyObject* factor(const integer& n)
   {
     return translated([&] {
-                        const std::vector<nt::prime_power> factors {computed(true, [&] { return nt::factor(n); })};
+                        const std::vector<nt::prime_power> factors {
+                          interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::factor(n, stop); })};
                         return list_of(factors, [](const nt::prime_power& f) {
                                          return tuple_of(owned {to_python(f.prime)}, owned {PyLong_FromUnsignedLongLong(f.exponent)});
                                        });
@@ -412,18 +493,19 @@ namespace {
 
   integer totient(const integer& n)
   {
-    return translated([&] { return computed(true, [&] { return nt::totient(n); }); });
+    return translated([&] { return interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::totient(n, stop); }); });
   }
 
   int moebius(const integer& n)
   {
-    return translated([&] { return computed(true, [&] { return nt::moebius(n); }); });
+    return translated([&] { return interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::moebius(n, stop); }); });
   }
 
   PyObject* divisors(const integer& n)
   {
     return translated([&] {
-                        const std::vector<integer> out {computed(true, [&] { return nt::divisors(n); })};
+                        const std::vector<integer> out {
+                          interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::divisors(n, stop); })};
                         return list_of(out, [](const integer& d) { return to_python(d); });
                       });
   }
@@ -440,19 +522,24 @@ namespace {
   integer multiplicative_order(const integer& a,
                                const integer& n)
   {
-    return translated([&] { return computed(true, [&] { return nt::multiplicative_order(a, n); }); });
+    return translated([&] {
+                        return interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::multiplicative_order(a, n, stop); });
+                      });
   }
 
   bool is_primitive_root(const integer& a,
                          const integer& n)
   {
-    return translated([&] { return computed(true, [&] { return nt::is_primitive_root(a, n); }); });
+    return translated([&] {
+                        return interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::is_primitive_root(a, n, stop); });
+                      });
   }
 
   PyObject* primitive_root(const integer& n)
   {
     return translated([&] {
-                        const std::optional<integer> root {computed(true, [&] { return nt::primitive_root(n); })};
+                        const std::optional<integer> root {
+                          interruptible(factor_may_be_slow(n), [&](algebraical::stop_flag stop) { return nt::primitive_root(n, stop); })};
                         return root ? to_python(*root) : Py_NewRef(Py_None);
                       });
   }
@@ -462,7 +549,12 @@ namespace {
                          const integer& n)
   {
     return translated([&] {
-                        const std::optional<integer> log {computed(true, [&] { return nt::discrete_log(a, base, n); })};
+                        // Pollard's rho takes about √q steps for the order's largest prime q: past 40 bits of modulus,
+                        // interruptible.
+                        constexpr std::size_t        slow_bits {40};
+                        const std::optional<integer> log {interruptible(n.bit_length() > slow_bits, [&](algebraical::stop_flag stop) {
+                                                                          return nt::discrete_log(a, base, n, stop);
+                                                                        })};
                         return log ? to_python(*log) : Py_NewRef(Py_None);
                       });
   }

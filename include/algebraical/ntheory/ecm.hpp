@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "../core/random.hpp"
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/montgomery.hpp"
 #include "../integer/value.hpp"
@@ -391,16 +392,20 @@ namespace algebraical::ntheory::detail {
    * \param[in] n      The value, odd, composite, with no factor below 1000 and not a perfect power.
    * \param[in] levels The levels, at least one; the last repeats.
    * \param[in] count  The levels to run.
+   * \param[in] stop   Polled before each curve.
    * \return A factor in `(1, n)`, or nothing when every curve of those levels failed.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::optional<integer> ecm(const integer&             n,
                                                      std::span<const ecm_level> levels,
-                                                     std::size_t                count)
+                                                     std::size_t                count,
+                                                     stop_flag                  stop = nullptr)
   {
     splitmix64 random {0xECC0FFEE};
     for (std::size_t level {0}; level < count; ++level) {
       const auto& [bounds, curves] {levels[std::min(level, levels.size() - 1)]};
       for (std::uint64_t curve {0}; curve < curves; ++curve) {
+        algebraical::detail::throw_if_stopped(stop);
         const integer          sigma {integer {6} + integer {random.next() >> 32U}};
         std::optional<integer> found {ecm_try(n, sigma, bounds)};
         if (found) {
@@ -415,13 +420,16 @@ namespace algebraical::ntheory::detail {
    * \brief A factor of the composite `n` by ECM, the levels run until one is found.
    * \param[in] n      The value, odd, composite, with no factor below 1000 and not a perfect power.
    * \param[in] levels The levels, at least one; the last repeats.
+   * \param[in] stop   Polled before each curve: the only way to end the search early.
    * \return A factor in `(1, n)`.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr integer ecm(const integer&             n,
-                                      std::span<const ecm_level> levels = ecm_levels)
+                                      std::span<const ecm_level> levels = ecm_levels,
+                                      stop_flag                  stop   = nullptr)
   {
     // Some curve finds a factor in time: value_or reads it without a branch that could never run.
-    return ecm(n, levels, std::numeric_limits<std::size_t>::max()).value_or(integer {});
+    return ecm(n, levels, std::numeric_limits<std::size_t>::max(), stop).value_or(integer {});
   }
 } // namespace algebraical::ntheory::detail
 

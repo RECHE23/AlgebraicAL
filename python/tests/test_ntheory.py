@@ -1,8 +1,10 @@
 """Number theory against references written here: trial division, Euler's criterion, brute force over small
 moduli, and the identities the functions satisfy on large numbers. The GIL is released while factor runs."""
+import _thread
 import math
 import random
 import threading
+import time
 import unittest
 
 from algebraical import ntheory
@@ -112,6 +114,24 @@ class TestFactor(unittest.TestCase):
         for n in numbers:
             self.assertEqual(math.prod(p**e for p, e in results[n].items()), n)
 
+    def test_interrupt(self):
+        # Past 100 bits the work runs on a thread of its own that Ctrl-C stops: the product of two 200-bit primes
+        # would take ECM far longer than this test; interrupt_main simulates the keystroke.
+        p = ntheory.next_prime(2**200 + 12345)
+        q = ntheory.next_prime(2**201 + 67890)
+        for call in (lambda: ntheory.factor(p * q), lambda: ntheory.totient(p * q)):
+            timer = threading.Timer(0.3, _thread.interrupt_main)
+            start = time.monotonic()
+            timer.start()
+            with self.assertRaises(KeyboardInterrupt):
+                call()
+            timer.join()
+            self.assertLess(time.monotonic() - start, 30)
+        # The worker's own error crosses back, and a slow-sized call that ends answers as usual.
+        with self.assertRaises(ValueError):
+            ntheory.factor(-(2**200))
+        self.assertEqual(ntheory.factor(2**128 + 1), {59649589127497217: 1, 5704689200685129054721: 1})
+
 
 class TestModular(unittest.TestCase):
     def test_sqrt_mod(self):
@@ -164,6 +184,22 @@ class TestGroup(unittest.TestCase):
                 for b in range(n):
                     found = next((x for x in range(2 * n + 2) if pow(b, x, n) == a), None)
                     self.assertEqual(ntheory.discrete_log(a, b, n), found)
+
+    def test_interrupt(self):
+        # A safe prime p = 2q + 1 of 90 bits: the logarithm modulo p takes Pollard's rho about 2^44 steps modulo q,
+        # past 40 bits interruptible.
+        q = ntheory.next_prime(2**89)
+        while not ntheory.is_prime(2 * q + 1):
+            q = ntheory.next_prime(q)
+        p = 2 * q + 1
+        g = ntheory.primitive_root(p)
+        timer = threading.Timer(0.3, _thread.interrupt_main)
+        start = time.monotonic()
+        timer.start()
+        with self.assertRaises(KeyboardInterrupt):
+            ntheory.discrete_log(pow(g, 2**80 + 7, p), g, p)
+        timer.join()
+        self.assertLess(time.monotonic() - start, 30)
 
     def test_large(self):
         p = 2**127 - 1

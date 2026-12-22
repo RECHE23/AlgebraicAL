@@ -24,6 +24,25 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   conjugates, up to GF((2^61 − 1)^2).
 - The concept `residue_ring` (`zmod`, `gf<P>`) and `ring_traits<zmod>::modulus`.
 - A polynomial's coefficient that is itself a sum (over `gfq`) is written in parentheses: `(a + 1)*x + 1`.
+- **Stopping long computations** (`core/stop.hpp`, LogicAL's convention): `factor`, `totient`, `moebius`, `divisors`,
+  `multiplicative_order`, `is_primitive_root`, `primitive_root` and `discrete_log` take an optional `stop_flag`, a
+  `const std::atomic<bool>*` polled before each curve of ECM, each polynomial of the sieve and each step of Pollard's
+  rho; set, they throw `algebraical::stopped`. In Python, Ctrl-C now stops them (past 100 bits, 40 for the
+  logarithm, they run on a worker thread while the caller polls the signal handlers); before, past 290 bits, ECM ran
+  with no way to stop it.
+- `algebraical::division_by_zero` (`core/error.hpp`), a `std::domain_error`, for every division by zero; Python maps
+  it to `ZeroDivisionError`, as `int` and `Fraction` do.
+- A fuzzing campaign for the field layer (`fuzz/field.py`): `gf<P>` and `gfq<P, K>` against arithmetic in
+  `GF(p)[x] / (f)` written there, the default modulus found there independently (trial division, roots).
+
+### Changed
+
+- Python: a polynomial division by zero raises `ZeroDivisionError` (was `ValueError`).
+- `binomial` multiplies its factors by halving and divides once by `s!`, rather than `s` products and divisions in
+  turn; its largest `n`, `2^64 − 1`, no longer wraps. Documented: below `2^n`, it needs no size guard on a 64-bit
+  target.
+- The rational `pow` builds its result with the canonical constructor, as its documentation said, without a GCD.
+- The error contract (README, design.md) lists every type thrown and what `std::invalid_argument` covers.
 
 ## 2026.12.6 — 2026-12-22
 
