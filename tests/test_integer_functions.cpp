@@ -34,7 +34,7 @@ namespace {
   integer random_integer(algebraical::splitmix64& g,
                          std::size_t              limbs)
   {
-    std::vector<limb> magnitude(g.below(limbs + 1));
+    std::vector<limb> magnitude(static_cast<std::size_t>(g.below(limbs + 1)));
     for (limb& x : magnitude) {
       x = g.below(5) == 0 ? limb_max : g.next();
     }
@@ -108,7 +108,7 @@ TEST(integer_functions_lehmer_kernels)
   namespace detail = algebraical::detail;
   algebraical::splitmix64 g {62};
   for (int round {0}; round < 200; ++round) {
-    const std::size_t n {1 + g.below(12)};
+    const std::size_t n {1 + static_cast<std::size_t>(g.below(12))};
     std::vector<limb> x(n);
     std::vector<limb> y(n);
     for (limb& w : x) {

@@ -19,7 +19,7 @@ namespace {
                                  std::size_t              size)
   {
     std::vector<limb> out(size);
-    const std::size_t kind {g.below(4)};
+    const std::size_t kind {static_cast<std::size_t>(g.below(4))};
     for (limb& x : out) {
       // All ones maximise every coefficient; zeros and random limbs mix in.
       if (kind == 0) {
@@ -102,8 +102,8 @@ TEST(integer_fft_products)
 {
   algebraical::splitmix64 g {20261220};
   for (std::size_t round {0}; round < 120; ++round) {
-    const std::size_t       na {1 + g.below(300)};
-    const std::size_t       nb {1 + g.below(na)};
+    const std::size_t       na {1 + static_cast<std::size_t>(g.below(300))};
+    const std::size_t       nb {1 + static_cast<std::size_t>(g.below(na))};
     const std::vector<limb> a  {random_limbs(g, na)};
     const std::vector<limb> b  {random_limbs(g, nb)};
     std::vector<limb>       expected(na + nb, 0);

@@ -35,7 +35,7 @@ namespace {
   integer random_integer(algebraical::splitmix64& g,
                          std::size_t              limbs)
   {
-    std::vector<limb> magnitude(g.below(limbs + 1));
+    std::vector<limb> magnitude(static_cast<std::size_t>(g.below(limbs + 1)));
     for (limb& x : magnitude) {
       const limb kind {g.below(6)};
       x = g.next();
@@ -179,11 +179,11 @@ TEST(integer_value_long_text)
   for (const unsigned base : {3U, 7U, 10U, 36U}) {
     for (const std::uint64_t exponent : {std::uint64_t {700}, std::uint64_t {2500}}) {
       const integer power {algebraical::pow(integer {base}, exponent)};
-      std::string   one_and_zeros(exponent + 1, '0');
+      std::string   one_and_zeros(static_cast<std::size_t>(exponent) + 1, '0');
       one_and_zeros[0] = '1';
       EXPECT(power.to_string(base) == one_and_zeros);
       EXPECT(integer(one_and_zeros, base) == power);
-      const std::string largest(exponent, base == 36 ? 'z' : static_cast<char>('0' + base - 1));
+      const std::string largest(static_cast<std::size_t>(exponent), base == 36 ? 'z' : static_cast<char>('0' + base - 1));
       EXPECT((power - 1).to_string(base) == largest);
       EXPECT(integer(largest, base) == power - 1);
       EXPECT(integer(std::string(3000, '0') + "12", base) == integer {base + 2});
@@ -202,7 +202,7 @@ TEST(integer_value_long_text)
   EXPECT(integer {spread} == spread_value);
   algebraical::splitmix64 g {77};
   for (int k {0}; k < 30; ++k) {
-    std::vector<limb> magnitude(1 + g.below(400));
+    std::vector<limb> magnitude(1 + static_cast<std::size_t>(g.below(400)));
     for (limb& x : magnitude) {
       x = g.below(6) == 0 ? 0 : g.next();
     }

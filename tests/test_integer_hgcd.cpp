@@ -102,11 +102,11 @@ TEST(integer_hgcd_random)
 {
   algebraical::splitmix64 g {20261220};
   for (std::size_t round {0}; round < 300; ++round) {
-    const integer     common {random_natural(g, 1 + g.below(6))};
-    const integer     a {common * random_natural(g, 1 + g.below(40))};
-    const integer     b {common * random_natural(g, 1 + g.below(40))};
-    const std::size_t top      {g.below(3)};
-    const std::size_t base     {1 + g.below(6)};
+    const integer     common {random_natural(g, 1 + static_cast<std::size_t>(g.below(6)))};
+    const integer     a {common * random_natural(g, 1 + static_cast<std::size_t>(g.below(40)))};
+    const integer     b {common * random_natural(g, 1 + static_cast<std::size_t>(g.below(40)))};
+    const std::size_t top      {static_cast<std::size_t>(g.below(3))};
+    const std::size_t base     {1 + static_cast<std::size_t>(g.below(6))};
     const integer     expected {lehmer(a, b)};
     EXPECT_EQ(detail::subquadratic_gcd(a, b, top, base), expected);
     EXPECT_EQ(detail::subquadratic_gcd(b, a, top, base), expected);
@@ -156,11 +156,11 @@ TEST(integer_hgcd_extended)
   algebraical::splitmix64 g {20261221};
   for (std::size_t round {0}; round < 300; ++round) {
     // A large common factor makes half-GCD's corrections leave Euclid's sequence, which the normalisation undoes.
-    const integer     common {random_natural(g, 1 + g.below(6))};
-    const integer     a {common * random_natural(g, 1 + g.below(30))};
-    const integer     b {common * random_natural(g, 1 + g.below(30))};
-    const std::size_t top  {g.below(3)};
-    const std::size_t base {1 + g.below(6)};
+    const integer     common {random_natural(g, 1 + static_cast<std::size_t>(g.below(6)))};
+    const integer     a {common * random_natural(g, 1 + static_cast<std::size_t>(g.below(30)))};
+    const integer     b {common * random_natural(g, 1 + static_cast<std::size_t>(g.below(30)))};
+    const std::size_t top  {static_cast<std::size_t>(g.below(3))};
+    const std::size_t base {1 + static_cast<std::size_t>(g.below(6))};
     EXPECT(gcdext_agrees(a, b, top, base));
     EXPECT(gcdext_agrees(b, a, top, base));
   }

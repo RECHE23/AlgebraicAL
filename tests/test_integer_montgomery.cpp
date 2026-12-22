@@ -62,7 +62,7 @@ TEST(integer_montgomery_ring)
 {
   algebraical::splitmix64 g {20261222};
   for (int round {0}; round < 400; ++round) {
-    const integer n {random_integer(g, 1 + g.below(8)) | 1};
+    const integer n {random_integer(g, 1 + static_cast<std::size_t>(g.below(8))) | 1};
     if (n < 3) {
       continue;
     }

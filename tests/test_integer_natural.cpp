@@ -172,7 +172,7 @@ TEST(integer_natural_products_by_a_limb)
   // r + a·b - a·b = r on random operands.
   algebraical::splitmix64 g {11};
   for (int k {0}; k < 200; ++k) {
-    const limb_vector a      {random_limbs(g, 1 + g.below(9))};
+    const limb_vector a      {random_limbs(g, 1 + static_cast<std::size_t>(g.below(9)))};
     limb_vector       acc2   {random_limbs(g, a.size())};
     const limb_vector before {acc2};
     const limb        b      {g.next()};
@@ -183,7 +183,7 @@ TEST(integer_natural_products_by_a_limb)
   }
   // The 128-bit accumulators against the portable forms, all-ones operands included (every carry at its largest).
   for (int k {0}; k < 200; ++k) {
-    const limb_vector a    {random_limbs(g, 1 + g.below(9))};
+    const limb_vector a    {random_limbs(g, 1 + static_cast<std::size_t>(g.below(9)))};
     const limb        b    {k % 5 == 0 ? limb_max : g.next()};
     const limb_vector r0   {random_limbs(g, a.size())};
     limb_vector       fast {r0};
@@ -246,9 +246,9 @@ TEST(integer_natural_toom3_against_schoolbook)
   }
   // The value at −1 of either sign for either factor, and all ones carrying through every evaluation.
   for (int k {0}; k < 40; ++k) {
-    const std::size_t n {128 + g.below(200)};
+    const std::size_t n {128 + static_cast<std::size_t>(g.below(200))};
     limb_vector       a {random_limbs(g, n)};
-    limb_vector       b {random_limbs(g, n - g.below(n / 4))};
+    limb_vector       b {random_limbs(g, n - static_cast<std::size_t>(g.below(n / 4)))};
     if (k % 2 == 0) {
       // A large middle third makes a0 − a1 + a2 negative.
       for (std::size_t i {(n + 2) / 3}; i < 2 * ((n + 2) / 3); ++i) {
@@ -276,12 +276,12 @@ TEST(integer_natural_toom4_against_schoolbook)
   // Toom-4 called directly with small quarters, so that every shape is quick: a short top quarter, a shorter
   // factor just past three quarters, the values at −1 and −2 of either sign (random halves, and all ones), squares.
   for (int round {0}; round < 300; ++round) {
-    const std::size_t na {13 + g.below(round < 200 ? 50 : 300)};
+    const std::size_t na {13 + static_cast<std::size_t>(g.below(round < 200 ? 50 : 300))};
     const std::size_t k  {(na + 3) / 4};
     if (na <= 3 * k) {
       continue;
     }
-    const std::size_t nb {(3 * k) + 1 + g.below(na - (3 * k))};
+    const std::size_t nb {(3 * k) + 1 + static_cast<std::size_t>(g.below(na - (3 * k)))};
     limb_vector       a  {random_limbs(g, na)};
     limb_vector       b  {random_limbs(g, nb)};
     if (round % 7 == 0) {
@@ -317,7 +317,7 @@ TEST(integer_natural_exact_division)
   algebraical::splitmix64 g {19};
   for (int round {0}; round < 200; ++round) {
     const limb        d {round % 3 == 0 ? (g.next() | 1U) : limb {3 + (2 * g.below(20))}};
-    const limb_vector q {random_limbs(g, 1 + g.below(12))};
+    const limb_vector q {random_limbs(g, 1 + static_cast<std::size_t>(g.below(12)))};
     limb_vector       a(q.size() + 1, 0);
     a[q.size()] = natural::mul_1(natural::limbs {a}.first(q.size()), q, d);
     limb_vector quotient(a.size(), limb_max);
@@ -354,7 +354,7 @@ TEST(integer_natural_division_by_a_limb)
   EXPECT_EQ(natural::divrem_1(none, none, 7), 0U);
   EXPECT_EQ(natural::mod_1(none, 7), 0U);
   for (int k {0}; k < 300; ++k) {
-    const limb_vector a {random_limbs(g, 1 + g.below(12))};
+    const limb_vector a {random_limbs(g, 1 + static_cast<std::size_t>(g.below(12)))};
     const limb        d {k % 3 == 0 ? (top_bit | g.next()) : (1 + (g.next() >> g.below(64)))};
     EXPECT(division_certified(a, limb_vector {d}));
   }
@@ -366,8 +366,8 @@ TEST(integer_natural_division_by_a_span)
 {
   algebraical::splitmix64 g {15};
   for (int k {0}; k < 400; ++k) {
-    const std::size_t nb {2 + g.below(10)};
-    const std::size_t na {nb + g.below(12)};
+    const std::size_t nb {2 + static_cast<std::size_t>(g.below(10))};
+    const std::size_t na {nb + static_cast<std::size_t>(g.below(12))};
     limb_vector       b  {random_limbs(g, nb)};
     if (b.back() == 0) {
       b.back() = 1 + g.below(1000);
@@ -397,8 +397,8 @@ TEST(integer_natural_division_by_halves)
 {
   algebraical::splitmix64 g {17};
   for (int k {0}; k < 120; ++k) {
-    const std::size_t nb {32 + g.below(150)};
-    const std::size_t na {nb + 32 + g.below(3 * nb)};
+    const std::size_t nb {32 + static_cast<std::size_t>(g.below(150))};
+    const std::size_t na {nb + 32 + static_cast<std::size_t>(g.below(3 * nb))};
     limb_vector       b  {random_limbs(g, nb)};
     if (b.back() == 0) {
       b.back() = 1 + g.below(1000);
@@ -428,11 +428,11 @@ TEST(integer_natural_division_by_halves)
   // b · B^k − 1 by b: every block's remainder is b − 1, so the top halves of the running remainders repeat the
   // divisor's, and each estimate reaches its largest value before its correction.
   for (int k {0}; k < 24; ++k) {
-    const std::size_t nb      {32 + g.below(120)};
+    const std::size_t nb      {32 + static_cast<std::size_t>(g.below(120))};
     limb_vector       divisor {random_limbs(g, nb)};
     divisor[0]     |= 1U;
     divisor.back() |= k % 2 == 0 ? top_bit : limb {1} << g.below(63);
-    limb_vector dividend(nb + 32 + g.below(2 * nb), 0);
+    limb_vector dividend(nb + 32 + static_cast<std::size_t>(g.below(2 * nb)), 0);
     for (std::size_t i {0}; i < nb; ++i) {
       dividend[dividend.size() - nb + i] = divisor[i];
     }
