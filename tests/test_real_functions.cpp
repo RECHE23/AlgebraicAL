@@ -1,4 +1,4 @@
-// The elementary functions of the real layer: π, ln 2, exp and log, correctly rounded, against values computed by
+// The elementary functions of the real layer: π, ln 2, exp, log, sin, cos, tan and atan, correctly rounded, against values computed by
 // mpmath at a precision past the result's and rounded by the definition of each mode (fuzz/real.py's reference), in
 // every mode and at precisions from 1 to 200 bits; the special values; the arguments near 1 and near 0, large and far
 // out of range; a value close to a rounding boundary, which Ziv's loop needs several precisions to settle; and the
@@ -247,6 +247,66 @@ namespace {
     {.function = "log", .mantissa = 11, .exponent = -3, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "41", .expected_exponent = -7},
     {.function = "log", .mantissa = 11, .exponent = -3, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "1468608619315380861", .expected_exponent = -62},
     {.function = "log", .mantissa = 11, .exponent = -3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "170968545", .expected_exponent = -29},
+    {.function = "sin", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "3789648413623927", .expected_exponent = -52},
+    {.function = "sin", .mantissa = -1, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-3529385", .expected_exponent = -22},
+    {.function = "sin", .mantissa = 3, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "1264475118493279245604539520599", .expected_exponent = -100},
+    {.function = "sin", .mantissa = 5, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "-123", .expected_exponent = -7},
+    {.function = "sin", .mantissa = -7, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-12119263646422417949", .expected_exponent = -64},
+    {.function = "sin", .mantissa = 11, .exponent = -2, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "204902685", .expected_exponent = -29},
+    {.function = "sin", .mantissa = 355, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "-8897042747039203", .expected_exponent = -68},
+    {.function = "sin", .mantissa = -22, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "9504021", .expected_exponent = -30},
+    {.function = "sin", .mantissa = 1, .exponent = 10, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-803859737475925934367152049483", .expected_exponent = -102},
+    {.function = "sin", .mantissa = 123456789, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "127", .expected_exponent = -7},
+    {.function = "sin", .mantissa = -3, .exponent = -3, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-13513071210561314449", .expected_exponent = -65},
+    {.function = "sin", .mantissa = 1, .exponent = -20, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = -20},
+    {.function = "sin", .mantissa = 9, .exponent = 1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "-3382145884720915", .expected_exponent = -52},
+    {.function = "sin", .mantissa = 1000003, .exponent = -17, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "16355961", .expected_exponent = -24},
+    {.function = "sin", .mantissa = -13, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-545393964041217816391195834229", .expected_exponent = -101},
+    {.function = "cos", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "1216652631687587", .expected_exponent = -51},
+    {.function = "cos", .mantissa = -1, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "9064769", .expected_exponent = -24},
+    {.function = "cos", .mantissa = 3, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "179340112305057807590422698215", .expected_exponent = -101},
+    {.function = "cos", .mantissa = 5, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "73", .expected_exponent = -8},
+    {.function = "cos", .mantissa = -7, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "13907041942463625903", .expected_exponent = -64},
+    {.function = "cos", .mantissa = 11, .exponent = -2, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "-496231061", .expected_exponent = -29},
+    {.function = "cos", .mantissa = 355, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "-2251799812662163", .expected_exponent = -51},
+    {.function = "cos", .mantissa = -22, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-8388279", .expected_exponent = -23},
+    {.function = "cos", .mantissa = 1, .exponent = 10, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "625809703386952374365070102489", .expected_exponent = -99},
+    {.function = "cos", .mantissa = 123456789, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "9", .expected_exponent = -6},
+    {.function = "cos", .mantissa = -3, .exponent = -3, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "8582417980026275881", .expected_exponent = -63},
+    {.function = "cos", .mantissa = 1, .exponent = -20, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = 0},
+    {.function = "cos", .mantissa = 9, .exponent = 1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "371725260149319", .expected_exponent = -49},
+    {.function = "cos", .mantissa = 1000003, .exponent = -17, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "7471953", .expected_exponent = -25},
+    {.function = "cos", .mantissa = -13, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "154746486241198804471747265559", .expected_exponent = -97},
+    {.function = "tan", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "3506970424209875", .expected_exponent = -51},
+    {.function = "tan", .mantissa = -1, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-6532241", .expected_exponent = -22},
+    {.function = "tan", .mantissa = 3, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "558614795628204906861808255537", .expected_exponent = -95},
+    {.function = "tan", .mantissa = 5, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "-109", .expected_exponent = -5},
+    {.function = "tan", .mantissa = -7, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-16075377910865970369", .expected_exponent = -64},
+    {.function = "tan", .mantissa = 11, .exponent = -2, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "-443367213", .expected_exponent = -30},
+    {.function = "tan", .mantissa = 355, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "4448521375540747", .expected_exponent = -67},
+    {.function = "tan", .mantissa = -22, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-9504393", .expected_exponent = -30},
+    {.function = "tan", .mantissa = 1, .exponent = 10, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-814155863352429783413390057603", .expected_exponent = -102},
+    {.function = "tan", .mantissa = 123456789, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "113", .expected_exponent = -4},
+    {.function = "tan", .mantissa = -3, .exponent = -3, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-14522257413421497889", .expected_exponent = -65},
+    {.function = "tan", .mantissa = 1, .exponent = -20, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = -20},
+    {.function = "tan", .mantissa = 9, .exponent = 1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "-2561002805543681", .expected_exponent = -51},
+    {.function = "tan", .mantissa = 1000003, .exponent = -17, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "2295313", .expected_exponent = -19},
+    {.function = "tan", .mantissa = -13, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-1116938100940280138589178507381", .expected_exponent = -102},
+    {.function = "atan", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "884279719003555", .expected_exponent = -50},
+    {.function = "atan", .mantissa = -1, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-6588397", .expected_exponent = -23},
+    {.function = "atan", .mantissa = 3, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "1245839053175013064680981328075", .expected_exponent = -100},
+    {.function = "atan", .mantissa = 5, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "11", .expected_exponent = -3},
+    {.function = "atan", .mantissa = -7, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-3294817397651536235", .expected_exponent = -61},
+    {.function = "atan", .mantissa = 11, .exponent = -2, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "328034925", .expected_exponent = -28},
+    {.function = "atan", .mantissa = 355, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "3530775794724775", .expected_exponent = -51},
+    {.function = "atan", .mantissa = -22, .exponent = 0, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-3198939", .expected_exponent = -21},
+    {.function = "atan", .mantissa = 1, .exponent = 10, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "124373935428255851039286597309", .expected_exponent = -96},
+    {.function = "atan", .mantissa = 123456789, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "101", .expected_exponent = -6},
+    {.function = "atan", .mantissa = -3, .exponent = -3, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-13236301471268963443", .expected_exponent = -65},
+    {.function = "atan", .mantissa = 1, .exponent = -20, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = -20},
+    {.function = "atan", .mantissa = 9, .exponent = 1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "3412147352242105", .expected_exponent = -51},
+    {.function = "atan", .mantissa = 1000003, .exponent = -17, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "12083519", .expected_exponent = -23},
+    {.function = "atan", .mantissa = -13, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-449428723433288674992818290761", .expected_exponent = -98},
   };
 
   bigfloat evaluate(const vector& v)
@@ -261,6 +321,18 @@ namespace {
     }
     if (name == "exp") {
       return exp(x, v.precision, v.mode);
+    }
+    if (name == "sin") {
+      return sin(x, v.precision, v.mode);
+    }
+    if (name == "cos") {
+      return cos(x, v.precision, v.mode);
+    }
+    if (name == "tan") {
+      return tan(x, v.precision, v.mode);
+    }
+    if (name == "atan") {
+      return atan(x, v.precision, v.mode);
     }
     return log(x, v.precision, v.mode);
   }
@@ -361,4 +433,78 @@ TEST(real_functions_brackets)
     const bigfloat r {rational(-1, 3)};
     EXPECT(exp_bound(r, working, false) < exp(r, working + 40) && exp(r, working + 40) < exp_bound(r, working, true));
   }
+}
+
+TEST(real_functions_trigonometric)
+{
+  const std::size_t p   {opaque(53)};
+  const bigfloat    one {integer {1}, p};
+  for (const bigfloat& special : {bigfloat::nan(p), bigfloat::infinity(false, p), bigfloat::infinity(true, p)}) {
+    EXPECT(sin(special, p).is_nan() && cos(special, p).is_nan() && tan(special, p).is_nan());
+  }
+  EXPECT(atan(bigfloat::nan(p), p).is_nan());
+  EXPECT(atan(bigfloat::infinity(false, p), p) == bigfloat {std::numbers::pi / 2});
+  EXPECT(atan(bigfloat::infinity(true, p), p, rounding_mode::toward_zero) ==
+         -round(bigfloat {std::numbers::pi / 2}, 53, rounding_mode::toward_zero));
+  for (const bigfloat& zero : {bigfloat::zero(false, p), bigfloat::zero(true, p)}) {
+    EXPECT(sin(zero, p).is_zero() && sin(zero, p).is_negative() == zero.is_negative());
+    EXPECT(tan(zero, p).is_negative() == zero.is_negative() && atan(zero, p).is_negative() == zero.is_negative());
+    EXPECT(cos(zero, p) == one);
+  }
+  // Tiny arguments on the grid: x − δ, x + δ, 1 − δ, in the directed modes.
+  const bigfloat tiny  {bigfloat::from_parts(integer {5}, -200)};
+  const bigfloat below {bigfloat::from_parts((integer {5} << 50U) - integer {1}, -250)};
+  const bigfloat above {bigfloat::from_parts((integer {5} << 50U) + integer {1}, -250)};
+  EXPECT(sin(tiny, p) == tiny && sin(tiny, p, rounding_mode::toward_zero) == below);
+  EXPECT(tan(tiny, p, rounding_mode::away_from_zero) == above && tan(-tiny, p, rounding_mode::toward_zero) == -tiny);
+  EXPECT(atan(-tiny, p, rounding_mode::toward_negative) == -tiny && atan(tiny, p, rounding_mode::toward_positive) == tiny);
+  EXPECT(cos(tiny, p) == one && cos(tiny, p, rounding_mode::toward_zero) < one);
+  // A tiny argument off the grid goes through the reduction.
+  const bigfloat long_tiny {bigfloat::from_parts((integer {1} << 70U) + integer {1}, -300, 71)};
+  EXPECT(sin(long_tiny, p) == round(long_tiny, 53) && atan(long_tiny, p) == round(long_tiny, 53));
+  // Close to a multiple of π: r's bracket holds 0 at first; tan near π/2 has a divisor holding 0.
+  const bigfloat near_pi {algebraical::real::pi(200)};
+  EXPECT(cos(near_pi, p) == -one && sin(near_pi, p) > bigfloat {});
+  EXPECT(tan(near_pi, p) < bigfloat {} && tan(-near_pi, p) > bigfloat {});
+  const bigfloat near_half_pi {mul(near_pi, bigfloat::from_parts(integer {1}, -1), 200)};
+  EXPECT(tan(near_half_pi, p) > bigfloat::from_parts(integer {1}, 150));
+  // The four quadrants, both signs: sin² + cos² = 1 to within the precision, tan = sin / cos.
+  for (std::int64_t k {-8}; k <= 8; ++k) {
+    const bigfloat x    {bigfloat::from_parts(integer {(2 * k) + 1}, -2, 64)};
+    const bigfloat s    {sin(x, 100)};
+    const bigfloat c    {cos(x, 100)};
+    const bigfloat unit {add(mul(s, s, 200), mul(c, c, 200), 200)};
+    EXPECT(round(unit, 90) == bigfloat {integer {1}});
+    EXPECT(tan(x, 60) == div(s, c, 60));
+  }
+  // atan: past 1 through π/2 − atan(1/x), and of a large argument.
+  EXPECT(atan(bigfloat {integer {1}}, 100) == mul(algebraical::real::pi(100), bigfloat::from_parts(integer {1}, -2), 100));
+  EXPECT(atan(bigfloat::from_parts(integer {1}, 1000), p) == bigfloat {std::numbers::pi / 2});
+  // A long reduction, and past the limit.
+  EXPECT(sin(bigfloat::from_parts(integer {3}, 2000), p).is_finite());
+  EXPECT_THROWS(static_cast<void>(sin(bigfloat::from_parts(integer {1}, algebraical::real::trigonometric_limit + 1), p)),
+                std::range_error);
+  EXPECT_THROWS(static_cast<void>(cos(bigfloat::from_parts(integer {1}, algebraical::real::trigonometric_limit + 1), p)),
+                std::range_error);
+}
+
+TEST(real_functions_trigonometric_brackets)
+{
+  using algebraical::real::detail::bracket;
+  using algebraical::real::detail::quotient;
+  const bigfloat one      {integer {1}};
+  const bigfloat two      {integer {2}};
+  // Divisors of both signs and holding 0, numerators of every sign.
+  const bracket  positive {.lower = one, .upper = two};
+  const bracket  negative {.lower = -two, .upper = -one};
+  const bracket  straddle {.lower = -one, .upper = two};
+  EXPECT(quotient(positive, positive, 53).lower == bigfloat::from_parts(integer {1}, -1));
+  EXPECT(quotient(negative, positive, 53).upper == bigfloat::from_parts(integer {-1}, -1));
+  EXPECT(quotient(straddle, negative, 53).lower == -two && quotient(straddle, negative, 53).upper == one);
+  EXPECT(quotient(positive, straddle, 53).lower.is_infinite());
+  EXPECT(quotient(positive, bracket {.lower = bigfloat {}, .upper = one}, 53).upper.is_infinite());
+  EXPECT(algebraical::real::detail::atan_bound(bigfloat {}, 64, true).is_zero());
+  EXPECT(algebraical::real::detail::sine_cosine_at(bigfloat {}, 64).first.upper.is_zero());
+  EXPECT(algebraical::real::detail::fixed_sqrt(integer {16}, true) == 4 &&
+         algebraical::real::detail::fixed_sqrt(integer {17}, true) == 5);
 }

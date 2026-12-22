@@ -382,8 +382,21 @@ keeps `exp` and `log` at 53 bits within Clang's default constant-evaluation budg
 every function, so its retry is one branch to test. The fuzzer compares them with mpmath at the result's precision
 plus 100 bits, more near 1, bracketed by a unit either way. Measured: at 53 bits 16 µs against mpmath's 4 µs; at
 10 000 bits `exp` twice and `log` five times mpmath's time, π at 100 000 bits 0.05 s against 0.035 s (mpmath caches its
-constants, which a constexpr function cannot). Next: the trigonometric functions, faster logarithms (an AGM, or
-square roots before the series), then midpoint-radius balls.
+constants, which a constexpr function cannot).
+
+The trigonometric functions reduce `x = k · π/2 + r` with π/2 bracketed to the working precision plus `k`'s bits (so
+the reduction of a large argument is exact up to the bracket, MPFR's way, and the cost grows with the argument's
+exponent: past 2^(2^24), `std::range_error`), and take `±sin r` or `±cos r` by the quadrant `k mod 4`. `sin` and `cos`
+of `|r| < 1` come together from `t = 1 − cos(r / 2^k)` (its alternating series, the tail below the first term left
+out), doubled `k` times by `t ↦ 2t (2 − t)`, increasing and free of cancellation near 0; then `cos r = 1 − t` and
+`sin r = √(t (2 − t))`. A bracket of `r` that holds 0 (x within the bracket of a multiple of π/2) bounds `cos` above
+by 1; `tan` is the quotient of the brackets, unbounded while the divisor's holds 0, which Ziv's loop then refines.
+`atan` uses `π/2 − atan(1/x)` past 1, halvings `t ↦ t / (1 + √(1 + t²))` in fixed point (integer square roots
+rounded toward each bound) and the alternating series. A tiny argument on the result's grid gives `x ∓ δ` (or
+`1 − δ` for `cos`) rounded directly, `δ` far below a quarter of the last place. Measured at 10 000 bits: `sin` 8 ms
+against mpmath's 4 ms, `atan` 18 ms against 5 ms, bound by the integer square root (now started from the root of the
+leading half, 1.8 times faster at 20 000 bits). Next: faster logarithms (an AGM, or square roots before the series),
+then midpoint-radius balls.
 
 ### Later layers, in order
 
@@ -398,9 +411,9 @@ square roots before the series), then midpoint-radius balls.
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: the trigonometric functions and their inverses, then midpoint-radius balls that carry a proven error bound
-   (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square root,
-   the conversions, π, ln 2, `exp` and `log`, correctly rounded, are in).
+4. `real`: `asin`, `acos`, the hyperbolic functions and a faster `log`, then midpoint-radius balls that carry a proven
+   error bound (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the
+   square root, the conversions, π, ln 2, `exp`, `log`, `sin`, `cos`, `tan` and `atan`, correctly rounded, are in).
 
 ## The constexpr contract
 

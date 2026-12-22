@@ -1110,7 +1110,8 @@ namespace algebraical {
   }
 
   /*!
-   * \brief The integer square root `⌊√n⌋`, by Newton's iteration from an estimate of the leading word.
+   * \brief The integer square root `⌊√n⌋`, by Newton's iteration from the root of `n`'s leading half (recursively;
+   *        the leading word below four limbs).
    * \param[in] n The value, nonnegative.
    * \return The root.
    * \throws std::domain_error when `n` is negative.
@@ -1124,12 +1125,21 @@ namespace algebraical {
     if (bits <= limb_bits) {
       return integer {detail::isqrt_limb(n.is_zero() ? limb {0} : n.limbs()[0])};
     }
-    // n < (top + 1) · 4^half, so (⌊√top⌋ + 1) · 2^half exceeds √n; Newton's iteration from above decreases strictly
-    // to ⌊√n⌋.
-    const std::size_t half {(bits - limb_bits + 1) / 2};
-    const limb        top  {detail::bits_from(n.limbs(), 2 * half)};
-    integer           x    {integer {detail::isqrt_limb(top) + 1} << half};
-    integer           y    {(x + (n / x)) >> 1};
+    // An estimate above √n, then Newton's iteration from above, which decreases strictly to ⌊√n⌋. Past four limbs the
+    // estimate is (⌊√(n / 4^q)⌋ + 1) · 2^q, q a quarter of n's bits, recursively: it exceeds √n by less than 2^q, a
+    // quarter of the root's bits, so that one step leaves less than a unit and a second confirms it. Below, it is
+    // (⌊√top⌋ + 1) · 2^half from n's leading word, n < (top + 1) · 4^half.
+    integer x {};
+    if (bits >= 4 * limb_bits) {
+      const std::size_t quarter {bits / 4};
+      x = (isqrt(n >> (2 * quarter)) + integer {1}) << quarter;
+    }
+    else {
+      const std::size_t half {(bits - limb_bits + 1) / 2};
+      const limb        top  {detail::bits_from(n.limbs(), 2 * half)};
+      x = integer {detail::isqrt_limb(top) + 1} << half;
+    }
+    integer y {(x + (n / x)) >> 1};
     while (y < x) {
       x = std::move(y);
       y = (x + (n / x)) >> 1;

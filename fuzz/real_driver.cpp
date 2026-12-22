@@ -10,6 +10,7 @@
 //   add P R x y | sub P R x y | mul P R x y | div P R x y     the operation, correctly rounded
 //   sqrt P R x | round P R x                                  √x | x rounded to P bits
 //   exp P R x | log P R x                                     e^x | ln x, correctly rounded
+//   sin P R x | cos P R x | tan P R x | atan P R x            the trigonometric functions, correctly rounded
 //   pi P R | ln2 P R                                          the constants, correctly rounded
 //   rat P R n d                                               the rational n/d (integers, d positive)
 //   dec P R text                                              decimal text read
@@ -130,6 +131,18 @@ namespace {
       const rounding_mode r {mode_of(f.at(2))};
       const bigfloat      x {value_of(f.at(3))};
       return text_of(op == "exp" ? algebraical::real::exp(x, p, r) : algebraical::real::log(x, p, r));
+    }
+    if (op == "sin" || op == "cos" || op == "tan" || op == "atan") {
+      const std::size_t   p {std::stoul(f.at(1))};
+      const rounding_mode r {mode_of(f.at(2))};
+      const bigfloat      x {value_of(f.at(3))};
+      if (op == "sin") {
+        return text_of(algebraical::real::sin(x, p, r));
+      }
+      if (op == "cos") {
+        return text_of(algebraical::real::cos(x, p, r));
+      }
+      return text_of(op == "tan" ? algebraical::real::tan(x, p, r) : algebraical::real::atan(x, p, r));
     }
     if (op == "pi" || op == "ln2") {
       const std::size_t   p {std::stoul(f.at(1))};

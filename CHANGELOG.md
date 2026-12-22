@@ -15,6 +15,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   toward each bound). The special values as IEEE 754 has them, `std::range_error` past the exponent range. Tested
   against mpmath's values in every mode, during compilation at 53 bits, and fuzzed against mpmath at a higher
   precision.
+- **The trigonometric functions of `bigfloat`**: `sin`, `cos`, `tan` and `atan`, correctly rounded in the six modes.
+  The reduction modulo π/2 takes π to as many bits as the argument's exponent needs (past 2^(2^24),
+  `std::range_error`); `sin` and `cos` come from `1 − cos` of a halved argument, doubled back without cancellation;
+  `atan` from halvings in fixed point. Tested against mpmath's values, near multiples of π and π/2, during compilation,
+  and fuzzed against mpmath.
+
+### Changed
+
+- `isqrt` (and so `isqrt_rem`, `bigfloat`'s `sqrt`) starts Newton's iteration from the root of the argument's leading
+  half, computed recursively, rather than from its leading word: 1.8 times faster at 20 000 bits.
 
 ## 2026.12.8 — 2026-12-22
 

@@ -294,6 +294,13 @@ def ref_transcendental(op, x, p, mode):
             return "inf"
         if x == ("fin", False, 1, 0):
             return "0"
+    if op in ("sin", "cos", "tan", "atan"):
+        if x[0] == "nan" or (x[0] == "inf" and op != "atan"):
+            return "nan"
+        if x[0] == "zero":
+            return "1:0" if op == "cos" else text(x)
+        if op != "atan" and x[2].bit_length() + x[3] - 1 > 2 ** 24:
+            return RANGE
     if libmp is None:
         return None
     # Near 1 (e^x for a tiny x, ln x for x near 1) the result's distance to a boundary is about x's size or its
@@ -308,6 +315,8 @@ def ref_transcendental(op, x, p, mode):
                 v = libmp.mpf_exp(mp(x), work, rnd)
             elif op == "log":
                 v = libmp.mpf_log(mp(x), work, rnd)
+            elif op in ("sin", "cos", "tan", "atan"):
+                v = getattr(libmp, "mpf_" + op)(mp(x), work, rnd)
             elif op == "pi":
                 v = libmp.mpf_pi(work, rnd)
             else:
@@ -394,7 +403,24 @@ def check_mpmath(op, p, mode, x, y, expected):
     return expected == f"{'-' if sign else ''}{man}:{exp}"
 
 
+def trigonometric_case(rng, p, mode):
+    op = rng.choice(["sin", "cos", "tan", "atan"])
+    roll = rng.random()
+    if roll < 0.1:
+        x = operand(rng)
+    elif roll < 0.25:  # tiny
+        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(p // 2 + 2, p + 300) - 10)
+    elif roll < 0.35:  # large: a long reduction
+        x = fin(rng.random() < 0.5, mantissa(rng, 40), rng.randint(0, 3000))
+    else:
+        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 8, 53, 100])), 0)
+        x = fin(x[1], x[2], -x[2].bit_length() + rng.randint(-6, 8))
+    return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
+
+
 def transcendental_case(rng, p, mode):
+    if rng.random() < 0.4:
+        return trigonometric_case(rng, p, mode)
     op = rng.choice(["exp", "exp", "exp", "log", "log", "log", "pi", "ln2"])
     if op in ("pi", "ln2"):
         return f"{op} {p} {mode}", ("transcendental", op, None, p, mode)

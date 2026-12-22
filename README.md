@@ -30,7 +30,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
-| `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp` and `log` in; the trigonometric functions and balls to come |
+| `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, `sin`, `cos`, `tan` and `atan` in; balls to come |
 
 ## Quick start
 
@@ -244,9 +244,10 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
 - **Conversions:** from and to `integer` and `rational` (exact, or rounded in any mode), `double` (both ways, the
   subnormals and the signed zeros kept), and decimal text: `from_string` correctly rounded however far the exponent
   (Ziv's loop past a million digits), `to_string` with as many digits as a round trip needs, or as asked.
-- **Elementary functions** (`real/functions.hpp`): `pi`, `log_two`, `exp` and `log`, correctly rounded in every
-  mode: proven brackets (Chudnovsky's series by binary splitting, series in fixed point rounded toward each bound)
-  refined by Ziv's loop until both bounds round alike. Twice to five times slower than mpmath at 10 000 bits for now.
+- **Elementary functions** (`real/functions.hpp`): `pi`, `log_two`, `exp`, `log`, `sin`, `cos`, `tan` and `atan`,
+  correctly rounded in every mode: proven brackets (Chudnovsky's series by binary splitting, series in fixed point
+  rounded toward each bound, the reduction modulo π/2 with π to as many bits as the argument needs) refined by Ziv's
+  loop until both bounds round alike. Twice to five times slower than mpmath at 10 000 bits for now.
 
 ```cpp
 using algebraical::real::bigfloat;

@@ -27,6 +27,11 @@ namespace {
     return exp(bigfloat {integer {1}}, 53) == bigfloat {std::numbers::e};
   }
 
+  constexpr bool arctangent()
+  {
+    return atan(bigfloat {integer {1}}, 53) == bigfloat {std::numbers::pi / 4};
+  }
+
   constexpr bool logarithm()
   {
     return log(bigfloat {integer {2}}, 53) == bigfloat {std::numbers::ln2};
@@ -170,6 +175,7 @@ namespace {
   static_assert(constants());
   static_assert(exponential());
   static_assert(logarithm());
+  static_assert(arctangent());
   static_assert(third_mantissa());
   static_assert(root_kernel());
   static_assert(root_down());
@@ -197,6 +203,7 @@ TEST(real_compile_time)
   EXPECT(constants());
   EXPECT(exponential());
   EXPECT(logarithm());
+  EXPECT(arctangent());
   EXPECT(third_mantissa());
   EXPECT(root_kernel());
   EXPECT(root_down());

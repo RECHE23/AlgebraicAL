@@ -1,6 +1,7 @@
 /*!
  * \file algebraical/real/functions.hpp
- * \brief The elementary functions of `bigfloat`, correctly rounded: the constants π and ln 2, `exp` and `log`.
+ * \brief The elementary functions of `bigfloat`, correctly rounded: the constants π and ln 2, `exp`, `log`, `sin`,
+ *        `cos`, `tan` and `atan`.
  *
  * Each result is the exact value rounded once, in any of the modes. Each function computes a bracket, a lower and an
  * upper bound of the exact value, at a working precision: every operation of the bracket is rounded toward the bound
@@ -27,6 +28,10 @@
 #include "value.hpp"
 
 namespace algebraical::real {
+  //! \brief The largest leading-bit position of a trigonometric function's argument: reducing it modulo π/2 takes π
+  //! to about as many bits; past it, `std::range_error`.
+  inline constexpr std::int64_t trigonometric_limit {static_cast<std::int64_t>(std::uint64_t {1} << 24U)};
+
   namespace detail {
     //! \brief A proven bracket of a value: `lower ≤ value ≤ upper`.
     struct bracket
@@ -340,19 +345,19 @@ namespace algebraical::real {
       return from_fixed(sum, scale);
     }
 
-    //! \brief A bracket of `n · ln 2`, increasing in ln 2 when `n ≥ 0`, decreasing otherwise.
-    //! \param[in] n The integer, exactly. \param[in] ln2 A bracket of ln 2. \param[in] working The precision.
-    //! \return It.
-    [[nodiscard]] constexpr bracket log_two_multiple(const bigfloat& n,
-                                                     const bracket&  ln2,
-                                                     std::size_t     working)
+    //! \brief A bracket of `n · c` for a positive constant `c` (ln 2, π/2): increasing in `c` when `n ≥ 0`,
+    //! decreasing otherwise. \param[in] n The integer, exactly. \param[in] c A bracket of the constant.
+    //! \param[in] working The precision. \return It.
+    [[nodiscard]] constexpr bracket multiple_of(const bigfloat& n,
+                                                const bracket&  c,
+                                                std::size_t     working)
     {
       if (n.is_negative()) {
-        return bracket {.lower = mul(n, ln2.upper, working, rounding_mode::toward_negative),
-                        .upper = mul(n, ln2.lower, working, rounding_mode::toward_positive)};
+        return bracket {.lower = mul(n, c.upper, working, rounding_mode::toward_negative),
+                        .upper = mul(n, c.lower, working, rounding_mode::toward_positive)};
       }
-      return bracket {.lower = mul(n, ln2.lower, working, rounding_mode::toward_negative),
-                      .upper = mul(n, ln2.upper, working, rounding_mode::toward_positive)};
+      return bracket {.lower = mul(n, c.lower, working, rounding_mode::toward_negative),
+                      .upper = mul(n, c.upper, working, rounding_mode::toward_positive)};
     }
 
     /*!
@@ -367,7 +372,7 @@ namespace algebraical::real {
                                                 std::size_t     working)
     {
       const std::size_t  wide  {working + multiple.precision() + 8};
-      const bracket      times {log_two_multiple(multiple, log_two_bracket(wide), wide)};
+      const bracket      times {multiple_of(multiple, log_two_bracket(wide), wide)};
       const bigfloat     low   {sub(x, times.upper, wide, rounding_mode::toward_negative)};
       const bigfloat     high  {sub(x, times.lower, wide, rounding_mode::toward_positive)};
       const std::int64_t shift {small(multiple.to_integer())};
@@ -394,11 +399,284 @@ namespace algebraical::real {
       bracket           out  {.lower = times_power_of_two(half.lower, 1), .upper = times_power_of_two(half.upper, 1)};
       if (!count.is_zero()) {
         const std::size_t wider {wide + 64};
-        const bracket     times {log_two_multiple(count, log_two_bracket(wider), wider)};
+        const bracket     times {multiple_of(count, log_two_bracket(wider), wider)};
         out.lower = add(out.lower, times.lower, wide, rounding_mode::toward_negative);
         out.upper = add(out.upper, times.upper, wide, rounding_mode::toward_positive);
       }
       return out;
+    }
+
+    //! \brief The opposite of a bracket. \param[in] b The bracket. \return `[−upper, −lower]`.
+    [[nodiscard]] constexpr bracket negated(const bracket& b)
+    {
+      return bracket {.lower = -b.upper, .upper = -b.lower};
+    }
+
+    //! \brief A bracket of π/2. \param[in] working The working precision. \return It.
+    [[nodiscard]] constexpr bracket half_pi_bracket(std::size_t working)
+    {
+      const bracket pi {pi_bracket(working)};
+      return bracket {.lower = times_power_of_two(pi.lower, -1), .upper = times_power_of_two(pi.upper, -1)};
+    }
+
+    /*!
+     * \brief A bracket of an alternating series `t₀ − t₁ + t₂ − …` in fixed point, its terms decreasing: each term's
+     *        bounds from the previous ones' times `square / ((n)(n + 1))` (or, for `atan`, `square · n / (n + 2)` on
+     *        the powers), and the tail, below the first term left out, added on both sides.
+     * \param[in] lower,upper The first term's bounds. \param[in] square_lower,square_upper The ratio's numerator.
+     * \param[in] first The first `n`. \param[in] factorial Whether the ratio divides by `n (n + 1)` (sin, cos) or
+     *            the powers by `n` (atan). \param[in] point The point.
+     * \return The sum's bracket, in fixed point.
+     */
+    [[nodiscard]] constexpr std::pair<integer, integer> alternating(integer        lower,
+                                                                    integer        upper,
+                                                                    const integer& square_lower,
+                                                                    const integer& square_upper,
+                                                                    std::uint64_t  first,
+                                                                    bool           factorial,
+                                                                    std::size_t    point)
+    {
+      integer       sum_lower  {};
+      integer       sum_upper  {};
+      bool          negative   {false};
+      std::uint64_t n          {first};
+      integer       term_lower {lower};
+      integer       term_upper {upper};
+      while (term_upper > integer {1}) {
+        if (negative) {
+          sum_lower -= term_upper;
+          sum_upper -= term_lower;
+        }
+        else {
+          sum_lower += term_lower;
+          sum_upper += term_upper;
+        }
+        negative = !negative;
+        if (factorial) {
+          const integer divisor {integer {n} *integer {n + 1}};
+          lower      = fixed_div(fixed_mul(lower, square_lower, point, false), divisor, false);
+          upper      = fixed_div(fixed_mul(upper, square_upper, point, true), divisor, true);
+          term_lower = lower;
+          term_upper = upper;
+        }
+        else { // the powers t^(2k + 1), each term a power over its odd exponent
+          lower      = fixed_mul(lower, square_lower, point, false);
+          upper      = fixed_mul(upper, square_upper, point, true);
+          term_lower = fixed_div(lower, integer {n}, false);
+          term_upper = fixed_div(upper, integer {n}, true);
+        }
+        n += 2;
+      }
+      return {sum_lower - term_upper, sum_upper + term_upper};
+    }
+
+    //! \brief `√(v / 2^point)` in fixed point at the point, `v ≥ 0` at twice it, rounded toward the bound.
+    //! \param[in] v The radicand. \param[in] upper Which bound. \return It.
+    [[nodiscard]] constexpr integer fixed_sqrt(const integer& v,
+                                               bool           upper)
+    {
+      const root_remainder root {isqrt_rem(v)};
+      integer              out  {root.root};
+      if (upper && !root.remainder.is_zero()) {
+        ++out;
+      }
+      return out;
+    }
+
+    /*!
+     * \brief Brackets of `sin(a)` and `cos(a)` for `0 ≤ a < 1`, in fixed point: `t = 1 − cos(a / 2^k)` by its
+     *        alternating series `θ²/2 − θ⁴/24 + …`, doubled `k` times by `t ↦ 2t (2 − t)` (increasing on `[0, 1]`, and
+     *        exact in relative terms near 0, where `1 − cos` would cancel), then `cos a = 1 − t` and
+     *        `sin a = √(t (2 − t))`, both monotonic in `t`.
+     * \param[in] a The argument. \param[in] working The working precision.
+     * \return `{sin, cos}`.
+     */
+    [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine_at(const bigfloat& a,
+                                                                       std::size_t     working)
+    {
+      const bigfloat one {integer {1}};
+      if (a.is_zero()) {
+        return {bracket {.lower = a, .upper = a}, bracket {.lower = one, .upper = one}};
+      }
+      const std::int64_t target       {small(isqrt(integer {working})) / 2};
+      const std::int64_t halvings     {std::max<std::int64_t>(0, target + leading(a) + 1)};
+      const std::int64_t scale        {signed_bits(working) + guard_bits(working) + (2 * halvings) + 2 - (2 * leading(a))};
+      const auto         point        {static_cast<std::size_t>(scale)};
+      const integer      lower        {to_fixed(a, scale - halvings, false)};
+      const integer      upper        {to_fixed(a, scale - halvings, true)};
+      const integer      square_lower {fixed_mul(lower, lower, point, false)};
+      const integer      square_upper {fixed_mul(upper, upper, point, true)};
+      auto [t_lower, t_upper] {alternating(fixed_div(square_lower, integer {2}, false),
+                                           fixed_div(square_upper, integer {2}, true), square_lower, square_upper, 3,
+                                           true, point)};
+      for (std::int64_t step {0}; step < halvings; ++step) { // 2t(2 − t) = 4t − 2t², the square rounded away
+        t_lower = (t_lower * integer {4}) - (fixed_mul(t_lower, t_lower, point, true) * integer {2});
+        t_upper = (t_upper * integer {4}) - (fixed_mul(t_upper, t_upper, point, false) * integer {2});
+      }
+      const integer unit   {integer {1} << point};
+      const integer two    {unit * integer {2}};
+      const bracket cosine {.lower   = from_fixed(unit - t_upper, scale), .upper = from_fixed(unit - t_lower, scale)};
+      const bracket sine   {.lower   = from_fixed(fixed_sqrt(t_lower * (two - t_lower), false), scale),
+                            .upper = from_fixed(fixed_sqrt(t_upper * (two - t_upper), true), scale)};
+      return {sine, cosine};
+    }
+
+    /*!
+     * \brief Brackets of `sin(r)` and `cos(r)` over a bracket of `|r| < 1`: sin is increasing there and odd; cos
+     *        decreases with `|r|`, and is at most 1 when `r`'s bracket holds 0.
+     * \param[in] r The argument's bracket. \param[in] working The working precision.
+     * \return `{sin, cos}`.
+     */
+    [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine_over(const bracket& r,
+                                                                         std::size_t    working)
+    {
+      const bool negative_lower  {r.lower.is_negative()};
+      const bool negative_upper  {r.upper.is_negative()};
+      bigfloat   magnitude_lower {r.lower};
+      bigfloat   magnitude_upper {r.upper};
+      if (negative_lower) {
+        magnitude_lower = -r.lower;
+      }
+      if (negative_upper) {
+        magnitude_upper = -r.upper;
+      }
+      const auto [sine_l, cosine_l] {sine_cosine_at(magnitude_lower, working)};
+      const auto [sine_u, cosine_u] {sine_cosine_at(magnitude_upper, working)};
+      bracket    sine {.lower = sine_l.lower, .upper = sine_u.upper};
+      if (negative_lower) {
+        sine.lower = -sine_l.upper;
+      }
+      if (negative_upper) {
+        sine.upper = -sine_u.lower;
+      }
+      // cos at the end nearer 0 bounds it above, at the farther below.
+      bracket cosine {.lower = cosine_u.lower, .upper = cosine_l.upper};
+      if (negative_upper) {
+        cosine = bracket {.lower = cosine_l.lower, .upper = cosine_u.upper};
+      }
+      else if (negative_lower) {
+        cosine.upper = bigfloat {integer {1}};
+        if (cosine_l.lower < cosine.lower) {
+          cosine.lower = cosine_l.lower;
+        }
+      }
+      return {sine, cosine};
+    }
+
+    /*!
+     * \brief Brackets of `sin(x)` and `cos(x)`, from `x = k · π/2 + r` (r's bracket from π/2's, as `exp_bracket`
+     *        has it from ln 2's) and the quadrant `k mod 4`: `(sin, cos)(x)` is `(sin r, cos r)`, `(cos r, −sin r)`,
+     *        `(−sin r, −cos r)` or `(−cos r, sin r)`.
+     * \param[in] x The argument. \param[in] multiple `k`, exactly. \param[in] quadrant `k mod 4`, exactly.
+     * \param[in] working The working precision.
+     * \return `{sin, cos}`.
+     */
+    [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine(const bigfloat& x,
+                                                                    const bigfloat& multiple,
+                                                                    const bigfloat& quadrant,
+                                                                    std::size_t     working)
+    {
+      const std::size_t wide    {working + multiple.precision() + 8};
+      const bracket     times   {multiple_of(multiple, half_pi_bracket(wide), wide)};
+      const bracket     r       {.lower = sub(x, times.upper, wide, rounding_mode::toward_negative),
+                                 .upper = sub(x, times.lower, wide, rounding_mode::toward_positive)};
+      const auto [sine, cosine] {sine_cosine_over(r, working + 8)};
+      const std::int64_t q      {small(quadrant.to_integer())};
+      if (q == 1) {
+        return {cosine, negated(sine)};
+      }
+      if (q == 2) {
+        return {negated(sine), negated(cosine)};
+      }
+      if (q == 3) {
+        return {negated(cosine), sine};
+      }
+      return {sine, cosine};
+    }
+
+    /*!
+     * \brief A bracket of `n / d`: unbounded when `d`'s bracket holds 0 (Ziv's loop then retries), otherwise each
+     *        bound the quotient of the right ends, a negative divisor reduced to a positive one.
+     * \param[in] n,d The brackets. \param[in] working The working precision. \return It.
+     */
+    [[nodiscard]] constexpr bracket quotient(const bracket& n,
+                                             const bracket& d,
+                                             std::size_t    working)
+    {
+      if (!d.lower.is_negative() && !d.lower.is_zero()) { // then d.upper ≥ d.lower > 0
+        // d > 0: a nonnegative bound is largest over the smaller divisor, a negative one over the larger.
+        bigfloat lower_divisor {d.lower};
+        if (!n.lower.is_negative()) {
+          lower_divisor = d.upper;
+        }
+        bigfloat upper_divisor {d.upper};
+        if (!n.upper.is_negative()) {
+          upper_divisor = d.lower;
+        }
+        return bracket {.lower = div(n.lower, lower_divisor, working, rounding_mode::toward_negative),
+                        .upper = div(n.upper, upper_divisor, working, rounding_mode::toward_positive)};
+      }
+      if (d.upper.is_negative()) {
+        return quotient(negated(n), negated(d), working);
+      }
+      return bracket {.lower = bigfloat::infinity(true), .upper = bigfloat::infinity(false)};
+    }
+
+    /*!
+     * \brief A bound of `atan(u)` for `0 ≤ u ≤ 1`, in fixed point: `u` halved `s` times by `t ↦ t / (1 + √(1 + t²))`
+     *        (increasing in `t`; its numerator rounded toward the bound and its denominator away), the alternating
+     *        series `t − t³/3 + …` of the result, then `2^s` times it.
+     * \param[in] u The argument. \param[in] working The working precision. \param[in] upper Which bound.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bigfloat atan_bound(const bigfloat& u,
+                                                std::size_t     working,
+                                                bool            upper)
+    {
+      if (u.is_zero()) {
+        return u;
+      }
+      const std::int64_t target   {small(isqrt(integer {working})) / 4};
+      const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(u) + 1)};
+      const std::int64_t scale    {signed_bits(working) + guard_bits(working) + halvings + 2 - leading(u)};
+      const auto         point    {static_cast<std::size_t>(scale)};
+      const integer      unit     {integer {1} << point};
+      integer            t        {to_fixed(u, scale, upper)};
+      for (std::int64_t step {0}; step < halvings; ++step) {
+        const integer denominator {unit + fixed_sqrt((unit << point) + (t * t), !upper)};
+        t = fixed_div(t << point, denominator, upper);
+      }
+      const auto [low, high] {alternating(t, t, fixed_mul(t, t, point, false), fixed_mul(t, t, point, true), 3, false,
+                                          point)};
+      if (upper) {
+        return times_power_of_two(from_fixed(high, scale), halvings);
+      }
+      return times_power_of_two(from_fixed(low, scale), halvings);
+    }
+
+    //! \brief A bracket of `atan(x)`: odd; `π/2 − atan(1/x)` past 1 (atan(1/x) decreasing in x); ±π/2 at ±∞.
+    //! \param[in] x The argument, not zero. \param[in] working The working precision. \return It.
+    [[nodiscard]] constexpr bracket atan_bracket(const bigfloat& x,
+                                                 std::size_t     working)
+    {
+      if (x.is_negative()) {
+        return negated(atan_bracket(-x, working));
+      }
+      const bigfloat one {integer {1}};
+      if (!(one < x)) {
+        return bracket {.lower = atan_bound(x, working, false), .upper = atan_bound(x, working, true)};
+      }
+      const std::size_t wide {working + 8};
+      if (x.is_infinite()) {
+        return half_pi_bracket(wide);
+      }
+      const bracket  half          {half_pi_bracket(wide)};
+      const bigfloat inverse_lower {div(one, x, wide, rounding_mode::toward_negative)};
+      const bigfloat inverse_upper {div(one, x, wide, rounding_mode::toward_positive)};
+      return bracket {.lower = sub(half.lower, atan_bound(inverse_upper, wide, true), wide,
+                                   rounding_mode::toward_negative),
+                      .upper = sub(half.upper, atan_bound(inverse_lower, wide, false), wide,
+                                   rounding_mode::toward_positive)};
     }
 
     //! \brief The functions that `ziv` rounds.
@@ -407,16 +685,20 @@ namespace algebraical::real {
       pi,      //!< π.
       log_two, //!< ln 2.
       exp,     //!< `e^x`, from `x` and `k`.
-      log      //!< `ln x`, from `y − 1`, `y + 1` and `e`.
+      log,     //!< `ln x`, from `y − 1`, `y + 1` and `e`.
+      sin,     //!< `sin x`, from `x`, `k` and `k mod 4`.
+      cos,     //!< `cos x`, likewise.
+      tan,     //!< `tan x`, likewise.
+      atan     //!< `atan x`, from `x`.
     };
 
     //! \brief A function and its reduced arguments, for `ziv`.
     struct elementary_call
     {
       elementary function {elementary::pi}; //!< The function.
-      bigfloat   first;                     //!< `exp`: `x`; `log`: `y − 1`.
-      bigfloat   second;                    //!< `exp`: `k`; `log`: `y + 1`.
-      bigfloat   third;                     //!< `log`: `e`.
+      bigfloat   first;                     //!< `exp`, `sin`, `cos`, `tan`, `atan`: `x`; `log`: `y − 1`.
+      bigfloat   second;                    //!< `exp`, `sin`, `cos`, `tan`: `k`; `log`: `y + 1`.
+      bigfloat   third;                     //!< `log`: `e`; `sin`, `cos`, `tan`: `k mod 4`.
     };
 
     //! \brief The call's bracket at a working precision. \param[in] call The call. \param[in] working The precision.
@@ -433,7 +715,67 @@ namespace algebraical::real {
       if (call.function == elementary::exp) {
         return exp_bracket(call.first, call.second, working);
       }
-      return log_bracket(call.first, call.second, call.third, working);
+      if (call.function == elementary::log) {
+        return log_bracket(call.first, call.second, call.third, working);
+      }
+      if (call.function == elementary::atan) {
+        return atan_bracket(call.first, working);
+      }
+      const auto [sine, cosine] {sine_cosine(call.first, call.second, call.third, working)};
+      if (call.function == elementary::sin) {
+        return sine;
+      }
+      if (call.function == elementary::cos) {
+        return cosine;
+      }
+      return quotient(sine, cosine, working + 8);
+    }
+
+    //! \brief Whether `f(x) = x ± δ`, `0 < δ < |x|³`, is settled by `x` alone: `x` on the result's grid and so small
+    //! that `|x|³` lies below an eighth of its last place. \param[in] x The argument, finite and nonzero.
+    //! \param[in] precision The result's precision. \return Whether.
+    [[nodiscard]] constexpr bool tiny_on_grid(const bigfloat& x,
+                                              std::size_t     precision)
+    {
+      return x.mantissa().bit_length() <= precision && leading(x) < -(signed_bits(precision) / 2) - 4;
+    }
+
+    /*!
+     * \brief `x` moved away from zero, or toward it, by a value far below its last place, rounded: the rounding of
+     *        `x ± δ` for any `0 < δ` below a quarter of `x`'s last place, no boundary lying between them.
+     * \param[in] x The value, on the grid. \param[in] away Whether away from zero. \param[in] precision The
+     *            precision. \param[in] mode The rounding.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bigfloat nudged(const bigfloat& x,
+                                            bool            away,
+                                            std::size_t     precision,
+                                            rounding_mode   mode)
+    {
+      const bigfloat tiny {bigfloat::from_parts(integer {1}, leading(x) - (2 * signed_bits(precision)) - 16)};
+      if (away != x.is_negative()) {
+        return add(x, tiny, precision, mode);
+      }
+      return sub(x, tiny, precision, mode);
+    }
+
+    /*!
+     * \brief The trigonometric call of `x`: `k`, the nearest integer to `x / (π/2)`, and `k mod 4`.
+     * \param[in] function `sin`, `cos` or `tan`. \param[in] x The argument, finite.
+     * \return The call.
+     * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+     */
+    [[nodiscard]] constexpr elementary_call trigonometric_call(elementary      function,
+                                                               const bigfloat& x)
+    {
+      const std::int64_t lead {leading(x)};
+      if (lead > trigonometric_limit) {
+        throw std::range_error {"trigonometric function: the argument exceeds 2^(2^24)"};
+      }
+      const auto    precision {static_cast<std::size_t>(std::max<std::int64_t>(lead, 0)) + 64};
+      const integer k         {div(x, half_pi_bracket(precision).lower, precision).to_integer()};
+      const integer quadrant  {div_rem(k, integer {4}, rounding::floor).remainder};
+      return elementary_call {.function = function, .first = x, .second = exactly(k), .third = exactly(quadrant)};
     }
 
     /*!
@@ -561,6 +903,101 @@ namespace algebraical::real {
                                                 .first    = sub(y, bigfloat {integer {1}}, exact),
                                                 .second   = add(y, bigfloat {integer {1}}, exact),
                                                 .third    = detail::exactly(integer {e})},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The sine, correctly rounded: NaN for NaN and ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `sin x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   */
+  [[nodiscard]] constexpr bigfloat sin(const bigfloat& x,
+                                       std::size_t     precision,
+                                       rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_infinite()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat::zero(x.is_negative(), precision);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // sin x = x − x³/6 + …
+      return detail::nudged(x, false, precision, mode);
+    }
+    return detail::ziv(detail::trigonometric_call(detail::elementary::sin, x), precision, mode);
+  }
+
+  /*!
+   * \brief The cosine, correctly rounded: NaN for NaN and ±∞, exactly 1 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `cos x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   */
+  [[nodiscard]] constexpr bigfloat cos(const bigfloat& x,
+                                       std::size_t     precision,
+                                       rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_infinite()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat {integer {1}, precision};
+    }
+    if (detail::leading(x) < -(detail::signed_bits(precision) / 2) - 3) {
+      // cos x = 1 − x²/2 + …, the terms past 1 too small to cross a boundary below it.
+      const bigfloat tiny {bigfloat::from_parts(integer {1}, (-2 * detail::signed_bits(precision)) - 16)};
+      return sub(bigfloat {integer {1}}, tiny, precision, mode);
+    }
+    return detail::ziv(detail::trigonometric_call(detail::elementary::cos, x), precision, mode);
+  }
+
+  /*!
+   * \brief The tangent, correctly rounded: NaN for NaN and ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `tan x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   */
+  [[nodiscard]] constexpr bigfloat tan(const bigfloat& x,
+                                       std::size_t     precision,
+                                       rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_infinite()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat::zero(x.is_negative(), precision);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // tan x = x + x³/3 + …
+      return detail::nudged(x, true, precision, mode);
+    }
+    return detail::ziv(detail::trigonometric_call(detail::elementary::tan, x), precision, mode);
+  }
+
+  /*!
+   * \brief The arctangent, correctly rounded: NaN for NaN, ±π/2 for ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `atan x`, in `[−π/2, π/2]`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat atan(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat::zero(x.is_negative(), precision);
+    }
+    if (x.is_finite() && detail::tiny_on_grid(x, precision)) { // atan x = x − x³/3 + …
+      return detail::nudged(x, false, precision, mode);
+    }
+    // The call as a temporary: GCC refuses, during compilation, a const one initialised by copying x.
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::atan, .first = x, .second = {}, .third = {}},
                        precision, mode);
   }
 } // namespace algebraical::real
