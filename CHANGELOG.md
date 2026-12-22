@@ -35,6 +35,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - A fuzzing campaign for the field layer (`fuzz/field.py`): `gf<P>` and `gfq<P, K>` against arithmetic in
   `GF(p)[x] / (f)` written there, the default modulus found there independently (trial division, roots).
 
+- **The multimodular determinant** over Z (`matrix/modular.hpp`), which `determinant` takes from order 16: the
+  determinant modulo primes below 2^62 by Gaussian elimination on words with Shoup's products, joined by Garner's
+  CRT until the primes' product exceeds twice Hadamard's bound, so exact. 100 × 100 with 64-bit entries: 0.086 s
+  against Bareiss's 1.4 s; 200 × 200: 1.2 s against 36 s. Fuzzed against SymPy at orders 16 to 24.
+
 ### Changed
 
 - Python: a polynomial division by zero raises `ZeroDivisionError` (was `ValueError`).

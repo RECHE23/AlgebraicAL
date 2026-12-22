@@ -86,7 +86,8 @@ def mul(a: Rows, b: Rows, modulus: Optional[SupportsIndex] = None) -> Matrix:
 
 def det(a: Rows, modulus: Optional[SupportsIndex] = None) -> Any:
     """Return the determinant of a square matrix (1 for 0 × 0): over the integers by Bareiss's fraction-free
-    elimination, every intermediate entry a minor; over a field by Gaussian elimination.
+    elimination, every intermediate entry a minor, and from order 16 by the multimodular method (exact: modulo
+    word-sized primes up to Hadamard's bound, joined by the CRT); over a field by Gaussian elimination.
 
     Raises:
         ValueError: ``a`` is not square, or a pivot is not a unit modulo ``modulus``.

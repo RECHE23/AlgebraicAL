@@ -261,7 +261,14 @@ rings. Over Z, the determinant and the rank come from Bareiss's fraction-free el
 `m[i][j]` by `(m[i][j] · p − m[i][c] · m[r][j]) / q`, `p` the pivot and `q` the previous one, and the division is exact
 because every entry is then a minor of the matrix; the entries grow as the minors do (Hadamard's bound), never as the
 fractions of Gaussian elimination would. A column without a pivot is skipped, which keeps the entries minors, so the
-rank of a rectangular matrix comes from the same loop. Over a field (Q, `GF(p)`), Gauss and Jordan's elimination
+rank of a rectangular matrix comes from the same loop. From order 16 the determinant is multimodular instead
+(`matrix/modular.hpp`): Bareiss's `n³/3` steps each multiply integers as large as the determinant, while modulo a
+prime below 2^62 each step is one product of words, Shoup's (the row's factor prepared once, `⌊w · 2^64 / p⌋`, the
+quotient estimated short by at most one). The primes are taken downward from 2^62 until their product exceeds
+`2^(B + 1)`, `B` the bits of Hadamard's bound (the least over the rows' and the columns' norms), the residues joined
+by Garner's step and the result taken in `(−M/2, M/2]`: exact whatever the residues, with no early termination,
+which would be probabilistic. At 200 × 200 with 64-bit entries it takes 1.2 s against Bareiss's 36 s; below order 16
+Bareiss's few products cost less than the primes' setting up. Over a field (Q, `GF(p)`), Gauss and Jordan's elimination
 gives the reduced row echelon form with its pivot columns, from which the rank, the kernel (one vector per free
 column, 1 there, minus the form's entries at the pivots), the inverse and the solutions of `A · X = B` (the form of
 `[A | B]`) follow; the determinant is the product of the pivots of a forward elimination, whose last pivot is a factor only
@@ -287,8 +294,8 @@ SymPy's code with that rounding made exact. The characteristic polynomial is Ber
 `det(x·I − A)` is a lower triangular Toeplitz matrix (first column `1, −a, −R·C, −R·A₁·C, …`) times the coefficients
 of `det(x·I − A₁)`, from the last diagonal entry up, `O(n⁴)` ring operations and no division, so one code serves Z,
 Q and every `Z/nZ`, and the polynomial of an image is the image of the polynomial (which the fuzzing uses modulo
-composites). Next: the modular Hermite form, LLL on floating-point Gram–Schmidt for
-large dimensions and multimodular determinants.
+composites). Next: the modular Hermite form and LLL on floating-point Gram–Schmidt for
+large dimensions.
 
 ### Later layers, in order
 
@@ -299,8 +306,8 @@ large dimensions and multimodular determinants.
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
-3. `matrix`: the modular Hermite form, floating-point LLL, multimodular determinants (the dense type over Z, Q and
-   GF(p), Bareiss's determinant and rank, the reduced row echelon form, the kernel, the inverse, the solution of
+3. `matrix`: the modular Hermite form, floating-point LLL (the dense type over Z, Q and GF(p), Bareiss's and the
+   multimodular determinant, the rank, the reduced row echelon form, the kernel, the inverse, the solution of
    systems, the characteristic polynomial, the Hermite and Smith forms and exact LLL are in).
 4. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.

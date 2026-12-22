@@ -453,6 +453,8 @@ def make_case(rng):
     else:
         ring = Ring("mod", rng.choice(COMPOSITES))
     size = rng.choice([0, 1, 2, 3, 4, 5, 6, 9])
+    if op == "det" and ring.kind == "Z" and rng.random() < 0.3:
+        size = rng.choice([16, 17, 24])  # the multimodular method, from order 16
     rows, columns = size, size
     if op in ("add", "sub", "mul", "transpose", "rank", "rref", "kernel") or rng.random() < 0.05:
         rows, columns = rng.randint(0, 7), rng.randint(0, 7)

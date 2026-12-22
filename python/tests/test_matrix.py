@@ -41,6 +41,10 @@ class MatrixTest(unittest.TestCase):
             self.assertEqual(matrix.rank(a) == n, d != 0)
         self.assertEqual(matrix.det([]), 1)
         self.assertEqual(matrix.mul([[1, 2]], [[3], [4]]), [[11]])
+        # From order 16 the multimodular method: the same as the rational determinant, exact Gaussian elimination.
+        for n, bits in ((16, 8), (20, 64), (24, 200)):
+            a = [[rng.getrandbits(bits) - 2 ** (bits - 1) for _ in range(n)] for _ in range(n)]
+            self.assertEqual(Fraction(matrix.det(a)), matrix.det([[Fraction(c) for c in row] for row in a]))
 
     def test_elimination(self):
         rng = random.Random(6)
