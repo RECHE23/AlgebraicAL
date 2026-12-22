@@ -229,9 +229,11 @@ fractions of Gaussian elimination would. A column without a pivot is skipped, wh
 rank of a rectangular matrix comes from the same loop. Over a field (Q, `GF(p)`), Gauss and Jordan's elimination
 gives the reduced row echelon form with its pivot columns, from which the rank, the kernel (one vector per free
 column, 1 there, minus the form's entries at the pivots), the inverse and the solutions of `A · X = B` (the form of
-`[A | B]`) follow; the determinant is the product of the pivots of a forward elimination. The pivot is the first
-nonzero entry of its column: exact arithmetic needs no partial pivoting for stability, and over residues modulo a
-composite the elimination works until a pivot is not a unit, where `zmod` throws. The fuzzing compares every
+`[A | B]`) follow; the determinant is the product of the pivots of a forward elimination, whose last pivot is a factor only
+and is not inverted. The pivot is the first nonzero entry of its column, and modulo a composite the first unit among
+those when there is one: exact arithmetic needs no partial pivoting for stability, and over residues modulo a
+composite the elimination works until a column holds no unit, where `zmod` throws. A system `A · X = B` takes its
+pivots in `A`'s columns only, so a singular `A` is reported as such whatever `B` holds. The fuzzing compares every
 operation with SymPy's `DomainMatrix` over Z, Q and `GF(p)`, and with a reference written in the campaign (the same
 pivot rule) modulo composites.
 

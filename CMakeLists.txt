@@ -30,19 +30,6 @@ macro(algebraical_fetch_source name repo tag)
     endif()
 endmacro()
 
-# ccache as the compiler launcher when found (a no-op otherwise): the coverage, sanitizer and two-compiler gates
-# rebuild from scratch, and the compile-time solves in the tests make each object costly.
-option(USE_CCACHE "Use ccache as the compiler launcher when found" ON)
-if(USE_CCACHE)
-    find_program(CCACHE_PROGRAM ccache)
-    if(CCACHE_PROGRAM)
-        set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
-    endif()
-endif()
-
-# compile_commands.json in the build tree, for clangd (.clangd) and clang-tidy.
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
 option(ALGEBRAICAL_BUILD_TESTS "Build the C++ test suite (needs SciForge's test harness)" ON)
 option(ALGEBRAICAL_BUILD_FUZZ "Build the fuzz drivers (fuzz/*_driver.cpp)" OFF)
 option(ALGEBRAICAL_BUILD_BENCHMARKS "Build the benchmarks (benchmarks/bench_*.cpp; needs SciForge's bench collector)" OFF)
@@ -56,42 +43,69 @@ set(ALGEBRAICAL_TEST_PATTERN "test_*.cpp" CACHE STRING "Glob, under tests/, of t
 # Header-only library: consumers link algebraical::algebraical to get the include path and C++20.
 add_library(algebraical INTERFACE)
 add_library(algebraical::algebraical ALIAS algebraical)
+include(GNUInstallDirs)
 target_include_directories(algebraical INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>)
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(algebraical INTERFACE cxx_std_20)
 
-include(GNUInstallDirs)
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+# The install rules, on by default only for the top-level project: a project that adds AlgebraicAL as a subdirectory
+# does not install it with its own files unless it asks to.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_algebraical_top_level ON)
+else()
+    set(_algebraical_top_level OFF)
+endif()
+option(ALGEBRAICAL_INSTALL "Generate AlgebraicAL's install rules" ${_algebraical_top_level})
+if(ALGEBRAICAL_INSTALL)
+    install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-# find_package(algebraical CONFIG) support: the interface target exported with a config package, so a downstream CMake
-# project consumes the installed library as
-#   find_package(algebraical CONFIG REQUIRED)
-#   target_link_libraries(app PRIVATE algebraical::algebraical)
-install(TARGETS algebraical EXPORT algebraicalTargets)
-install(EXPORT algebraicalTargets
-    NAMESPACE algebraical::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/algebraical)
-include(CMakePackageConfigHelpers)
-configure_package_config_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/algebraicalConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/algebraical)
-# Calendar versions: a breaking change waits for a month's first release (YYYY.M.0), so any version of the same
-# year and month is compatible with an earlier one; SameMinorVersion says exactly that.
-write_basic_package_version_file(
-    ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfigVersion.cmake
-    VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMinorVersion
-    ARCH_INDEPENDENT)
-install(FILES
-    ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfig.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/algebraical)
+    # find_package(algebraical CONFIG) support: the interface target exported with a config package (under the data
+    # directory: a header-only package is the same on every architecture), so a downstream CMake project consumes the
+    # installed library as
+    #   find_package(algebraical CONFIG REQUIRED)
+    #   target_link_libraries(app PRIVATE algebraical::algebraical)
+    install(TARGETS algebraical EXPORT algebraicalTargets)
+    install(EXPORT algebraicalTargets
+        NAMESPACE algebraical::
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/cmake/algebraical)
+    include(CMakePackageConfigHelpers)
+    configure_package_config_file(
+        ${CMAKE_CURRENT_SOURCE_DIR}/cmake/algebraicalConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_DATADIR}/cmake/algebraical)
+    # Calendar versions: a breaking change waits for a month's first release (YYYY.M.0), so any version of the same
+    # year and month is compatible with an earlier one; SameMinorVersion says exactly that.
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfigVersion.cmake
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY SameMinorVersion
+        ARCH_INDEPENDENT)
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfig.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/algebraicalConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/cmake/algebraical)
+endif()
 
-if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+# What follows builds this tree's own executables: nothing of it applies to a project that adds AlgebraicAL as a
+# subdirectory (its cache, its compiler launcher, its compile database stay its own).
+if(NOT _algebraical_top_level)
     return()
 endif()
+
+# ccache as the compiler launcher when found (a no-op otherwise): the coverage, sanitizer and two-compiler gates
+# rebuild from scratch, and the compile-time solves in the tests make each object costly.
+option(USE_CCACHE "Use ccache as the compiler launcher when found" ON)
+if(USE_CCACHE)
+    find_program(CCACHE_PROGRAM ccache)
+    if(CCACHE_PROGRAM)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+    endif()
+endif()
+
+# compile_commands.json in the build tree, for clangd (.clangd) and clang-tidy.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 
 # The warnings every executable of this tree is built with, as errors. -Wshadow, -Wconversion and -Wsign-conversion
 # are MSVC /W4's C4456-C4459, C4244 and C4245/C4389, which a POSIX-only gate would otherwise first see in CI.
@@ -205,6 +219,7 @@ if(ALGEBRAICAL_BUILD_COMPETE)
     find_library(ALGEBRAICAL_GMP_LIBRARY gmp)
     if(ALGEBRAICAL_GMP_INCLUDE AND ALGEBRAICAL_GMP_LIBRARY)
         target_compile_definitions(integer_runner PRIVATE ALGEBRAICAL_COMPETE_GMP)
+        target_include_directories(integer_runner SYSTEM PRIVATE "${ALGEBRAICAL_GMP_INCLUDE}")
         target_link_libraries(integer_runner PRIVATE "${ALGEBRAICAL_GMP_LIBRARY}")
         message(STATUS "compete: with GMP (${ALGEBRAICAL_GMP_LIBRARY})")
     else()
@@ -222,6 +237,7 @@ if(ALGEBRAICAL_BUILD_COMPETE)
     find_library(ALGEBRAICAL_FLINT_LIBRARY flint)
     if(ALGEBRAICAL_FLINT_INCLUDE AND ALGEBRAICAL_FLINT_LIBRARY AND ALGEBRAICAL_GMP_LIBRARY)
         target_compile_definitions(integer_runner PRIVATE ALGEBRAICAL_COMPETE_FLINT)
+        target_include_directories(integer_runner SYSTEM PRIVATE "${ALGEBRAICAL_FLINT_INCLUDE}")
         target_link_libraries(integer_runner PRIVATE "${ALGEBRAICAL_FLINT_LIBRARY}")
         message(STATUS "compete: with FLINT (${ALGEBRAICAL_FLINT_LIBRARY})")
     else()

@@ -266,6 +266,9 @@ TEST(poly_polynomial_moves_and_sizes)
   ipoly p {2, 3};
   p *= p.coefficients()[0];
   EXPECT(p == (ipoly {4, 6}));
+  // A zero coefficient gives the zero polynomial at once, whatever the degree, over its own ring.
+  EXPECT(ipoly::monomial(integer {0}, std::numeric_limits<std::size_t>::max()).is_zero());
+  EXPECT(zpoly::monomial(zmod(7, 7), 1000000000) == zpoly::from_integers({}, integer {7}));
   // A degree past the countable throws rather than wraps.
   EXPECT_THROWS(static_cast<void>(ipoly::monomial(integer {1}, std::numeric_limits<std::size_t>::max())),
                 std::length_error);

@@ -38,7 +38,8 @@ package-dir = { "" = "python" }
 packages = ["algebraical"]
 
 [tool.setuptools.package-data]
-algebraical = ["*.so", "*.pyd", "py.typed", "*.pyi"]
+# The extension reaches the wheel through build_ext; a stale in-place build (make python) must not ride along.
+algebraical = ["py.typed", "*.pyi"]
 
 # One abi3 wheel per platform (cp311: CPython 3.11 and later), and one per free-threaded CPython (3.14t, 3.15t),
 # which has no stable ABI.

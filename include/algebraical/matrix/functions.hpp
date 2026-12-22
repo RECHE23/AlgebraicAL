@@ -71,6 +71,46 @@ namespace algebraical {
       return p;
     }
 
+    /*!
+     * \brief Gauss and Jordan's elimination with pivots taken only in the first `limit` columns; every column is
+     *        reduced. \param[in] a The matrix. \param[in] limit The columns that may hold a pivot, at most `a`'s.
+     * \return The reduced form and its pivot columns.
+     * \throws std::domain_error over residues when a pivot is not a unit.
+     */
+    template <field R>
+    [[nodiscard]] constexpr row_echelon<R> gauss_jordan(const matrix<R>& a,
+                                                        std::size_t      limit)
+    {
+      const std::size_t        rows    {a.rows()};
+      const std::size_t        columns {a.columns()};
+      std::vector<R>           m       {a.entries()};
+      std::vector<std::size_t> pivots;
+      std::size_t              r       {0};
+      for (std::size_t c {0}; c < limit && r < rows; ++c) {
+        const std::size_t p {detail::pivot_row(m, columns, rows, r, c)};
+        if (p < rows) {
+          for (std::size_t j {c}; j < columns; ++j) {
+            std::swap(m[(p * columns) + j], m[(r * columns) + j]);
+          }
+          const R inverse {a.one() / m[(r * columns) + c]};
+          for (std::size_t j {c}; j < columns; ++j) {
+            m[(r * columns) + j] *= inverse;
+          }
+          for (std::size_t i {0}; i < rows; ++i) {
+            if (i != r) {
+              const R factor {m[(i * columns) + c]};
+              for (std::size_t j {c}; j < columns; ++j) {
+                m[(i * columns) + j] -= factor * m[(r * columns) + j];
+              }
+            }
+          }
+          pivots.push_back(c);
+          ++r;
+        }
+      }
+      return {.reduced = matrix<R> {rows, columns, std::move(m), a.context()}, .pivots = std::move(pivots)};
+    }
+
     //! \brief Throws for a singular system. \param[in] singular Whether it is. \throws std::domain_error if so.
     constexpr void require_regular(bool singular)
     {
@@ -163,34 +203,7 @@ namespace algebraical {
   template <field R>
   [[nodiscard]] constexpr row_echelon<R> rref(const matrix<R>& a)
   {
-    const std::size_t        rows    {a.rows()};
-    const std::size_t        columns {a.columns()};
-    std::vector<R>           m       {a.entries()};
-    std::vector<std::size_t> pivots;
-    std::size_t              r       {0};
-    for (std::size_t c {0}; c < columns && r < rows; ++c) {
-      const std::size_t p {detail::pivot_row(m, columns, rows, r, c)};
-      if (p < rows) {
-        for (std::size_t j {c}; j < columns; ++j) {
-          std::swap(m[(p * columns) + j], m[(r * columns) + j]);
-        }
-        const R inverse {a.one() / m[(r * columns) + c]};
-        for (std::size_t j {c}; j < columns; ++j) {
-          m[(r * columns) + j] *= inverse;
-        }
-        for (std::size_t i {0}; i < rows; ++i) {
-          if (i != r) {
-            const R factor {m[(i * columns) + c]};
-            for (std::size_t j {c}; j < columns; ++j) {
-              m[(i * columns) + j] -= factor * m[(r * columns) + j];
-            }
-          }
-        }
-        pivots.push_back(c);
-        ++r;
-      }
-    }
-    return {.reduced = matrix<R> {rows, columns, std::move(m), a.context()}, .pivots = std::move(pivots)};
+    return detail::gauss_jordan(a, a.columns());
   }
 
   //! \brief The rank over a field. \param[in] a The matrix. \return The rank.
@@ -301,8 +314,9 @@ namespace algebraical {
         joined.push_back(b(i, j));
       }
     }
-    const row_echelon<R> form {rref(matrix<R> {n, n + k, std::move(joined), a.context()})};
-    detail::require_regular(form.pivots.size() < n || (n > 0 && form.pivots[n - 1] != n - 1));
+    // Pivots in A's columns only: a singular A is said so, whatever B's entries.
+    const row_echelon<R> form {detail::gauss_jordan(matrix<R> {n, n + k, std::move(joined), a.context()}, n)};
+    detail::require_regular(form.pivots.size() < n);
     matrix<R> out             {n, k, a.context()};
     for (std::size_t i {0}; i < n; ++i) {
       for (std::size_t j {0}; j < k; ++j) {

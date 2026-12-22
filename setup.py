@@ -74,7 +74,8 @@ class abi3_wheel(bdist_wheel):
 
 
 if sys.platform == "win32":
-    compile_args = ["/std:c++20", "/O2", "/EHsc", "/Zc:__cplusplus", "/utf-8", "/constexpr:steps33554432"]
+    compile_args = ["/std:c++20", "/O2", "/EHsc", "/Zc:__cplusplus", "/utf-8", "/constexpr:steps33554432",
+                    "/permissive-", "/bigobj", "/W4"]
     link_args = []
 else:
     # -g0 after the interpreter's own -g: a wheel carries no debug information.
@@ -99,7 +100,7 @@ setup(
     ext_modules=[
         Extension(
             "algebraical._algebraical",
-            # One unit per layer beside the module's registration; binding.hpp is what they share.
+            # One unit for now, every layer's bindings in it; a split per layer is planned once it outgrows that.
             sources=[os.path.join("python", "src", "_algebraical.cpp")],
             include_dirs=["include", _sciforge_include()],
             extra_compile_args=compile_args,

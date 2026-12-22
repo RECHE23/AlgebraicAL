@@ -37,18 +37,17 @@ if _algebraical.version() != __version__:  # pragma: no cover - a stale in-place
 
 _SUBMODULES = ("integer", "rational", "ntheory", "poly", "matrix")
 
-if _typing.TYPE_CHECKING:  # the type checker sees the submodules that __getattr__ loads on first use
+if _typing.TYPE_CHECKING:  # the type checker sees the submodules themselves, and no catch-all attribute
     from algebraical import integer, matrix, ntheory, poly, rational  # noqa: F401
+else:
+    def __getattr__(name: str) -> _types.ModuleType:
+        """Loads algebraical.integer, algebraical.rational, algebraical.ntheory, algebraical.poly and
+        algebraical.matrix on first use."""
+        if name in _SUBMODULES:
+            import importlib  # pylint: disable=import-outside-toplevel
 
-
-def __getattr__(name: str) -> _types.ModuleType:
-    """Loads algebraical.integer, algebraical.rational, algebraical.ntheory, algebraical.poly and algebraical.matrix on
-    first use."""
-    if name in _SUBMODULES:
-        import importlib  # pylint: disable=import-outside-toplevel
-
-        return importlib.import_module(f"algebraical.{name}")
-    raise AttributeError(f"module 'algebraical' has no attribute {name!r}")
+            return importlib.import_module(f"algebraical.{name}")
+        raise AttributeError(f"module 'algebraical' has no attribute {name!r}")
 
 
 def get_include() -> str:

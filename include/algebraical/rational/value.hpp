@@ -40,7 +40,7 @@ namespace algebraical {
   public:
 
     //! \brief Zero.
-    constexpr rational() = default;
+    constexpr rational() noexcept = default;
 
     //! \brief A copy. \param[in] other The value.
     constexpr rational(const rational& other) = default;
@@ -353,7 +353,7 @@ namespace algebraical {
 
     //! \brief Equality, of the canonical representations. \param[in] a,b The operands.
     [[nodiscard]] friend constexpr bool operator==(const rational& a,
-                                                   const rational& b)
+                                                   const rational& b) noexcept
     {
       return a.numerator_ == b.numerator_ && a.denominator_ == b.denominator_;
     }

@@ -96,7 +96,7 @@ namespace algebraical {
     //! \brief The value of a built-in integer.
     //! \param[in] value The value.
     template <builtin_integer T>
-    constexpr integer(T value) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions): a number type
+    constexpr integer(T value) noexcept // NOLINT(google-explicit-constructor, hicpp-explicit-conversions): a number type
       : integer {two_complement_tag {}, value < T {0}, static_cast<limb>(value)}
     {}
 
@@ -722,12 +722,13 @@ namespace algebraical {
     struct two_complement_tag
     {};
 
-    //! \brief The value whose two's complement on 64 bits is `bits`, negative when `negative` is set.
+    //! \brief The value whose two's complement on 64 bits is `bits`, negative when `negative` is set; one limb at
+    //!        most, which the buffer's inline storage holds, so nothing is allocated.
     //! \param[in] negative Whether the value is negative.
     //! \param[in] bits     Its bits, as a built-in integer converted to a limb gives them.
     constexpr integer(two_complement_tag /*tag*/,
                       bool               negative,
-                      limb               bits)
+                      limb               bits) noexcept
       : negative_ {negative}
     {
       const limb magnitude {negative ? limb {0} - bits : bits};

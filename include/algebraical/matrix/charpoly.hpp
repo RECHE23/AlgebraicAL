@@ -38,14 +38,15 @@ namespace algebraical {
     const std::size_t     n    {a.rows()};
     const std::vector<R>& e    {a.entries()};
     const R               zero {a.zero()};
+    const R               one  {a.one()};
     // The coefficients from the leading one down, of the trailing principal submatrices in turn.
-    std::vector<R> current     {a.one()};
+    std::vector<R> current     {one};
     std::vector<R> v;
     std::vector<R> next;
     for (std::size_t k {n}; k > 0; --k) {
       const std::size_t at     {k - 1};
       const std::size_t m      {n - k};
-      std::vector<R>    column {a.one(), -e[(at * n) + at]};
+      std::vector<R>    column {one, -e[(at * n) + at]};
       column.reserve(m + 2);
       v.assign(m, zero);
       next.assign(m, zero);

@@ -130,6 +130,7 @@ namespace algebraical {
       const integer        full {integer {1} << width};
       std::vector<limb>    field((width + limb_bits - 1) / limb_bits, 0);
       std::vector<integer> out;
+      static_cast<void>(checked_product(count, width)); // every bit index below fits a size
       out.reserve(count);
       bool carry {false};
       for (std::size_t i {0}; i < count; ++i) {
@@ -339,6 +340,9 @@ namespace algebraical {
     [[nodiscard]] static constexpr polynomial monomial(const R&    coefficient,
                                                        std::size_t degree)
     {
+      if (coefficient.is_zero()) { // nothing to allocate for the zeros that would all be trimmed
+        return polynomial {std::vector<R> {}, ring_traits<R>::context(coefficient)};
+      }
       std::vector<R> coefficients(detail::checked_sum(degree, 1), zero_of(ring_traits<R>::context(coefficient)));
       coefficients.back() = coefficient;
       return polynomial {std::move(coefficients), ring_traits<R>::context(coefficient)};

@@ -49,6 +49,10 @@ From a second external audit, each reproduced first and now tested:
   took `n(n − 1)` in 64 bits; van Hoeij's pruning keeps at least one vector.
 - `div_rem`'s documentation: a divisor whose leading coefficient is not a unit is accepted when `deg a < deg b`, which
   divides by nothing (as the tests already required).
+- From the audit's follow-up: `solve` takes its pivots in `A`'s columns only, so a singular `A` modulo a composite is
+  reported as singular rather than as a zero divisor met in `B`; `monomial(0, k)` allocates nothing; Kronecker's
+  unpacking checks its bit indices as the packing does; mypy no longer accepts any attribute of `algebraical` (the
+  lazy `__getattr__` is hidden from it).
 
 ### Changed
 
@@ -62,6 +66,15 @@ From a second external audit, each reproduced first and now tested:
   annotations with `mypy --strict` (`make typecheck`); every header's `\file` names its path.
 - README's status, `design.md`'s namespace of `matrix` and its layering of `matrix` and `poly`, and the
   factorisation header's description of van Hoeij's algorithm brought up to date.
+- `integer`'s constructor from a built-in integer, `rational`'s default constructor and its `==` are `noexcept`.
+- **CMake:** the install rules are an option, `ALGEBRAICAL_INSTALL`, on by default only for the top-level project; a
+  project that adds AlgebraicAL as a subdirectory no longer gets its `USE_CCACHE` option or its compile database; the
+  config package is installed under `share/cmake/algebraical` (it is the same on every architecture) and the
+  include directory follows `CMAKE_INSTALL_INCLUDEDIR`; the competition runner is given GMP's and FLINT's include
+  directories.
+- **Packaging:** a stale in-place build of the extension can no longer ride into a wheel through `package-data`;
+  MSVC builds the extension with `/permissive- /bigobj /W4`.
+- **CI:** the docs job is its own workflow, `docs.yml`, run on documentation-only pushes too.
 
 ## 2026.12.5 — 2026-12-21
 

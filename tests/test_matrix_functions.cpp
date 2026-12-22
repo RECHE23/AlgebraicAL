@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -220,6 +221,16 @@ TEST(matrix_functions_composite_pivots)
   EXPECT(a * inverse_a == zmatrix::identity(2, integer {6}));
   const zmatrix b         {zmatrix::from_integers(2, 1, {5, 4}, integer {6})};
   EXPECT(a * solve(a, b) == b);
+  // A singular A is reported as singular even when B holds a zero divisor where a pivot would fall.
+  std::string message;
+  try {
+    static_cast<void>(solve(zmatrix::from_integers(2, 2, {1, 1, 1, 1}, integer {6}),
+                            zmatrix::from_integers(2, 1, {0, 2}, integer {6})));
+  }
+  catch (const std::domain_error& e) {
+    message = e.what();
+  }
+  EXPECT_EQ(message, std::string {"matrix: singular"});
   // With no unit in a column, the first nonzero entry is the pivot, and a zero divisor met there throws.
   EXPECT_THROWS(static_cast<void>(rref(zmatrix::from_integers(2, 2, {2, 1, 4, 1}, integer {6}))), std::domain_error);
 }
