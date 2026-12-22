@@ -1028,7 +1028,8 @@ namespace {
                       });
   }
 
-  // The characteristic polynomial's coefficients, from the constant up (Berkowitz's, over any ring).
+  // The characteristic polynomial's coefficients, from the constant up (Berkowitz's; over Z and Q, multimodular from
+  // order 12).
   PyObject* mat_charpoly(int            ring,
                          const integer& modulus,
                          PyObject*      a)

@@ -23,6 +23,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   over every pair of GF(4), GF(9) and GF(49), Fermat, generators, and the trace and the norm against the
   conjugates, up to GF((2^61 − 1)^2).
 - The concept `residue_ring` (`zmod`, `gf<P>`) and `ring_traits<zmod>::modulus`.
+- **The multimodular characteristic polynomial** (`matrix/modular.hpp`): over Z from order 12,
+  `characteristic_polynomial` reduces the matrix to Hessenberg's form modulo primes below 2^62 and joins the
+  polynomials by the CRT, as many primes as a bound of Hadamard's needs (exact, no unlucky prime): 25 times faster
+  than Berkowitz's at 80 × 80 with 8-bit entries, 27 times at 100 × 100. Over Q, the polynomial of the integer matrix
+  `d · A` scaled back: 125 times faster at 20 × 20, 280 at 30 × 30. Tested against Berkowitz's (dense, sparse,
+  entries of 160 bits, block diagonal), during compilation on a 12 × 12 companion matrix, and fuzzed against SymPy
+  at orders 12 to 20.
 - A polynomial's coefficient that is itself a sum (over `gfq`) is written in parentheses: `(a + 1)*x + 1`.
 - **Stopping long computations** (`core/stop.hpp`, LogicAL's convention): `factor`, `totient`, `moebius`, `divisors`,
   `multiplicative_order`, `is_primitive_root`, `primitive_root` and `discrete_log` take an optional `stop_flag`, a

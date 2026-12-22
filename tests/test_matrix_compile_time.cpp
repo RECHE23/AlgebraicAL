@@ -48,10 +48,33 @@ namespace {
            characteristic_polynomial(a) == algebraical::polynomial<integer> {-2, -7, 1};
   }
 
+  // The multimodular characteristic polynomial (order 12) of a companion matrix, its coefficients beyond 2^64, and
+  // the rationals' by clearing the denominators.
+  constexpr bool polynomials()
+  {
+    const std::size_t    n   {12};
+    const integer        big {integer {1} << 70U};
+    std::vector<integer> coefficients;
+    imatrix              companion(n, n);
+    for (std::size_t k {0}; k < n; ++k) {
+      const integer index {static_cast<std::int64_t>(k)};
+      coefficients.push_back((big * index) - (index * index));
+      companion.set(k, n - 1, -coefficients.back());
+      if (k > 0) {
+        companion.set(k, k - 1, integer {1});
+      }
+    }
+    coefficients.emplace_back(1);
+    const qmatrix q {{rational {1, 2}, 1}, {1, rational {1, 3}}};
+    return characteristic_polynomial(companion) == algebraical::polynomial<integer> {std::move(coefficients), {}} &&
+           characteristic_polynomial(q) == algebraical::polynomial<rational> {rational {-5, 6}, rational {-5, 6}, 1};
+  }
+
   static_assert(integers());
   static_assert(rationals());
   static_assert(residues());
   static_assert(lattices());
+  static_assert(polynomials());
 } // namespace
 
 TEST(matrix_compile_time)
@@ -60,4 +83,5 @@ TEST(matrix_compile_time)
   EXPECT(rationals());
   EXPECT(residues());
   EXPECT(lattices());
+  EXPECT(polynomials());
 }

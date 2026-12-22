@@ -505,6 +505,8 @@ def make_case(rng):
     size = rng.choice([0, 1, 2, 3, 4, 5, 6, 9])
     if op == "det" and ring.kind == "Z" and rng.random() < 0.3:
         size = rng.choice([16, 17, 24])  # the multimodular method, from order 16
+    if op == "charpoly" and ring.kind in ("Z", "Q") and rng.random() < 0.3:
+        size = rng.choice([12, 13, 16, 20])  # the multimodular method (over Q, on d · A), from order 12
     rows, columns = size, size
     if op in ("add", "sub", "mul", "transpose", "rank", "rref", "kernel") or rng.random() < 0.05:
         rows, columns = rng.randint(0, 7), rng.randint(0, 7)

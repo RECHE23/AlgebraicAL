@@ -158,8 +158,10 @@ def solve(a: Rows, b: Union[Rows, Iterable[Entry]], modulus: Optional[SupportsIn
 
 def charpoly(a: Rows, modulus: Optional[SupportsIndex] = None) -> list[Any]:
     """Return the characteristic polynomial ``det(x·I − a)`` of a square matrix, its coefficients from the constant up
-    as in :mod:`algebraical.poly` (monic of degree ``n``; ``[1]`` for 0 × 0), by Berkowitz's algorithm, which divides
-    nowhere: over the integers, the rationals or modulo any ``modulus``.
+    as in :mod:`algebraical.poly` (monic of degree ``n``; ``[1]`` for 0 × 0): over the integers and the rationals by
+    the multimodular method from order 12 (Hessenberg's form modulo word-sized primes, joined by the Chinese remainder
+    theorem; over the rationals on the matrix with its denominators cleared), otherwise and modulo any ``modulus`` by
+    Berkowitz's algorithm, which divides nowhere.
 
     Raises:
         ValueError: ``a`` is not square.

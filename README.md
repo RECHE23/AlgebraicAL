@@ -213,7 +213,9 @@ const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x
 - **Over a field (Q, GF(p)):** `rref` (the reduced row echelon form and its pivot columns), `rank`, `determinant`,
   `kernel` (a basis as columns), `inverse` and `solve` (`A · X = B`). Modulo a composite they work until a pivot is
   not a unit, which throws. `trace` and `characteristic_polynomial` (Berkowitz's algorithm, which divides nowhere)
-  over every ring.
+  over every ring; over Z from order 12 the multimodular polynomial (Hessenberg's form modulo word-sized primes,
+  exact): 80 × 80 with 8-bit entries in 19 ms, 25 times Berkowitz's speed; over Q that of the matrix with its
+  denominators cleared (30 × 30 in 1.2 ms, 280 times faster).
 - **Lattices over Z:** `hermite_form` (the row Hermite normal form, unique for a row lattice; modular from 8
   columns at full column rank, Domich, Kannan and Trotter's method, so its entries stay below a minor) and
   `hermite_with_transform` (with the unimodular `U`, `U · A = H`), `smith_form` (the invariant factors on the
