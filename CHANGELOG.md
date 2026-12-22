@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **The elementary functions of `bigfloat`** (`real/functions.hpp`): `pi`, `log_two`, `exp` and `log`, correctly
+  rounded in the six modes by Ziv's strategy on proven brackets (Chudnovsky's series by binary splitting for π, a
+  Machin-like formula for ln 2, Taylor's series after halvings for `exp`, `atanh` for `log`, all in fixed point rounded
+  toward each bound). The special values as IEEE 754 has them, `std::range_error` past the exponent range. Tested
+  against mpmath's values in every mode, during compilation at 53 bits, and fuzzed against mpmath at a higher
+  precision.
+
 ## 2026.12.8 — 2026-12-22
 
 ### Added

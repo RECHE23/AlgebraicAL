@@ -9,6 +9,8 @@
 //
 //   add P R x y | sub P R x y | mul P R x y | div P R x y     the operation, correctly rounded
 //   sqrt P R x | round P R x                                  √x | x rounded to P bits
+//   exp P R x | log P R x                                     e^x | ln x, correctly rounded
+//   pi P R | ln2 P R                                          the constants, correctly rounded
 //   rat P R n d                                               the rational n/d (integers, d positive)
 //   dec P R text                                              decimal text read
 //   str P D R x                                               x at precision P, written with D digits (0: enough)
@@ -122,6 +124,17 @@ namespace {
       const rounding_mode r {mode_of(f.at(2))};
       const bigfloat      x {value_of(f.at(3))};
       return text_of(op == "sqrt" ? sqrt(x, p, r) : round(x, p, r));
+    }
+    if (op == "exp" || op == "log") {
+      const std::size_t   p {std::stoul(f.at(1))};
+      const rounding_mode r {mode_of(f.at(2))};
+      const bigfloat      x {value_of(f.at(3))};
+      return text_of(op == "exp" ? algebraical::real::exp(x, p, r) : algebraical::real::log(x, p, r));
+    }
+    if (op == "pi" || op == "ln2") {
+      const std::size_t   p {std::stoul(f.at(1))};
+      const rounding_mode r {mode_of(f.at(2))};
+      return text_of(op == "pi" ? algebraical::real::pi(p, r) : algebraical::real::log_two(p, r));
     }
     if (op == "rat") {
       return text_of(bigfloat {algebraical::rational {integer {f.at(3)}, integer {f.at(4)}}, std::stoul(f.at(1)),

@@ -364,10 +364,26 @@ bit's, `⌊(t + 1/2) · log10 2⌋` corrected by one either way, and as many dig
 decoded by `std::bit_cast`, so during compilation too), the one to `double` rounds to nearest even with the
 subnormals and the overflow to an infinity.
 
-Measured nothing yet against MPFR: this first part is for correctness, and checked by the fuzzer against an exact
-reference (the result computed on fractions and rounded by the definition of the mode) and against mpmath's `libmp`
-in the four modes it shares. Next: the elementary functions (`exp`, `log`, the trigonometric functions, `π`), with
-Ziv's loop on error bounds, then midpoint-radius balls.
+The arithmetic is checked by the fuzzer against an exact reference (the result computed on fractions and rounded by
+the definition of the mode) and against mpmath's `libmp` in the four modes it shares.
+
+The elementary functions (`real/functions.hpp`: `pi`, `log_two`, `exp`, `log`) are correctly rounded by Ziv's
+strategy on proven brackets. A bracket is computed at a working precision 16 bits past the result's: every step is
+rounded toward the bound it serves, a truncated series is completed by a bound of its tail, and functions are applied
+where they are monotonic. When both bounds round to the same value, that is the exact value's rounding (rounding is
+monotonic); otherwise the working precision grows by half. The loop ends because the values are transcendental
+(Lindemann), the exact cases (`exp(0)`, `log(1)`) answered first, and a tiny `x` gives `e^x` as `1 + x` rounded. π
+is Chudnovsky's series by binary splitting, whose alternating partial sums bracket it; ln 2 is
+`18 · atanh(1/26) − 2 · atanh(1/4801) + 8 · atanh(1/8749)`; `exp` reduces `x = k · ln 2 + r`, halves `r` about
+`√p / 2` times, sums Taylor's series and squares back; `log` reduces `x = 2^e · y` with `y` in `[3/4, 3/2)` and sums
+`2 · atanh((y − 1) / (y + 1))`. The series run in fixed point on integers (a product and a shift, or a division by a
+small integer, each rounded toward its bound), several times cheaper than rounded floating-point operations, which
+keeps `exp` and `log` at 53 bits within Clang's default constant-evaluation budget. One loop, not a template, serves
+every function, so its retry is one branch to test. The fuzzer compares them with mpmath at the result's precision
+plus 100 bits, more near 1, bracketed by a unit either way. Measured: at 53 bits 16 µs against mpmath's 4 µs; at
+10 000 bits `exp` twice and `log` five times mpmath's time, π at 100 000 bits 0.05 s against 0.035 s (mpmath caches its
+constants, which a constexpr function cannot). Next: the trigonometric functions, faster logarithms (an AGM, or
+square roots before the series), then midpoint-radius balls.
 
 ### Later layers, in order
 
@@ -382,9 +398,9 @@ Ziv's loop on error bounds, then midpoint-radius balls.
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: correctly rounded elementary functions, then midpoint-radius balls that carry a proven error bound (binary
-   floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square root and the
-   conversions are in).
+4. `real`: the trigonometric functions and their inverses, then midpoint-radius balls that carry a proven error bound
+   (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square root,
+   the conversions, π, ln 2, `exp` and `log`, correctly rounded, are in).
 
 ## The constexpr contract
 

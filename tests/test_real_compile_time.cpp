@@ -1,4 +1,5 @@
 // The real layer during compilation: results checked by the compiler, one fact to each assertion.
+#include <numbers>
 #include <string>
 
 #include <algebraical/real/real.hpp>
@@ -13,6 +14,23 @@ namespace {
   // A double variable, not the literal: on x87 (32-bit x86) a literal in an expression keeps a long double's
   // precision.
   constexpr double point_one {0.1};
+
+  // The elementary functions to 53 bits: the doubles' π, ln 2 and e, and ln 2 again as a logarithm.
+  constexpr bool constants()
+  {
+    return algebraical::real::pi() == bigfloat {std::numbers::pi} &&
+           algebraical::real::log_two() == bigfloat {std::numbers::ln2};
+  }
+
+  constexpr bool exponential()
+  {
+    return exp(bigfloat {integer {1}}, 53) == bigfloat {std::numbers::e};
+  }
+
+  constexpr bool logarithm()
+  {
+    return log(bigfloat {integer {2}}, 53) == bigfloat {std::numbers::ln2};
+  }
 
   // 1/3 to 53 bits is the double's.
   constexpr bool third_mantissa()
@@ -149,6 +167,9 @@ namespace {
     return (bigfloat::infinity() - bigfloat::infinity()).is_nan() && bigfloat::zero(true).to_string() == "-0";
   }
 
+  static_assert(constants());
+  static_assert(exponential());
+  static_assert(logarithm());
   static_assert(third_mantissa());
   static_assert(root_kernel());
   static_assert(root_down());
@@ -173,6 +194,9 @@ namespace {
 
 TEST(real_compile_time)
 {
+  EXPECT(constants());
+  EXPECT(exponential());
+  EXPECT(logarithm());
   EXPECT(third_mantissa());
   EXPECT(root_kernel());
   EXPECT(root_down());

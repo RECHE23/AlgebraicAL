@@ -273,6 +273,60 @@ def checked(f, *args):
         return RANGE
 
 
+def ref_transcendental(op, x, p, mode):
+    """exp, log, pi, ln2 by mpmath at p + 100 bits, bracketed by one unit there each way: the expected text, None
+    when the bracket straddles a rounding boundary (too close to call), or the special value."""
+    if op == "exp":
+        if x[0] == "nan":
+            return "nan"
+        if x[0] == "inf":
+            return "0" if x[1] else "inf"
+        if x[0] == "zero":
+            return "1:0"
+        if x[2].bit_length() + x[3] - 1 >= 62:
+            return RANGE
+    if op == "log":
+        if x[0] == "nan" or (x[0] != "zero" and x[1]):
+            return "nan"
+        if x[0] == "zero":
+            return "-inf"
+        if x[0] == "inf":
+            return "inf"
+        if x == ("fin", False, 1, 0):
+            return "0"
+    if libmp is None:
+        return None
+    # Near 1 (e^x for a tiny x, ln x for x near 1) the result's distance to a boundary is about x's size or its
+    # mantissa's: the working precision starts past it, and doubles while the bracket straddles a boundary.
+    work = p + 100
+    if x is not None and x[0] == "fin":
+        work += max(0, -(x[3] + x[2].bit_length())) + x[2].bit_length()
+    for _ in range(4):
+        bounds = []
+        for rnd in ("f", "c"):
+            if op == "exp":
+                v = libmp.mpf_exp(mp(x), work, rnd)
+            elif op == "log":
+                v = libmp.mpf_log(mp(x), work, rnd)
+            elif op == "pi":
+                v = libmp.mpf_pi(work, rnd)
+            else:
+                v = libmp.mpf_ln2(work, rnd)
+            sign, man, exp, _ = v
+            # One unit of the working precision outward, in integers: exponents past 2^50 stay cheap.
+            shift = work - man.bit_length()
+            widened = (man << shift) + (1 if (rnd == "c") != bool(sign) else -1)
+            bounds.append((bool(sign), widened, exp - shift))
+        try:
+            low, high = (round_int(neg, m, e, p, mode) for neg, m, e in bounds)
+        except Range:
+            return RANGE
+        if low == high:
+            return text(low)
+        work *= 2
+    return None
+
+
 # Generation.
 
 def mantissa(rng, bits=None):
@@ -340,7 +394,35 @@ def check_mpmath(op, p, mode, x, y, expected):
     return expected == f"{'-' if sign else ''}{man}:{exp}"
 
 
+def transcendental_case(rng, p, mode):
+    op = rng.choice(["exp", "exp", "exp", "log", "log", "log", "pi", "ln2"])
+    if op in ("pi", "ln2"):
+        return f"{op} {p} {mode}", ("transcendental", op, None, p, mode)
+    roll = rng.random()
+    if op == "exp":
+        if roll < 0.1:
+            x = operand(rng)
+        elif roll < 0.25:  # tiny: 1 + x decides
+            x = fin(rng.random() < 0.5, mantissa(rng), -rng.randint(p + 4, p + 400) - 300)
+        elif roll < 0.35:  # large: far exponents, and past the range
+            x = fin(rng.random() < 0.5, mantissa(rng, 20), rng.randint(0, 50))
+        else:
+            x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 8, 53, 100])), rng.randint(-60, 4) - 50)
+            x = fin(x[1], x[2], x[3] + 50 - x[2].bit_length() + rng.randint(-8, 4))
+    else:
+        if roll < 0.1:
+            x = operand(rng)
+        elif roll < 0.25:  # near 1
+            x = fin(False, (1 << rng.randint(40, 300)) + rng.choice([1, -1]) * rng.randint(1, 1000), 0)
+            x = fin(False, x[2], -(x[2].bit_length() - 1))
+        else:
+            x = fin(False, mantissa(rng, rng.choice([1, 8, 53, 100, 200])), rng.randint(-2000, 2000))
+    return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
+
+
 def make_case(rng):
+    if rng.random() < 0.25:
+        return transcendental_case(rng, precision(rng), rng.choice(MODES))
     op = rng.choice(["add", "add", "sub", "mul", "mul", "div", "div", "sqrt", "sqrt", "round", "rat", "dec", "dec",
                      "str", "str", "todouble", "fromdouble", "toint", "cmp", "range"])
     p = precision(rng)
@@ -445,6 +527,9 @@ def check(expected, got):
     if expected[0] == "mp":
         _, op, p, mode, x, y, value_text = expected
         return value_text == got and check_mpmath(op, p, mode, x, y, got)
+    if expected[0] == "transcendental":
+        reference = ref_transcendental(expected[1], expected[2], expected[3], expected[4])
+        return reference is None or reference == got
     if expected[0] == "double":
         return expected[1] == got if expected[1] is not None else got[3:] != "0000000000000" and got[:3] in ("7ff", "fff")
     if expected[0] == "either":
