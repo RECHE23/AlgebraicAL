@@ -18,6 +18,7 @@
 #include "../ntheory/factor.hpp"
 #include "../ntheory/modular.hpp"
 #include "../ntheory/multiplicative.hpp"
+#include "gf.hpp"
 #include "zmod.hpp"
 
 namespace algebraical {
@@ -167,6 +168,62 @@ namespace algebraical {
       throw std::domain_error {"zmod: residues of different moduli"};
     }
     return ntheory::discrete_log(x.value(), base.value(), x.modulus());
+  }
+
+  /*!
+   * \brief A square root in `GF(P)`: the smaller of the two, from Tonelli and Shanks's algorithm on the prime `P`
+   *        directly (no factorisation of the modulus).
+   * \param[in] x The element.
+   * \return A root `r` with `r.word() <= P / 2`, or nothing when `x` is no square.
+   * \tparam P The characteristic.
+   */
+  template <std::uint64_t P>
+  [[nodiscard]] constexpr std::optional<gf<P>> sqrt(const gf<P>& x)
+  {
+    const std::optional<integer> root {ntheory::sqrt_mod(x.value(), integer {P})}; // the smaller one
+    if (!root.has_value()) {
+      return std::nullopt;
+    }
+    return gf<P> {*root};
+  }
+
+  /*!
+   * \brief The multiplicative order in `GF(P)`: the least `k > 0` with `x^k = 1`.
+   * \param[in] x The element, nonzero.
+   * \return The order, a divisor of `P − 1`.
+   * \throws std::domain_error when `x` is zero.
+   * \tparam P The characteristic.
+   */
+  template <std::uint64_t P>
+  [[nodiscard]] constexpr integer order(const gf<P>& x)
+  {
+    return ntheory::multiplicative_order(x.value(), integer {P});
+  }
+
+  /*!
+   * \brief Whether an element generates the multiplicative group of `GF(P)`.
+   * \param[in] x The element.
+   * \return Whether its order is `P − 1`.
+   * \tparam P The characteristic.
+   */
+  template <std::uint64_t P>
+  [[nodiscard]] constexpr bool is_primitive_root(const gf<P>& x)
+  {
+    return ntheory::is_primitive_root(x.value(), integer {P});
+  }
+
+  /*!
+   * \brief The discrete logarithm in `GF(P)`: the least `k >= 0` with `base^k = x`.
+   * \param[in] x    The element.
+   * \param[in] base The base.
+   * \return `k`, or nothing when no power of `base` is `x`.
+   * \tparam P The characteristic.
+   */
+  template <std::uint64_t P>
+  [[nodiscard]] constexpr std::optional<integer> log(const gf<P>& x,
+                                                     const gf<P>& base)
+  {
+    return ntheory::discrete_log(x.value(), base.value(), integer {P});
   }
 } // namespace algebraical
 

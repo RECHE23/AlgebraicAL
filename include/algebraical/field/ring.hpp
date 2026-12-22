@@ -22,7 +22,7 @@ namespace algebraical {
 
   /*!
    * \brief What the upper layers need to know of a ring beyond its operators: specialised for \ref integer,
-   *        \ref rational and \ref zmod.
+   *        \ref rational, \ref zmod and `gf<P>`.
    *
    *        A specialisation gives `context_type`, what its elements share and an algorithm needs to make new ones;
    *        `context(x)`, an element's; `from_integer(v, c)`, the image of an integer in the ring of context `c`; and
@@ -108,6 +108,12 @@ namespace algebraical {
     {
       return zmod {value, modulus};
     }
+
+    //! \brief The modulus of a context. \param[in] context The context. \return The modulus, the context itself.
+    [[nodiscard]] static constexpr integer modulus(const context_type& context)
+    {
+      return context;
+    }
   };
 
   /*!
@@ -148,6 +154,20 @@ namespace algebraical {
                                                                    const R& b)
   {
     { a / b } -> std::same_as<R>;
+  };
+
+  /*!
+   * \brief A ring of residues modulo an integer (\ref algebraical::zmod, \ref algebraical::gf): each element has a
+   *        representative, `value()`, and the context gives the modulus; polynomials and matrices write their
+   *        elements by their representatives and the modulus once.
+   * \tparam R The element type.
+   */
+  template <class R>
+  concept residue_ring = ring<R> && requires (const R& x,
+                                              const typename ring_traits<R>::context_type& context)
+  {
+    { x.value() } -> std::convertible_to<integer>;
+    { ring_traits<R>::modulus(context) } -> std::convertible_to<integer>;
   };
 } // namespace algebraical
 

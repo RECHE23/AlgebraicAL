@@ -154,6 +154,22 @@ only when it is 1 modulo 8 (from `k = 3`), and a root `r` modulo `2^i` gives one
 `r + 2^(i − 1)`. The CRT joins the prime powers; the root returned is the smaller of it and its opposite, so modulo a
 prime the same as `sqrt_mod`'s.
 
+`gf<P>` is the prime field of a prime known at compile time, for the algorithms that run many operations over one
+field (elimination, products of polynomials, the multimodular methods to come). Its element is one word, the
+representative in `[0, P)`, and its ring's context is empty, so a polynomial or a matrix over it holds no modulus,
+copies none and compares none; the modulus normalised with its reciprocal (`ntheory::detail::modulus64`) is a
+constant of the type, and a product is one double-word product and one division by products. `P` is checked prime by
+a `static_assert` (Miller–Rabin on Sinclair's bases, exact below 2^64). The branches of its arithmetic live in
+functions that take `P` as an argument rather than in the class template, so that the coverage of one instantiation
+does not ask for cases another `P` cannot reach. The functions on polynomials over it that `zmod` already has
+(factorisation, roots, square-free decomposition, irreducibility) convert to `zmod`, run there and convert back,
+in the same order; the elimination and the products run on `gf<P>` itself: a 200 × 200 determinant over
+`GF(2^61 − 1)` takes 23 ms against 96 ms with `zmod`. Products of polynomials over `gf<P>` keep the schoolbook's to
+112 coefficients, where Kronecker's substitution over integers starts to win (from 4 coefficients with `zmod`, whose
+own products cost more). The concept `residue_ring` names `zmod` and `gf<P>` alike: an element's representative,
+`value()`, and the modulus of a context, `ring_traits<R>::modulus`, by which polynomials and matrices write
+themselves.
+
 ### `poly`
 
 `polynomial<R>` is a value type in namespace `algebraical`, as `zmod` is, over any `R` that models the `ring`

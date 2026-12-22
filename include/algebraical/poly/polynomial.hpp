@@ -43,6 +43,16 @@ namespace algebraical {
      */
     inline constexpr std::size_t kronecker_threshold {4};
 
+    //! \brief The coefficient count from which Kronecker's substitution beats the schoolbook product over residues
+    //!        held in one word (`gf<P>`), whose products are a few word instructions.
+    inline constexpr std::size_t kronecker_word_threshold {112};
+
+    //! \brief The threshold of Kronecker's substitution over residues of a context: the word threshold when the
+    //!        context is empty (`gf<P>`). \tparam C The context type.
+    template <class C>
+    inline constexpr std::size_t residue_kronecker_threshold {std::is_empty_v<C> ? kronecker_word_threshold
+                                                                                 : kronecker_threshold};
+
     //! \brief ORs a magnitude into a limb array at a bit offset. \param[in,out] out The array, wide enough.
     //! \param[in] offset The bit offset. \param[in] digits The magnitude's limbs, least significant first.
     constexpr void kronecker_deposit(std::vector<limb>&   out,
@@ -436,8 +446,8 @@ namespace algebraical {
       if (out.empty()) {
         out = "0";
       }
-      if constexpr (std::same_as<R, zmod>) {
-        out += " (mod " + context_.to_string() + ")";
+      if constexpr (residue_ring<R>) {
+        out += " (mod " + integer {ring_traits<R>::modulus(context_)}.to_string() + ")";
       }
       return out;
     }
@@ -525,7 +535,8 @@ namespace algebraical {
 
     /*!
      * \brief `p · q`: the schoolbook product, or Kronecker's substitution over the integers and the residues once
-     *        both factors have \ref detail::kronecker_threshold coefficients.
+     *        both factors have \ref detail::kronecker_threshold coefficients (\ref detail::kronecker_word_threshold
+     *        over `gf<P>`).
      * \param[in] a,b The factors, over one ring.
      * \return The product.
      * \throws std::domain_error when the rings differ.
@@ -544,8 +555,8 @@ namespace algebraical {
           return kronecker(a, b);
         }
       }
-      else if constexpr (std::same_as<R, zmod>) {
-        if (shorter >= detail::kronecker_threshold) {
+      else if constexpr (residue_ring<R>) {
+        if (shorter >= detail::residue_kronecker_threshold<context_type>) {
           return kronecker(a, b);
         }
       }
@@ -651,7 +662,7 @@ namespace algebraical {
     //! \param[in] c The coefficient. \return The text.
     [[nodiscard]] static constexpr std::string coefficient_text(const R& c)
     {
-      if constexpr (std::same_as<R, zmod>) {
+      if constexpr (residue_ring<R>) {
         return c.value().to_string();
       }
       else {

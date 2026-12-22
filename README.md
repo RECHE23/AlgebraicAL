@@ -27,7 +27,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
-| `field` | Z/nZ and GF(p) (`zmod`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod` in; GF(pᵏ) after `poly` |
+| `field` | Z/nZ and GF(p) (`zmod`), GF(p) for a prime fixed at compile time (`gf<P>`), square roots for any modulus, the `ring` and `field` concepts, GF(pᵏ) | `zmod`, `gf<P>` in; GF(pᵏ) next |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, balls | planned |
@@ -138,6 +138,18 @@ In `algebraical`:
   `sqrt` for any modulus (Tonelli–Shanks modulo each prime, Hensel's lifting to its power, the 2-adic case bit by bit,
   values sharing primes with `n` too, then the CRT: the smaller root modulo a prime, a root in `[0, n/2]` otherwise),
   `order`, `is_primitive_root`, `log` (the least exponent, as `discrete_log`).
+- **`algebraical::gf<P>`**: the prime field `GF(P)` for a prime `P` below 2^64 fixed at compile time (checked prime
+  during compilation), an element held in one word. Its ring's context is empty: a polynomial or a matrix over it
+  stores and compares no modulus, and a product is one double-word product and one division by the reciprocal of `P`.
+  The same operators and functions as `zmod` (`inverse`, `pow`, `sqrt`, `order`, `is_primitive_root`, `log`), and
+  `polynomial<gf<P>>` factors, finds roots and tests irreducibility as `polynomial<zmod>` does. A 200 × 200
+  determinant over `GF(2^61 − 1)`: 23 ms, against 96 ms with `zmod`.
+
+  ```cpp
+  using F = algebraical::gf<(1ULL << 61) - 1>;
+  static_assert(inverse(F {2}) * F {2} == F {1});
+  const algebraical::matrix<F> a {{1, 2}, {3, 4}};      // determinant(a) == F {-2}
+  ```
 
 ```cpp
 using algebraical::zmod;

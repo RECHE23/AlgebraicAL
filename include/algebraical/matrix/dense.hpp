@@ -364,8 +364,8 @@ namespace algebraical {
         out += "]";
       }
       out += "]";
-      if constexpr (std::same_as<R, zmod>) {
-        out += " (mod " + context_.to_string() + ")";
+      if constexpr (residue_ring<R>) {
+        out += " (mod " + integer {ring_traits<R>::modulus(context_)}.to_string() + ")";
       }
       return out;
     }
@@ -541,7 +541,7 @@ namespace algebraical {
     //! \return The text.
     [[nodiscard]] static constexpr std::string entry_text(const R& x)
     {
-      if constexpr (std::same_as<R, zmod>) {
+      if constexpr (residue_ring<R>) {
         return x.value().to_string();
       }
       else {

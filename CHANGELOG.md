@@ -7,6 +7,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **`gf<P>`** (`field/gf.hpp`): the prime field `GF(P)` for a prime `P` below 2^64 fixed at compile time, checked
+  prime during compilation; one word per element and an empty ring context, so polynomials and matrices over it hold
+  no modulus. The operators, `inverse`, `pow`, and `sqrt`, `order`, `is_primitive_root`, `log`; `polynomial<gf<P>>`
+  factors, finds roots, decomposes square-free and tests irreducibility (`poly/prime_field.hpp`, through `zmod`).
+  A 200 × 200 determinant over `GF(2^61 − 1)`: 23 ms against `zmod`'s 96 ms; products of polynomials up to twice as
+  fast. Tested against `zmod` (every pair in GF(2), GF(3), GF(7); random values modulo 2^61 − 1 and 2^64 − 59) and
+  over polynomials and matrices.
+- The concept `residue_ring` (`zmod`, `gf<P>`) and `ring_traits<zmod>::modulus`.
+
 ## 2026.12.6 — 2026-12-22
 
 ### Added
