@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.8 — 2026-12-22
+
 ### Added
 
 - **The multimodular GCD over Z** (`poly/modular.hpp`, Brown's method): from degree 8, `gcd` of integer polynomials
