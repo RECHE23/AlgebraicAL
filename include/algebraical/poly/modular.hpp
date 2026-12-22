@@ -177,15 +177,16 @@ namespace algebraical::detail {
   [[nodiscard]] constexpr polynomial<integer> modular_gcd(const polynomial<integer>& u,
                                                           const polynomial<integer>& v)
   {
-    const integer        lead    {gcd(u.leading(), v.leading())};
-    std::size_t          degree  {static_cast<std::size_t>(std::min(u.degree(), v.degree())) + 1};
-    std::vector<integer> values;
-    std::vector<integer> last;
-    integer              product {1};
-    std::vector<limb>    a;
-    std::vector<limb>    b;
-    limb                 prime   {word_prime_start + 1};
-    while (true) {
+    const integer                      lead    {gcd(u.leading(), v.leading())};
+    std::size_t                        degree  {static_cast<std::size_t>(std::min(u.degree(), v.degree())) + 1};
+    std::vector<integer>               values;
+    std::vector<integer>               last;
+    integer                            product {1};
+    std::vector<limb>                  a;
+    std::vector<limb>                  b;
+    limb                               prime   {word_prime_start + 1};
+    std::optional<polynomial<integer>> found;
+    while (!found.has_value()) {
       prime = word_prime_below(prime);
       if (word_residue(u.leading(), prime) == 0 || word_residue(v.leading(), prime) == 0) {
         continue;
@@ -193,41 +194,41 @@ namespace algebraical::detail {
       const ntheory::detail::modulus64 modulus {prime};
       word_residues(a, u, prime);
       word_residues(b, v, prime);
-      std::vector<limb> g {word_gcd(a, b, modulus)};
-      const std::size_t d {g.size() - 1};
+      const std::vector<limb> g {word_gcd(a, b, modulus)};
+      const std::size_t       d {g.size() - 1};
       if (d == 0) {
-        return polynomial<integer> {1};
+        found = polynomial<integer> {1};
       }
-      if (d > degree) { // the prime divides a resultant: unlucky
-        continue;
-      }
-      if (d < degree) { // the primes before were unlucky
-        degree = d;
-        values.assign(d + 1, integer {});
-        last.clear();
-        product = integer {1};
-      }
-      const limb scale   {word_residue(lead, prime)};
-      const limb inverse {modulus.pow(ntheory::detail::residue(product, prime), prime - 2)};
-      for (std::size_t k {0}; k <= d; ++k) {
-        garner_step(values[k], product, inverse, modulus.mul(g[k], scale), modulus);
-      }
-      product *= integer {prime};
-      std::vector<integer> balanced {values};
-      std::size_t          bits     {0};
-      for (integer& c : balanced) {
-        balance(c, product);
-        bits = std::max(bits, c.bit_length());
-      }
-      // Tried once the value repeats, or at once when it is well below the moduli (the likely case of small GCDs).
-      if (balanced == last || bits + modular_gcd_margin < product.bit_length()) {
-        polynomial<integer> candidate {primitive_values(balanced)};
-        if (divide_if_exact(u, candidate).has_value() && divide_if_exact(v, candidate).has_value()) {
-          return candidate;
+      else if (d <= degree) {   // a larger degree: the prime divides a resultant, unlucky
+        if (d < degree) {       // the primes before were unlucky
+          degree = d;
+          values.assign(d + 1, integer {});
+          last.clear();
+          product = integer {1};
         }
+        const limb scale   {word_residue(lead, prime)};
+        const limb inverse {modulus.pow(ntheory::detail::residue(product, prime), prime - 2)};
+        for (std::size_t k {0}; k <= d; ++k) {
+          garner_step(values[k], product, inverse, modulus.mul(g[k], scale), modulus);
+        }
+        product *= integer {prime};
+        std::vector<integer> balanced {values};
+        std::size_t          bits     {0};
+        for (integer& c : balanced) {
+          balance(c, product);
+          bits = std::max(bits, c.bit_length());
+        }
+        // Tried once the value repeats, or at once when it is well below the moduli (the likely case of small GCDs).
+        if (balanced == last || bits + modular_gcd_margin < product.bit_length()) {
+          polynomial<integer> candidate {primitive_values(balanced)};
+          if (divide_if_exact(u, candidate).has_value() && divide_if_exact(v, candidate).has_value()) {
+            found = std::move(candidate);
+          }
+        }
+        last = std::move(balanced);
       }
-      last = std::move(balanced);
     }
+    return std::move(found).value();
   }
 } // namespace algebraical::detail
 
