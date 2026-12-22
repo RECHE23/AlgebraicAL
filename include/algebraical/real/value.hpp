@@ -507,12 +507,18 @@ namespace algebraical::real {
         // +0 + −0 is +0, but −0 toward −∞; −0 + −0 is −0.
         out.negative_ = x.negative_ == y.negative_ ? x.negative_ : mode == rounding_mode::toward_negative;
       }
-      else if (x.is_zero() || y.is_zero()) {
-        const bigfloat& term {x.is_zero() ? y : x};
-        out.assign(term.negative_, term.scaled(), mode);
+      // No reference chosen by `?:` between the operands: MSVC evaluates it wrongly during compilation.
+      else if (x.is_zero()) {
+        out.assign(y.negative_, y.scaled(), mode);
+      }
+      else if (y.is_zero()) {
+        out.assign(x.negative_, x.scaled(), mode);
+      }
+      else if (detail::top(x.scaled()) >= detail::top(y.scaled())) {
+        out.add_finite(x, y, mode);
       }
       else {
-        out.add_finite(x, y, mode);
+        out.add_finite(y, x, mode);
       }
       return out;
     }
@@ -864,47 +870,40 @@ namespace algebraical::real {
       return out;
     }
 
-    // x + y, both finite and nonzero, rounded to this precision.
-    constexpr void add_finite(const bigfloat& x,
-                              const bigfloat& y,
+    // a + b rounded to this precision, both finite and nonzero, a's leading bit at or above b's.
+    constexpr void add_finite(const bigfloat& a,
+                              const bigfloat& b,
                               rounding_mode   mode)
     {
-      const bool      x_leads {detail::top(x.scaled()) >= detail::top(y.scaled())};
-      const bigfloat& a       {x_leads ? x : y};
-      const bigfloat& b       {x_leads ? y : x};
       // Below `cut`, three bits under the result's last place (the sum loses at most one leading bit to
       // cancellation, b being that far below a), b's bits only matter as a sticky bit.
-      const std::int64_t cut  {std::min(a.exponent_, detail::top(a.scaled()) - detail::signed_bits(precision_) - 3)};
-      integer            ma   {};
-      integer            mb   {};
-      std::int64_t       low  {};
+      const std::int64_t below {detail::top(a.scaled()) - detail::signed_bits(precision_) - 3};
+      const std::int64_t cut   {std::min(a.exponent_, below)};
+      std::int64_t       low   {cut - 1};
+      integer            mb    {1};
       if (b.exponent_ >= cut) {
         low = std::min(a.exponent_, b.exponent_);
-        ma  = a.magnitude_ << static_cast<std::size_t>(a.exponent_ - low);
         mb  = b.magnitude_ << static_cast<std::size_t>(b.exponent_ - low);
       }
       else {
         // b truncated at cut, its odd mantissa losing at least its last bit: plus half a unit there.
-        low                       = cut - 1;
-        const std::int64_t shift  {cut - b.exponent_};
-        const integer      kept   {shift < detail::signed_bits(b.magnitude_.bit_length())
-                                       ? b.magnitude_ >> static_cast<std::size_t>(shift)
-                                       : integer {}};
-        ma                        = a.magnitude_ << static_cast<std::size_t>(a.exponent_ - low);
-        mb                        = (kept << 1U) + integer {1};
+        const std::int64_t shift {cut - b.exponent_};
+        if (shift < detail::signed_bits(b.magnitude_.bit_length())) {
+          mb += (b.magnitude_ >> static_cast<std::size_t>(shift)) << 1U;
+        }
       }
-      integer sum {a.negative_ ? -ma : ma};
-      if (b.negative_) {
-        sum -= mb;
+      integer sum {a.magnitude_ << static_cast<std::size_t>(a.exponent_ - low)};
+      if (a.negative_ == b.negative_) {
+        sum += mb;
       }
       else {
-        sum += mb;
+        sum -= mb;
       }
       if (sum.is_zero()) { // exact cancellation: +0, but −0 toward −∞
         negative_ = mode == rounding_mode::toward_negative;
       }
       else {
-        assign(sum.is_negative(), detail::scaled {.magnitude = abs(sum), .exponent = low}, mode);
+        assign(a.negative_ != sum.is_negative(), detail::scaled {.magnitude = abs(sum), .exponent = low}, mode);
       }
     }
   };
