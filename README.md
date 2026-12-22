@@ -247,7 +247,7 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
 - **Elementary functions** (`real/functions.hpp`): `pi`, `log_two`, `exp`, `log`, `sin`, `cos`, `tan` and `atan`,
   correctly rounded in every mode: proven brackets (Chudnovsky's series by binary splitting, series in fixed point
   rounded toward each bound, the reduction modulo π/2 with π to as many bits as the argument needs) refined by Ziv's
-  loop until both bounds round alike. Twice to five times slower than mpmath at 10 000 bits for now.
+  loop until both bounds round alike. Two to three times slower than mpmath at 10 000 bits for now (π faster).
 
 ```cpp
 using algebraical::real::bigfloat;

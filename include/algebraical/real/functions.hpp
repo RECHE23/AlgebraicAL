@@ -381,9 +381,15 @@ namespace algebraical::real {
     }
 
     /*!
-     * \brief A bracket of `ln x = e · ln 2 + 2 · atanh((y − 1) / (y + 1))`, `x = 2^e · y`: the quotient bounded both
-     *        ways, atanh increasing, and `e · ln 2` bounded as `exp_bracket` bounds `k · ln 2`.
-     * \param[in] below `y − 1`, exactly. \param[in] above `y + 1`, exactly. \param[in] count `e`, exactly.
+     * \brief A bracket of `ln x = e · ln 2 + 2^(s + 1) · atanh(z)`, `x = 2^e · y`, `z = (w − 1) / (w + 1)` for
+     *        `w = y^(1/2^s)`. Unless `y` is near 1, `s` square roots (rounded toward each bound, the root being
+     *        increasing) shrink `z` by `2^s`, so that the series needs fewer terms, and `z = 1 − 2 / (w + 1)`,
+     *        increasing in `w`, is bounded from `w`'s bounds, at a precision past the cancellation of `w − 1`. Near 1
+     *        (`s = 0`), `z` is the quotient of the exact `y − 1` and `y + 1`. atanh is increasing, and `e · ln 2` is
+     *        bounded as `exp_bracket` bounds `k · ln 2`.
+     * \param[in] below   `y − 1`, exactly.
+     * \param[in] above   `y + 1`, exactly.
+     * \param[in] count   `e`, exactly.
      * \param[in] working The working precision.
      * \return It.
      */
@@ -392,11 +398,29 @@ namespace algebraical::real {
                                                 const bigfloat& count,
                                                 std::size_t     working)
     {
-      const std::size_t wide {working + 8};
-      const bracket     z    {.lower = div(below, above, wide, rounding_mode::toward_negative),
-                              .upper = div(below, above, wide, rounding_mode::toward_positive)};
-      const bracket     half {atanh_bracket(z, wide)};
-      bracket           out  {.lower = times_power_of_two(half.lower, 1), .upper = times_power_of_two(half.upper, 1)};
+      const std::size_t  wide     {working + 8};
+      const std::int64_t target   {small(isqrt(integer {working})) / 4};
+      const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(below))};
+      bracket            z        {.lower = div(below, above, wide, rounding_mode::toward_negative),
+                                   .upper = div(below, above, wide, rounding_mode::toward_positive)};
+      if (halvings > 0) {
+        const bigfloat    one        {integer {1}};
+        const bigfloat    two        {integer {2}};
+        const std::size_t inner      {wide + static_cast<std::size_t>(halvings + target) + 16};
+        bigfloat          root_lower {sub(above, one, above.mantissa().bit_length() + 2)};
+        bigfloat          root_upper {root_lower};
+        for (std::int64_t step {0}; step < halvings; ++step) {
+          root_lower = sqrt(root_lower, inner, rounding_mode::toward_negative);
+          root_upper = sqrt(root_upper, inner, rounding_mode::toward_positive);
+        }
+        z.lower = sub(one, div(two, add(root_lower, one, inner, rounding_mode::toward_negative), inner,
+                               rounding_mode::toward_positive), inner, rounding_mode::toward_negative);
+        z.upper = sub(one, div(two, add(root_upper, one, inner, rounding_mode::toward_positive), inner,
+                               rounding_mode::toward_negative), inner, rounding_mode::toward_positive);
+      }
+      const bracket half {atanh_bracket(z, wide)};
+      bracket       out  {.lower = times_power_of_two(half.lower, halvings + 1),
+                          .upper = times_power_of_two(half.upper, halvings + 1)};
       if (!count.is_zero()) {
         const std::size_t wider {wide + 64};
         const bracket     times {multiple_of(count, log_two_bracket(wider), wider)};

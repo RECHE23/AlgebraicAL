@@ -375,14 +375,16 @@ monotonic); otherwise the working precision grows by half. The loop ends because
 (Lindemann), the exact cases (`exp(0)`, `log(1)`) answered first, and a tiny `x` gives `e^x` as `1 + x` rounded. π
 is Chudnovsky's series by binary splitting, whose alternating partial sums bracket it; ln 2 is
 `18 · atanh(1/26) − 2 · atanh(1/4801) + 8 · atanh(1/8749)`; `exp` reduces `x = k · ln 2 + r`, halves `r` about
-`√p / 2` times, sums Taylor's series and squares back; `log` reduces `x = 2^e · y` with `y` in `[3/4, 3/2)` and sums
-`2 · atanh((y − 1) / (y + 1))`. The series run in fixed point on integers (a product and a shift, or a division by a
+`√p / 2` times, sums Taylor's series and squares back; `log` reduces `x = 2^e · y` with `y` in `[3/4, 3/2)`, takes
+`y' = y^(1/2^s)` by `s ≈ √p / 4` square roots (rounded toward each bound; none when `y` is near 1, where the exact
+`(y − 1) / (y + 1)` is already small) and sums `2^(s + 1) · atanh((y' − 1) / (y' + 1))`, `z = 1 − 2 / (y' + 1)`
+bounded from `y'`'s bounds. The series run in fixed point on integers (a product and a shift, or a division by a
 small integer, each rounded toward its bound), several times cheaper than rounded floating-point operations, which
 keeps `exp` and `log` at 53 bits within Clang's default constant-evaluation budget. One loop, not a template, serves
 every function, so its retry is one branch to test. The fuzzer compares them with mpmath at the result's precision
 plus 100 bits, more near 1, bracketed by a unit either way. Measured: at 53 bits 16 µs against mpmath's 4 µs; at
-10 000 bits `exp` twice and `log` five times mpmath's time, π at 100 000 bits 0.05 s against 0.035 s (mpmath caches its
-constants, which a constexpr function cannot).
+10 000 bits `exp` 9 ms and `log` 11 ms against 4 ms and 7 ms, π at 100 000 bits 0.022 s against 0.035 s (although
+mpmath caches its constants, which a constexpr function cannot).
 
 The trigonometric functions reduce `x = k · π/2 + r` with π/2 bracketed to the working precision plus `k`'s bits (so
 the reduction of a large argument is exact up to the bracket, MPFR's way, and the cost grows with the argument's
@@ -394,9 +396,9 @@ by 1; `tan` is the quotient of the brackets, unbounded while the divisor's holds
 `atan` uses `π/2 − atan(1/x)` past 1, halvings `t ↦ t / (1 + √(1 + t²))` in fixed point (integer square roots
 rounded toward each bound) and the alternating series. A tiny argument on the result's grid gives `x ∓ δ` (or
 `1 − δ` for `cos`) rounded directly, `δ` far below a quarter of the last place. Measured at 10 000 bits: `sin` 8 ms
-against mpmath's 4 ms, `atan` 18 ms against 5 ms, bound by the integer square root (now started from the root of the
-leading half, 1.8 times faster at 20 000 bits). Next: faster logarithms (an AGM, or square roots before the series),
-then midpoint-radius balls.
+against mpmath's 4 ms, `atan` 15 ms against 5 ms. Both `atan` and `log` lean on the integer square root, Zimmermann's
+recursive one from 2048 bits (7 times faster than Newton's iteration from the leading word at 20 000 bits). Next:
+`asin`, `acos`, the hyperbolic functions, then midpoint-radius balls.
 
 ### Later layers, in order
 
@@ -411,7 +413,7 @@ then midpoint-radius balls.
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: `asin`, `acos`, the hyperbolic functions and a faster `log`, then midpoint-radius balls that carry a proven
+4. `real`: `asin`, `acos` and the hyperbolic functions, then midpoint-radius balls that carry a proven
    error bound (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the
    square root, the conversions, π, ln 2, `exp`, `log`, `sin`, `cos`, `tan` and `atan`, correctly rounded, are in).
 

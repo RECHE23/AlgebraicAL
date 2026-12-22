@@ -273,6 +273,24 @@ TEST(integer_functions_roots)
   }
 }
 
+TEST(integer_functions_roots_large)
+{
+  // Zimmermann's recursive square root from 2048 bits, against Newton's iteration: sizes of every residue modulo 4
+  // (normalised by 4^c or not), random values, squares and their neighbours (a negative remainder corrected).
+  EXPECT_THROWS((void)algebraical::isqrt_rem(-1), std::domain_error);
+  algebraical::splitmix64 g {57};
+  for (int k {0}; k < 60; ++k) {
+    integer n {algebraical::abs(random_integer(g, 200)) + (integer {1} << static_cast<std::size_t>(2048 + g.below(10000)))};
+    if (k % 3 != 0) {
+      const integer r {n >> (n.bit_length() / 2)};
+      n = (r * r) + integer {(k % 3 == 1) ? -1 : 0};
+    }
+    const auto [root, remainder] {algebraical::isqrt_rem(n)};
+    EXPECT(root * root + remainder == n && !remainder.is_negative() && remainder <= root * 2);
+    EXPECT(root == algebraical::detail::newton_isqrt(n) && algebraical::isqrt(n) == root);
+  }
+}
+
 TEST(integer_functions_factorial_and_binomial)
 {
   EXPECT_EQ(algebraical::factorial(0), 1);

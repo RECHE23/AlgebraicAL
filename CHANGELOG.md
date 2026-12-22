@@ -23,8 +23,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
-- `isqrt` (and so `isqrt_rem`, `bigfloat`'s `sqrt`) starts Newton's iteration from the root of the argument's leading
-  half, computed recursively, rather than from its leading word: 1.8 times faster at 20 000 bits.
+- `isqrt` and `isqrt_rem` (and so `bigfloat`'s `sqrt`) use Zimmermann's recursive square root from 2048 bits, one
+  division of half the size and a square of a quarter per level, and below it Newton's iteration from the root of the
+  argument's leading half: 7 times faster at 20 000 bits.
+- `log` of a `bigfloat` takes about `√p / 4` square roots of its reduced argument before the `atanh` series: 3 times
+  faster at 10 000 bits.
 
 ## 2026.12.8 — 2026-12-22
 

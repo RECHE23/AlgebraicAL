@@ -1109,9 +1109,82 @@ namespace algebraical {
     return detail::pow_mod_window(ring, b, e);
   }
 
+  namespace detail {
+    //! \brief The size, in bits, from which `isqrt_rem` uses Zimmermann's recursive square root.
+    inline constexpr std::size_t karatsuba_sqrt_bits {2048};
+
+    /*!
+     * \brief `⌊√n⌋` for `n ≥ 0` by Newton's iteration from above, which decreases strictly to it: from
+     *        `(⌊√(n / 4^q)⌋ + 1) · 2^q`, `q` a quarter of `n`'s bits, past four limbs (it exceeds √n by less than
+     *        `2^q`, so that one step leaves less than a unit and a second confirms it), from the leading word below.
+     * \param[in] n The value. \return The root.
+     */
+    [[nodiscard]] constexpr integer newton_isqrt(const integer& n)
+    {
+      const std::size_t bits {n.bit_length()};
+      if (bits <= limb_bits) {
+        return integer {isqrt_limb(n.is_zero() ? limb {0} : n.limbs()[0])};
+      }
+      integer x {};
+      if (bits >= 4 * limb_bits) {
+        const std::size_t quarter {bits / 4};
+        x = (newton_isqrt(n >> (2 * quarter)) + integer {1}) << quarter;
+      }
+      else { // n < (top + 1) · 4^half
+        const std::size_t half {(bits - limb_bits + 1) / 2};
+        const limb        top  {bits_from(n.limbs(), 2 * half)};
+        x = integer {isqrt_limb(top) + 1} << half;
+      }
+      integer y {(x + (n / x)) >> 1};
+      while (y < x) {
+        x = std::move(y);
+        y = (x + (n / x)) >> 1;
+      }
+      return x;
+    }
+
+    /*!
+     * \brief `⌊√n⌋` and its remainder for `n ≥ 0` by Zimmermann's recursive square root ("Karatsuba Square Root",
+     *        1999): `n · 4^c = a₃B³ + a₂B² + a₁B + a₀`, `B = 2^k`, normalised so that `a₃ ≥ B/4`; the root `s'` and
+     *        remainder `r'` of `a₃B + a₂`, then `(q, u) = divmod(r'B + a₁, 2s')`, `s = s'B + q`, `r = uB + a₀ − q²`,
+     *        corrected once when negative. About one division of half the size and one square of a quarter, against
+     *        Newton's two divisions of every size.
+     * \param[in] n The value. \return The root and remainder.
+     */
+    [[nodiscard]] constexpr root_remainder karatsuba_sqrt_rem(const integer& n)
+    {
+      const std::size_t bits {n.bit_length()};
+      if (bits < karatsuba_sqrt_bits) {
+        integer root      {newton_isqrt(n)};
+        integer remainder {n - (root * root)};
+        return root_remainder {.root = std::move(root), .remainder = std::move(remainder)};
+      }
+      const std::size_t        k     {(bits + 3) / 4};
+      const std::size_t        c     {((4 * k) - bits) / 2}; // n · 4^c has 4k − 1 or 4k bits
+      const integer            m     {n << (2 * c)};
+      const integer            upper {m >> k};
+      const integer            high  {upper >> k};
+      const integer            a0    {m - (upper << k)};
+      const integer            a1    {upper - (high << k)};
+      const root_remainder     top   {karatsuba_sqrt_rem(high)};
+      const quotient_remainder step  {div_rem((top.remainder << k) + a1, top.root << 1U)};
+      integer                  s     {(top.root << k) + step.quotient};
+      integer                  r     {(step.remainder << k) + a0 - (step.quotient * step.quotient)};
+      if (r.is_negative()) {
+        r += (s << 1U) - integer {1};
+        --s;
+      }
+      if (c != 0) {
+        s >>= c;
+        r   = n - (s * s);
+      }
+      return root_remainder {.root = std::move(s), .remainder = std::move(r)};
+    }
+  } // namespace detail
+
   /*!
-   * \brief The integer square root `⌊√n⌋`, by Newton's iteration from the root of `n`'s leading half (recursively;
-   *        the leading word below four limbs).
+   * \brief The integer square root `⌊√n⌋`: Newton's iteration below 2048 bits, Zimmermann's recursive square root
+   *        from there.
    * \param[in] n The value, nonnegative.
    * \return The root.
    * \throws std::domain_error when `n` is negative.
@@ -1121,30 +1194,10 @@ namespace algebraical {
     if (n.is_negative()) {
       throw std::domain_error {"isqrt: negative argument"};
     }
-    const std::size_t bits {n.bit_length()};
-    if (bits <= limb_bits) {
-      return integer {detail::isqrt_limb(n.is_zero() ? limb {0} : n.limbs()[0])};
+    if (n.bit_length() < detail::karatsuba_sqrt_bits) {
+      return detail::newton_isqrt(n);
     }
-    // An estimate above √n, then Newton's iteration from above, which decreases strictly to ⌊√n⌋. Past four limbs the
-    // estimate is (⌊√(n / 4^q)⌋ + 1) · 2^q, q a quarter of n's bits, recursively: it exceeds √n by less than 2^q, a
-    // quarter of the root's bits, so that one step leaves less than a unit and a second confirms it. Below, it is
-    // (⌊√top⌋ + 1) · 2^half from n's leading word, n < (top + 1) · 4^half.
-    integer x {};
-    if (bits >= 4 * limb_bits) {
-      const std::size_t quarter {bits / 4};
-      x = (isqrt(n >> (2 * quarter)) + integer {1}) << quarter;
-    }
-    else {
-      const std::size_t half {(bits - limb_bits + 1) / 2};
-      const limb        top  {detail::bits_from(n.limbs(), 2 * half)};
-      x = integer {detail::isqrt_limb(top) + 1} << half;
-    }
-    integer y {(x + (n / x)) >> 1};
-    while (y < x) {
-      x = std::move(y);
-      y = (x + (n / x)) >> 1;
-    }
-    return x;
+    return detail::karatsuba_sqrt_rem(n).root;
   }
 
   /*!
@@ -1155,9 +1208,10 @@ namespace algebraical {
    */
   [[nodiscard]] constexpr root_remainder isqrt_rem(const integer& n)
   {
-    integer root      {isqrt(n)};
-    integer remainder {n - (root * root)};
-    return root_remainder {.root = std::move(root), .remainder = std::move(remainder)};
+    if (n.is_negative()) {
+      throw std::domain_error {"isqrt_rem: negative argument"};
+    }
+    return detail::karatsuba_sqrt_rem(n);
   }
 
   /*!
