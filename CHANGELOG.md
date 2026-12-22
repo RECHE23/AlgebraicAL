@@ -62,8 +62,7 @@ From a second external audit, each reproduced first and now tested:
   product, which nothing uses; the Smith form takes one Hermite form a pass (it took two, and one twice at the start).
 - **Python:** an `int` entry or coefficient is passed as it is, not through a `Fraction`; `lll`'s `delta` takes every
   entry type; `import algebraical` gives mypy the submodules' types; `mypy --strict` is clean.
-- **CI:** a `docs` job builds the API reference under Doxygen 1.9.8, every warning fatal, and checks the Python
-  annotations with `mypy --strict` (`make typecheck`); every header's `\file` names its path.
+- `make typecheck` checks the Python annotations with `mypy --strict`; every header's `\file` names its path.
 - README's status, `design.md`'s namespace of `matrix` and its layering of `matrix` and `poly`, and the
   factorisation header's description of van Hoeij's algorithm brought up to date.
 - `integer`'s constructor from a built-in integer, `rational`'s default constructor and its `==` are `noexcept`.
@@ -74,7 +73,6 @@ From a second external audit, each reproduced first and now tested:
   directories.
 - **Packaging:** a stale in-place build of the extension can no longer ride into a wheel through `package-data`;
   MSVC builds the extension with `/permissive- /bigobj /W4`.
-- **CI:** the docs job is its own workflow, `docs.yml`, run on documentation-only pushes too.
 
 ## 2026.12.5 — 2026-12-21
 
