@@ -2,8 +2,8 @@ name: CI
 
 # Every push to main and every pull request: format and MISRA, the suite under GCC 14 and Clang (with ASan and UBSan),
 # CMake's build, install and find_package smoke on Linux x86-64, Windows/MSVC and Linux arm64, the compile-time
-# computations and the coverage gate under Clang 21, the Python binding and its wheels, the API reference and the
-# Python annotations, and a short comparative fuzzing of every layer against its oracle. Doc-only pushes are skipped.
+# computations and the coverage gate under Clang 21, the Python binding and its wheels, and a short comparative fuzzing
+# of every layer against its oracle. The API reference and the Python annotations are docs.yml's. Doc-only pushes are skipped.
 
 on:
   push:
@@ -119,26 +119,6 @@ jobs:
         run: make -C AlgebraicAL test-small-stack CXX=clang++-21
       - name: Coverage at 100 % on every dimension
         run: make -C AlgebraicAL coverage-gate COV_CXX=clang++-21 PROFDATA=llvm-profdata-21 LLVM_COV=llvm-cov-21
-
-  # The API reference under Ubuntu 24.04's Doxygen, 1.9.8, every warning fatal (the Doxyfile's WARN_AS_ERROR), and the
-  # Python package's annotations under mypy --strict.
-  docs:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.14'
-      - name: Doxygen 1.9.8 and mypy
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q doxygen graphviz
-          python -m pip install --quiet mypy
-      - name: The API reference
-        run: doxygen --version && make doc
-      - name: The annotations
-        run: make typecheck PYTHON=python
 
   # Each layer's driver (sanitized) against its oracle, a fixed seed's few hundred cases per layer; the integer
   # layer's oracle is CPython's int.

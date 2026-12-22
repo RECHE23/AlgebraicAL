@@ -1,0 +1,33 @@
+name: Docs
+
+# The API reference under Ubuntu 24.04's Doxygen, 1.9.8, every warning fatal (the Doxyfile's WARN_AS_ERROR), and the
+# Python package's annotations under mypy --strict. Its own workflow, without ci.yml's paths-ignore: Doxygen reads
+# README.md and docs/, so a push that changes only them is checked too.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Doxygen 1.9.8 and mypy
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q doxygen graphviz
+          python -m pip install --quiet mypy
+      - name: The API reference
+        run: doxygen --version && make doc
+      - name: The annotations
+        run: make typecheck PYTHON=python
