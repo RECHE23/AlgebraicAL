@@ -81,7 +81,7 @@ TEST(matrix_modular_special)
   const imatrix p {20, 20, permutation, {}};
   EXPECT_EQ(determinant(p), detail::bareiss(p).determinant);
   // Entries that are multiples of the first prime, one negative: their residues are 0.
-  const limb           first    {detail::determinant_prime_below(detail::determinant_prime_start + 1)};
+  const limb           first    {detail::word_prime_below(detail::word_prime_start + 1)};
   std::vector<integer> multiple {entries(16, 10)};
   const integer        prime    {first};
   multiple[0]                           = -prime;
@@ -93,7 +93,7 @@ TEST(matrix_modular_special)
 TEST(matrix_modular_words)
 {
   // Shoup's products against the plain ones, modulo the first prime.
-  const limb                                       p   {detail::determinant_prime_below(detail::determinant_prime_start + 1)};
+  const limb                                       p   {detail::word_prime_below(detail::word_prime_start + 1)};
   const algebraical::ntheory::detail::modulus64    m   {p};
   algebraical::splitmix64                          rng {3};
   for (int round {0}; round < 2000; ++round) {

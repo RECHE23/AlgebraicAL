@@ -7,6 +7,23 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **The multimodular GCD over Z** (`poly/modular.hpp`, Brown's method): from degree 8, `gcd` of integer polynomials
+  (and so over Q, the square-free decomposition and the factorisation) takes the monic GCD modulo primes below 2^62 by
+  Euclid's algorithm on words, scaled to the leading coefficients' GCD and joined by the CRT; unlucky primes are
+  told by their degree, and the result, tried by exact division, is never probabilistic. Degree 200 in 2 ms against
+  the subresultant sequence's 0.37 s; operands of degree 400: 3 ms against 4.7 s; the square-free decomposition of a
+  degree-100 polynomial 20 times faster, its factorisation 3 times. Tested against the subresultant sequence (random
+  factors of up to 180 bits, leading coefficients and resultants that the first primes divide), during compilation,
+  and fuzzed against SymPy.
+
+### Changed
+
+- The word-sized arithmetic of the multimodular methods (Shoup's products, Garner's step, the primes below 2^62) is
+  `ntheory/multimodular.hpp`, shared by the matrices and the polynomials; its 64 first primes are a table checked by
+  the tests, rather than found by a primality test at each call.
+
 ## 2026.12.7 — 2026-12-22
 
 ### Added

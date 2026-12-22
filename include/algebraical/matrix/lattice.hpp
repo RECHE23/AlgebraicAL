@@ -190,7 +190,7 @@ namespace algebraical {
     {
       const std::size_t                 m       {a.rows()};
       const std::size_t                 n       {a.columns()};
-      const limb                        p       {determinant_prime_below(determinant_prime_start + 1)};
+      const limb                        p       {word_prime_below(word_prime_start + 1)};
       const ntheory::detail::modulus64  modulus {p};
       std::vector<limb>                 w(checked_product(m, n));
       for (std::size_t k {0}; k < w.size(); ++k) {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <algebraical/core/random.hpp>
+#include <algebraical/ntheory/multimodular.hpp>
 #include <algebraical/ntheory/ntheory.hpp>
 #include <sciforge/test/framework.hpp>
 
@@ -209,4 +210,24 @@ TEST(ntheory_neighbours_and_sieve)
       EXPECT(!nt::is_prime(integer {n}));
     }
   }
+}
+
+// The multimodular methods' table of the 64 largest primes below 2^62: each prime, none skipped, taken in turn by
+// word_prime_below, which searches past the table.
+TEST(ntheory_word_primes)
+{
+  using algebraical::detail::word_prime_below;
+  using algebraical::detail::word_prime_start;
+  limb previous {word_prime_start + 1};
+  for (const std::uint16_t offset : algebraical::detail::word_prime_offsets) {
+    const limb prime {word_prime_start - offset};
+    EXPECT_EQ(word_prime_below(previous), prime);
+    EXPECT(algebraical::ntheory::is_prime(integer {prime}));
+    for (limb c {prime + 2}; c < previous; c += 2) {
+      EXPECT(!algebraical::ntheory::is_prime(integer {c}));
+    }
+    previous = prime;
+  }
+  EXPECT_EQ(previous, limb {4611686018427385483U});
+  EXPECT_EQ(word_prime_below(previous), limb {4611686018427385393U});
 }

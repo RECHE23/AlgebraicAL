@@ -184,6 +184,53 @@ TEST(poly_functions_gcd)
   EXPECT_THROWS(static_cast<void>(gcd(to_z(ipoly {0, 0, 1}, 4), to_z(ipoly {1, 2}, 4))), std::domain_error);
 }
 
+TEST(poly_functions_gcd_modular)
+{
+  using algebraical::detail::subresultant_gcd;
+  algebraical::splitmix64 rng {29};
+  // The subresultant sequence's GCD, times that of the contents.
+  const auto reference {[](const ipoly& u,
+                           const ipoly& v) {
+                          const ipoly   pu {primitive_part(u)};
+                          const ipoly   pv {primitive_part(v)};
+                          const integer d  {gcd(content(u), content(v))};
+                          return (pu.degree() >= pv.degree() ? subresultant_gcd(pu, pv) : subresultant_gcd(pv, pu)) * d;
+                        }};
+  for (int round {0}; round < 30; ++round) {
+    ipoly common {random_poly(rng, rng.below(12), static_cast<unsigned>(1 + rng.below(60)))};
+    if (round % 5 == 0) { // about 180 bits
+      common = common * random_poly(rng, 2, 60) * random_poly(rng, 2, 60);
+    }
+    const ipoly u {random_poly(rng, 8 + rng.below(16), static_cast<unsigned>(1 + rng.below(60))) * common};
+    const ipoly v {random_poly(rng, 8 + rng.below(16), static_cast<unsigned>(1 + rng.below(60))) * common};
+    EXPECT_EQ(gcd(u, v), reference(u, v));
+  }
+  const integer first   {algebraical::detail::word_prime_start - algebraical::detail::word_prime_offsets[0]};
+  const integer second  {algebraical::detail::word_prime_start - algebraical::detail::word_prime_offsets[1]};
+  const ipoly   x       {0, 1};
+  const ipoly   small   {primitive_part(random_poly(rng, 9, 20))};
+  const ipoly   large   {primitive_part(random_poly(rng, 3, 50) * random_poly(rng, 3, 50) * random_poly(rng, 3, 50))};
+  // Leading coefficients that the first prime, then the second, divides: both skipped.
+  const ipoly by_first  {integer {1}, first};
+  const ipoly by_second {integer {3}, second};
+  EXPECT_EQ(gcd(small * by_first, small * by_second), reference(small * by_first, small * by_second));
+  // The first prime unlucky (it divides the cofactors' resultant), then the second, lucky, starts afresh.
+  const ipoly shifted_first {first, integer {1}};
+  EXPECT_EQ(gcd(small * x, small * shifted_first), reference(small * x, small * shifted_first));
+  // The second prime unlucky after the first, the GCD's coefficients needing more than one prime.
+  const ipoly shifted_second {second, integer {1}};
+  EXPECT_EQ(gcd(large * x, large * shifted_second), reference(large * x, large * shifted_second));
+  // Both first primes unlucky: their value, small, is tried twice and fails on either operand.
+  const ipoly shifted_both {first * second, integer {1}};
+  EXPECT_EQ(gcd(small * x, small * shifted_both), reference(small * x, small * shifted_both));
+  EXPECT_EQ(gcd(small * shifted_both, small * x), reference(small * shifted_both, small * x));
+  // Coefficients of 56 bits: not tried after one prime, tried once the second repeats the value.
+  const ipoly near  {ipoly::monomial(integer {1}, 8) + ipoly {integer {1}, integer {1} << 55U}};
+  const ipoly ninth {ipoly::monomial(integer {1}, 9)};
+  EXPECT_EQ(gcd(near * (ninth + ipoly {1}), near * (ninth + ipoly {2})), near);
+  EXPECT_EQ(gcd(ninth + ipoly {1}, ninth + ipoly {2}), ipoly {1});
+}
+
 TEST(poly_functions_gcdext)
 {
   algebraical::splitmix64 rng {13};

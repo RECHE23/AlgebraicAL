@@ -179,46 +179,6 @@ namespace algebraical {
       return polynomial<rational> {std::move(out)};
     }
 
-    /*!
-     * \brief The quotient over the integers when it is exact: long division in which every leading coefficient must
-     *        divide, after a first test on the constant terms.
-     * \param[in] a The dividend.
-     * \param[in] b The divisor, nonzero.
-     * \return `a / b` when `b` divides `a` in `Z[x]`, nothing otherwise.
-     */
-    [[nodiscard]] constexpr std::optional<polynomial<integer>> divide_if_exact(const polynomial<integer>& a,
-                                                                               const polynomial<integer>& b)
-    {
-      if (a.is_zero()) {
-        return a;
-      }
-      const std::vector<integer>& divisor {b.coefficients()};
-      const std::size_t           n       {divisor.size()};
-      const integer&              low     {b.coefficient(0)};
-      if (a.coefficients().size() < n || (!low.is_zero() && !(a.coefficient(0) % low).is_zero())) {
-        return std::nullopt;
-      }
-      std::vector<integer> r {a.coefficients()};
-      std::vector<integer> q(r.size() - n + 1);
-      for (std::size_t i {q.size()}; i > 0; --i) {
-        const std::size_t        at   {i - 1};
-        const quotient_remainder step {div_rem(r[at + n - 1], divisor.back(), rounding::toward_zero)};
-        if (!step.remainder.is_zero()) {
-          return std::nullopt;
-        }
-        for (std::size_t j {0}; j + 1 < n; ++j) {
-          r[at + j] -= step.quotient * divisor[j];
-        }
-        q[at] = step.quotient;
-      }
-      for (std::size_t j {0}; j + 1 < n; ++j) {
-        if (!r[j].is_zero()) {
-          return std::nullopt;
-        }
-      }
-      return polynomial<integer> {std::move(q)};
-    }
-
     //! \brief The quotient over the integers of `a` by a divisor known to divide it. \param[in] a The dividend.
     //! \param[in] b The divisor. \return `a / b`.
     [[nodiscard]] constexpr polynomial<integer> divide_known(const polynomial<integer>& a,

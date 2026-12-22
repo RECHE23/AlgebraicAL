@@ -208,7 +208,17 @@ place never borrows from its neighbour while packing; the borrows come back in t
 
 Division with remainder needs a field (over the residues, a divisor led by a unit); pseudo-division works over any
 ring. The GCD over the integers is Collins's and Brown's subresultant sequence on the primitive parts, each
-pseudo-remainder divided by the factor it is known to hold, so the coefficients grow linearly; over the rationals,
+pseudo-remainder divided by the factor it is known to hold, so the coefficients grow linearly, while the smaller
+degree is below 8; from it, Brown's multimodular method (`poly/modular.hpp`): modulo each prime below 2^62 dividing
+neither leading coefficient, Euclid's algorithm on words gives the monic GCD, scaled to `γ = gcd(lc a, lc b)` and
+joined by the CRT. A prime that divides the cofactors' resultant gives a larger degree: one of smaller degree restarts
+the CRT, one of larger degree is skipped. The balanced value is tried once it repeats, or at once when it is 16 bits
+short of the moduli (a small GCD, one prime); tried means its primitive part divides both operands exactly, and then,
+its degree being no smaller than the GCD's, it is the GCD: the answer is exact, only the number of primes is not
+fixed beforehand. The 64 primes below 2^62 that the multimodular methods take first are a table (their distances to
+2^62), so neither the GCD nor the determinant pays a primality test for them. The gain grows with the degree: 1.4
+times at degree 8, 180 at 200 (2 ms), and Yun's square-free decomposition, made of GCDs, is 20 times faster at degree
+100. Over the rationals,
 the GCD is taken over the integers on the primitive parts and made monic; over the residues, Euclid's. The resultant
 over the integers follows the subresultant sequence too (Cohen's algorithm 3.3.7), over a field Euclid's recurrence
 `res(a, b) = (−1)^(deg a · deg b) · lc(b)^(deg a − deg r) · res(b, r)`. The discriminant is taken with `p′` at its
@@ -330,8 +340,8 @@ determinants stay the size of the weights, while a 63-bit pass needs several rou
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: multimodular NTT multiplication, the modular GCD, real root isolation (Descartes, VCA) (the dense type,
-   Kronecker's substitution, division and pseudo-division, the subresultant GCD and resultant, the square-free
+2. `poly`: the multimodular resultant, real root isolation (Descartes, VCA) (the dense type, Kronecker's
+   substitution, division and pseudo-division, the subresultant and the multimodular GCD, the resultant, the square-free
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).

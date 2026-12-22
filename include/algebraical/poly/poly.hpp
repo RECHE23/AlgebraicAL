@@ -10,6 +10,7 @@
 
 #include "factor.hpp"
 #include "functions.hpp"
+#include "modular.hpp"
 #include "polynomial.hpp"
 #include "prime_field.hpp"
 #include "roots.hpp"

@@ -178,7 +178,7 @@ TEST(matrix_lattice_modular_hermite)
   EXPECT_EQ(hermite_form(wide), detail::hermite(wide, false).form);
   // An unlucky prime: the identity with one diagonal entry the first prime is regular, but singular modulo that
   // prime, so the classical elimination serves.
-  const algebraical::limb p {detail::determinant_prime_below(detail::determinant_prime_start + 1)};
+  const algebraical::limb p {detail::word_prime_below(detail::word_prime_start + 1)};
   std::vector<integer>    unlucky(64);
   for (std::size_t k {0}; k < 8; ++k) {
     unlucky[(k * 8) + k] = integer {1};

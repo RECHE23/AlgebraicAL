@@ -26,6 +26,7 @@
 
 #include "../core/limb.hpp"
 #include "../integer/value.hpp"
+#include "../ntheory/multimodular.hpp"
 #include "../ntheory/primes.hpp"
 #include "dense.hpp"
 
@@ -35,53 +36,6 @@ namespace algebraical::detail {
   //!        Bareiss's few products of small integers cost less than the primes' setting up (measured: even at 16 with
   //!        8-bit entries, 1.5× faster at 20).
   inline constexpr std::size_t multimodular_order {16};
-
-  //! \brief The largest prime the multimodular determinant uses is the first below this, `2^62`: below `2^63`, as
-  //!        Shoup's products need.
-  inline constexpr limb determinant_prime_start {limb {1} << 62U};
-
-  //! \brief A factor ready for Shoup's products: the factor `w` and `⌊w · 2^64 / p⌋`.
-  struct shoup_factor
-  {
-    limb w;        //!< The factor, below the prime.
-    limb quotient; //!< `⌊w · 2^64 / p⌋`.
-  };
-
-  /*!
-   * \brief The factor `w` prepared for Shoup's products modulo `m`.
-   * \param[in] w The factor, below the modulus. \param[in] m The modulus, below `2^63`.
-   * \return It.
-   */
-  [[nodiscard]] constexpr shoup_factor shoup(limb                              w,
-                                             const ntheory::detail::modulus64& m) noexcept
-  {
-    // (w · 2^s, 0) / (p · 2^s): the same quotient, the divisor normalised; w < p keeps the high word below it.
-    return shoup_factor {.w = w, .quotient = div_2by1(w << m.shift, 0, m.normalised, m.reciprocal).quotient};
-  }
-
-  /*!
-   * \brief `w · x mod p` by Shoup's method: the quotient estimated from `⌊w · 2^64 / p⌋` is short by at most one, so
-   *        the remainder, computed modulo 2^64, lies in `[0, 2p)`.
-   * \param[in] f The prepared factor. \param[in] x The other factor, below `p`. \param[in] p The prime, below `2^63`.
-   * \return The product modulo `p`.
-   */
-  [[nodiscard]] constexpr limb shoup_mul(const shoup_factor& f,
-                                         limb                x,
-                                         limb                p) noexcept
-  {
-    const limb q {mul_wide(f.quotient, x).high};
-    const limb r {(f.w * x) - (q * p)};
-    return r >= p ? r - p : r;
-  }
-
-  //! \brief `x mod p` in `[0, p)`, any sign. \param[in] x The value. \param[in] p The modulus, a word.
-  //! \return The residue.
-  [[nodiscard]] constexpr limb word_residue(const integer& x,
-                                            limb           p) noexcept
-  {
-    const limb r {ntheory::detail::residue(x, p)};
-    return x.is_negative() && r != 0 ? p - r : r;
-  }
 
   /*!
    * \brief The determinant of a square matrix modulo a prime, by Gaussian elimination: the product of the pivots,
@@ -154,21 +108,6 @@ namespace algebraical::detail {
   }
 
   /*!
-   * \brief The prime below `below` that the multimodular determinant takes next.
-   * \param[in] below An odd bound, above 1000.
-   * \return The largest prime below it.
-   */
-  [[nodiscard]] constexpr limb determinant_prime_below(limb below) noexcept
-  {
-    limb candidate {below - 2};
-    while (std::ranges::any_of(ntheory::detail::small_primes, [candidate](std::uint16_t q) { return candidate % q == 0; }) ||
-           !ntheory::detail::is_prime_limb(candidate)) {
-      candidate -= 2;
-    }
-    return candidate;
-  }
-
-  /*!
    * \brief The entries of an integer matrix modulo a prime, into `m`.
    * \param[out] m The residues, row by row; resized. \param[in] a The matrix. \param[in] p The prime.
    */
@@ -179,36 +118,6 @@ namespace algebraical::detail {
     m.resize(a.entries().size());
     for (std::size_t k {0}; k < m.size(); ++k) {
       m[k] = word_residue(a.entries()[k], p);
-    }
-  }
-
-  /*!
-   * \brief Garner's step of the Chinese remainder theorem: `value`, known modulo `product`, becomes known modulo
-   *        `product · p` too, its residue modulo `p` being `residue`; `value` stays in `[0, product · p)`.
-   * \param[in,out] value The value, in `[0, product)`. \param[in] product The moduli so far, coprime to `p`.
-   * \param[in] inverse `product^−1 mod p`. \param[in] residue The new residue. \param[in] modulus The prime.
-   */
-  constexpr void garner_step(integer&                          value,
-                             const integer&                    product,
-                             limb                              inverse,
-                             limb                              residue,
-                             const ntheory::detail::modulus64& modulus)
-  {
-    const limb p          {modulus.value};
-    const limb current    {ntheory::detail::residue(value, p)};
-    const limb difference {residue >= current ? residue - current : residue + (p - current)};
-    value += product * integer {modulus.mul(difference, inverse)};
-  }
-
-  /*!
-   * \brief The residue in `(−M/2, M/2]` of a value in `[0, M)`.
-   * \param[in,out] value The value. \param[in] product `M`.
-   */
-  constexpr void balance(integer&       value,
-                         const integer& product)
-  {
-    if ((value << 1U) > product) {
-      value -= product;
     }
   }
 
@@ -226,9 +135,9 @@ namespace algebraical::detail {
     integer           value   {};
     integer           product {1};
     std::vector<limb> m;
-    limb              prime   {determinant_prime_start + 1};
+    limb              prime   {word_prime_start + 1};
     while (product.bit_length() <= bound) {
-      prime = determinant_prime_below(prime);
+      prime = word_prime_below(prime);
       const ntheory::detail::modulus64 modulus {prime};
       load_residues(m, a, prime);
       const limb residue                       {determinant_mod(m, n, modulus)};
@@ -237,14 +146,6 @@ namespace algebraical::detail {
     }
     balance(value, product);
     return value;
-  }
-
-  //! \brief `a − b mod p`. \param[in] a A residue. \param[in] b A residue. \param[in] p The modulus. \return It.
-  [[nodiscard]] constexpr limb sub_mod(limb a,
-                                       limb b,
-                                       limb p) noexcept
-  {
-    return a >= b ? a - b : a + (p - b);
   }
 
   /*!
@@ -352,9 +253,9 @@ namespace algebraical::detail {
     std::vector<integer> values(n + 1);
     integer              product {1};
     std::vector<limb>    m;
-    limb                 prime   {determinant_prime_start + 1};
+    limb                 prime   {word_prime_start + 1};
     while (product.bit_length() <= bound) {
-      prime = determinant_prime_below(prime);
+      prime = word_prime_below(prime);
       const ntheory::detail::modulus64 modulus {prime};
       load_residues(m, a, prime);
       hessenberg_mod(m, n, modulus);

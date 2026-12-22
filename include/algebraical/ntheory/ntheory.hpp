@@ -10,6 +10,7 @@
 #include "ecm.hpp"
 #include "factor.hpp"
 #include "modular.hpp"
+#include "multimodular.hpp"
 #include "multiplicative.hpp"
 #include "primes.hpp"
 #include "qs.hpp"

@@ -20,7 +20,8 @@ namespace {
     return up * down == ipoly {1, 0, -4, 0, 6, 0, -4, 0, 1} && derivative(ipoly {1, 1, 1}) == ipoly {1, 2};
   }
 
-  // A GCD over Z, a resultant and a discriminant, a division modulo 7 and Bézout's identity over Q.
+  // A GCD over Z (the subresultant sequence, and from degree 8 Brown's multimodular method), a resultant and a
+  // discriminant, a division modulo 7 and Bézout's identity over Q.
   constexpr bool functions()
   {
     const ipoly                f      {-6, 11, -6, 1};
@@ -30,7 +31,9 @@ namespace {
     const polynomial<rational> p      {rational(1, 2), rational(-3), rational(2, 3)};
     const polynomial<rational> q      {rational(1), rational(1)};
     const auto                 bezout {gcdext(p, q)};
-    return gcd(f * integer {4}, g * integer {6}) == ipoly {4, -6, 2} && resultant(f, ipoly {1, 1}) == 24 &&
+    const ipoly                common {1, 3, 0, 0, 0, 0, 0, 0, 1};
+    return gcd(f * integer {4}, g * integer {6}) == ipoly {4, -6, 2} &&
+           gcd(common * ipoly {2, 1}, common * ipoly {5, 1}) == common && resultant(f, ipoly {1, 1}) == 24 &&
            discriminant(f) == 4 && (x / y) * y + (x % y) == x && bezout.s * p + bezout.t * q == bezout.gcd;
   }
 
