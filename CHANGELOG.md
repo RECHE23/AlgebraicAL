@@ -22,7 +22,6 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   joined by the CRT, as many primes as Hadamard's bound on Sylvester's matrix needs: exact, 8 times faster than the
   subresultant sequence at degrees 100 and 200, 2 to 5 times between 15 and 40. Tested against Euclid's over Q, during
   compilation, and fuzzed against SymPy.
-
 - **The real layer, its first part** (`real/value.hpp`, `algebraical::real::bigfloat`): binary floating-point numbers
   with a precision chosen per value (1 to 2^31 − 1 bits), the special values of IEEE 754, and six rounding modes
   (IEEE's five and away from zero). `add`, `sub`, `mul`, `div`, `sqrt` and `round` are correctly rounded, as MPFR's;
