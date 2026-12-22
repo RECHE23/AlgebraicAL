@@ -239,7 +239,8 @@ factor are integers of modulus at most `n · R^j` (`R = |lc(f)| + max |f_i|`, Ca
 sums, over the factor's set of lifted factors, of each lifted factor's power sums (Newton's identities). The lattice
 spanned by `[C · B | B · T mod m]` and `[0 | m · I]`, `B` a basis of the lattice in `Z^r` known to hold every true
 factor's 0/1 indicator vector and `C = n · R^j`, holds each such vector with squared norm at most `C² · (r + traces)`;
-after the `matrix` layer's exact LLL, the last vectors whose Gram–Schmidt norm passes that bound are dropped (no
+after the `matrix` layer's LLL (its floating-point pass, then the exact one, whose Gram determinants give the
+Gram–Schmidt norms exactly), the last vectors whose Gram–Schmidt norm passes that bound are dropped (no
 short vector depends on them), and the first `r` coordinates of the rest, divided by `C`, give the next `B`. Up to four
 traces join at a time, while `m` stays past `C` by a margin; when none can, the lifting goes on to `m²`. When the
 reduced row echelon form of `B` is the indicator vectors of a partition and each block's factor divides `f`, the
@@ -303,7 +304,19 @@ SymPy's code with that rounding made exact. The characteristic polynomial is Ber
 `det(x·I − A)` is a lower triangular Toeplitz matrix (first column `1, −a, −R·C, −R·A₁·C, …`) times the coefficients
 of `det(x·I − A₁)`, from the last diagonal entry up, `O(n⁴)` ring operations and no division, so one code serves Z,
 Q and every `Z/nZ`, and the polynomial of an image is the image of the polynomial (which the fuzzing uses modulo
-composites). Next: LLL on floating-point Gram–Schmidt for large dimensions.
+composites).
+
+LLL with a floating-point pass (`lll_floating`) runs Nguyen and Stehlé's L², simplified, before the exact reduction:
+the Gram matrix exact (kept on the rows reached so far), the Gram–Schmidt coefficients recomputed from it in software
+floats, a 63-bit magnitude and a 64-bit exponent on integer arithmetic alone (so the same basis at compile time and on
+every target, where hardware doubles differ on 32-bit x87), each row size-reduced lazily (every `round(μ)` applied,
+the coefficients recomputed, until all `|μ| ≤ 0.51`) and exchanged under Lovász's test for `(15δ + 1) / 16`. The rows
+are changed exactly, so they stay a basis whatever the rounding, and a budget of exchanges and of rounds stops a pass
+the precision fails; the exact reduction then completes it, on Gram determinants the shorter rows keep small, which
+makes the guarantees exact. Measured: a dense 30 × 30 matrix of 400-bit entries 0.19 s against 0.39 s, a 60 × 60
+q-ary lattice 1.7 s against 3.5 s, and van Hoeij's lattices on SD6, the degree-64 Swinnerton-Dyer polynomial, 0.46 s
+against 2.1 s for its whole factorisation. On a knapsack lattice the exact reduction is as fast (its Gram
+determinants stay the size of the weights, while a 63-bit pass needs several rounds to reduce a 400-bit `μ`).
 
 ### Later layers, in order
 
@@ -314,9 +327,10 @@ composites). Next: LLL on floating-point Gram–Schmidt for large dimensions.
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
-3. `matrix`: floating-point LLL (the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant,
-   the modular Hermite form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of
-   systems, the characteristic polynomial, the Hermite and Smith forms and exact LLL are in).
+3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
+   form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
+   polynomial, the Hermite and Smith forms, exact LLL and LLL with a floating-point pass are in; next, a faster
+   characteristic polynomial (Hessenberg's, modular).
 4. `real`: binary floats with a precision chosen per value and the five IEEE rounding modes, correctly rounded
    elementary functions, and midpoint-radius balls that carry a proven error bound.
 

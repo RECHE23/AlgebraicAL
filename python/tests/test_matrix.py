@@ -153,6 +153,33 @@ class LatticeTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             matrix.hermite([[Fraction(1, 2)]])
 
+    def test_lll_floating(self):
+        rng = random.Random(7)
+        n = 12
+        knapsack = [[int(i == j) for j in range(n)] + [rng.getrandbits(300)] for i in range(n)]
+        b, u = matrix.lll_floating_with_transform(knapsack, delta="99/100")
+        self.assertEqual(mul(u, knapsack), b)
+        self.assertEqual(b, matrix.lll_floating(knapsack, Fraction(99, 100)))
+        self.assertEqual(matrix.hermite(b), matrix.hermite(knapsack))
+        # Size-reduced and Lovász's condition, on fractions.
+        star, norms = [], []
+        for i, row in enumerate(b):
+            w = [Fraction(x) for x in row]
+            mu = Fraction(0)
+            for j in range(i):
+                mu = sum(x * y for x, y in zip(row, star[j])) / norms[j]
+                self.assertLessEqual(abs(mu), Fraction(1, 2))
+                w = [x - mu * y for x, y in zip(w, star[j])]
+            norm = sum(x * x for x in w)
+            if i:
+                self.assertGreaterEqual(norm, (Fraction(99, 100) - mu * mu) * norms[-1])
+            star.append(w)
+            norms.append(norm)
+        with self.assertRaises(ValueError):
+            matrix.lll_floating([[1, 2], [2, 4]])
+        with self.assertRaises(ValueError):
+            matrix.lll_floating(knapsack, delta=1)
+
 
 if __name__ == "__main__":
     unittest.main()

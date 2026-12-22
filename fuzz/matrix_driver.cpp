@@ -18,6 +18,7 @@
 //   hnf Z A                               the Hermite normal form ; the unimodular U with U · A = H
 //   smith Z A                             the Smith normal form
 //   lll Z A d                             the basis reduced with δ = d (a rational) ; the unimodular U with U · A = it
+//   lllf Z A d                            as lll, with the floating-point pass first (a reduced basis, not the textbook's)
 #include <cstddef>
 #include <exception>
 #include <iostream>
@@ -193,10 +194,14 @@ namespace {
   std::string answer(const std::vector<std::string>& f)
   {
     const std::string& ring {f.at(1)};
-    if (f.at(0) == "hnf" || f.at(0) == "smith" || f.at(0) == "lll") {
+    if (f.at(0) == "hnf" || f.at(0) == "smith" || f.at(0) == "lll" || f.at(0) == "lllf") {
       const matrix<integer> a {parse(integers {}, f.at(2))};
       if (f.at(0) == "smith") {
         return print<integers>(smith_form(a));
+      }
+      if (f.at(0) == "lllf") {
+        const algebraical::unimodular_reduction out {lll_floating_with_transform(a, rational {f.at(3)})};
+        return print<integers>(out.form) + " ; " + print<integers>(out.transform);
       }
       const algebraical::unimodular_reduction out {f.at(0) == "hnf" ? hermite_with_transform(a) :
                                                                       lll_with_transform(a, rational {f.at(3)})};

@@ -8,7 +8,9 @@
  *        the reduction of a basis is Cohen's integral version (algorithm 2.6.7), which keeps the Gram determinants
  *        `d_i` and `λ_{k,j} = d_{j+1} · μ_{k,j}` as integers where the textbook algorithm keeps the Gram–Schmidt
  *        coefficients `μ` as fractions, and makes the same exchanges and the same size reductions (`μ` rounded to
- *        `⌊μ + 1/2⌋`).
+ *        `⌊μ + 1/2⌋`). With a floating-point pass first (\ref algebraical::lll_floating "lll_floating"), Nguyen and
+ *        Stehlé's L² on the exact Gram matrix in software floats does most of the work, and the exact reduction ends
+ *        it on Gram determinants that the shorter rows keep small.
  *
  *        The Hermite form of a matrix of full column rank `n` from order 8 is modular (Domich, Kannan and Trotter;
  *        Cohen's algorithm 2.4.8, by rows): `n` rows independent modulo a prime give a nonzero minor `D`, a multiple
@@ -31,6 +33,7 @@
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
 #include "dense.hpp"
+#include "floating.hpp"
 #include "functions.hpp"
 #include "modular.hpp"
 
@@ -289,38 +292,6 @@ namespace algebraical {
       return true;
     }
 
-    /*!
-     * \brief The Gram determinants of independent rows, `d[0] = 1` and `d[k]` that of the first `k` rows, by the
-     *        integral Gram–Schmidt recurrence (every division exact): `|b*_k|² = d[k + 1] / d[k]`.
-     * \param[in] b The rows, linearly independent.
-     * \return `d[0..rows]`.
-     */
-    [[nodiscard]] constexpr std::vector<integer> gram_determinants(const matrix<integer>& b)
-    {
-      const std::size_t    m {b.rows()};
-      std::vector<integer> d(m + 1);
-      std::vector<integer> lambda(m * m);
-      d[0] = integer {1};
-      for (std::size_t k {1}; k <= m; ++k) {
-        for (std::size_t j {1}; j <= k; ++j) {
-          integer u {};
-          for (std::size_t z {0}; z < b.columns(); ++z) {
-            u += b(k - 1, z) * b(j - 1, z);
-          }
-          for (std::size_t i {1}; i < j; ++i) {
-            u = ((d[i] * u) - (lambda[((k - 1) * m) + i - 1] * lambda[((j - 1) * m) + i - 1])) / d[i - 1];
-          }
-          if (j < k) {
-            lambda[((k - 1) * m) + j - 1] = std::move(u);
-          }
-          else {
-            d[k] = std::move(u);
-          }
-        }
-      }
-      return d;
-    }
-
     //! \brief Throws unless `1/4 < δ < 1`. \param[in] delta `δ`. \throws std::invalid_argument when not.
     constexpr void require_lll_parameter(const rational& delta)
     {
@@ -336,6 +307,224 @@ namespace algebraical {
         throw std::domain_error {"lll: the rows are linearly dependent"};
       }
     }
+
+    //! \brief The limits of the floating-point pass, past which it leaves the rest to the exact reduction.
+    struct l2_budget
+    {
+      std::size_t exchanges; //!< The exchanges of rows.
+      std::size_t rounds;    //!< The rounds of one size reduction.
+    };
+
+    /*!
+     * \brief The floating-point pass of a reduction (Nguyen and Stehlé's L², simplified): the Gram matrix `G` exact,
+     *        the Gram–Schmidt coefficients `r_{k,j} = ⟨b_k, b*_j⟩` and `μ_{k,j} = r_{k,j} / r_{j,j}` recomputed from it
+     *        in software floats (`soft_float`) before each round, the rows reduced lazily (all of `round(μ_{k,j})`
+     *        applied, the coefficients recomputed, until every `|μ_{k,j}| ≤ 0.51`) and exchanged under Lovász's test
+     *        for a `δ` a little closer to 1. The rows are operated on exactly, so they stay a basis of the lattice
+     *        whatever the rounding; when the precision falls short the budget runs out, and the exact reduction
+     *        takes the rows as they are.
+     */
+    class l2_reduction
+    {
+    public:
+
+      /*!
+       * \brief The pass over rows, the transform carried or not.
+       * \param[in,out] basis The rows. \param[in,out] transform The transform's rows, used when carried.
+       * \param[in] carried Whether the transform is carried.
+       * \param[in] numerator,denominator `δ`, in `(1/4, 1)`, a positive denominator. \param[in] budget The limits.
+       */
+      constexpr l2_reduction(integer_rows&  basis,
+                             integer_rows&  transform,
+                             bool           carried,
+                             const integer& numerator,
+                             const integer& denominator,
+                             l2_budget      budget)
+        : basis_ {basis}
+          , transform_ {transform}
+          , m_ {basis.width == 0 ? 0 : basis.values.size() / basis.width}
+          , gram_(checked_product(m_, m_))
+          , r_(checked_product(m_, m_))
+          , mu_(checked_product(m_, m_))
+          , delta_ {soft_ratio((integer {15} *numerator) + denominator, integer {16} *denominator)}
+          , eta_ {soft_ratio(integer {51}, integer {100})}
+          , budget_ {budget}
+          , carried_ {carried}
+      {}
+
+      /*!
+       * \brief The default limits for rows: exchanges past the bound of an exact reduction with `δ ≥ 63/64`, and
+       *        rounds enough to bring every `μ` down from the rows' size at 16 bits a round.
+       * \param[in] basis The rows. \return The limits.
+       */
+      [[nodiscard]] static constexpr l2_budget default_budget(const integer_rows& basis)
+      {
+        std::size_t bits {0};
+        for (const integer& x : basis.values) {
+          bits = std::max(bits, x.bit_length());
+        }
+        const std::size_t rows {basis.width == 0 ? 0 : basis.values.size() / basis.width};
+        return l2_budget {.exchanges = checked_product(checked_product(64, checked_product(rows + 1, rows + 1)), bits + 64),
+                          .rounds    = 64 + (bits / 8)};
+      }
+
+      //! \brief Runs the pass. \return Whether it completed, rather than ran out of its budget.
+      [[nodiscard]] constexpr bool run()
+      {
+        if (m_ != 0) {
+          reach(0);
+          r(0, 0) = to_soft(gram(0, 0));
+        }
+        std::size_t k         {1};
+        std::size_t exchanges {0};
+        while (k < m_) {
+          if (k > reached_) {
+            reached_ = k;
+            reach(k);
+          }
+          if (!size_reduce(k)) {
+            return false;
+          }
+          // s = |π_{k−1}(b_k)|² = r_{k,k} + μ_{k,k−1} · r_{k,k−1}, against δ · r_{k−1,k−1}.
+          soft_float s {to_soft(gram(k, k))};
+          for (std::size_t j {0}; j + 1 < k; ++j) {
+            s = soft_sub(s, soft_mul(mu(k, j), r(k, j)));
+          }
+          if (soft_less(s, soft_mul(delta_, r(k - 1, k - 1)))) {
+            if (exchanges == budget_.exchanges) {
+              return false;
+            }
+            ++exchanges;
+            exchange(k);
+            k       = std::max<std::size_t>(k - 1, 1);
+            r(0, 0) = to_soft(gram(0, 0));
+          }
+          else {
+            r(k, k) = soft_sub(s, soft_mul(mu(k, k - 1), r(k, k - 1)));
+            ++k;
+          }
+        }
+        return true;
+      }
+
+    private:
+
+      //! \brief `G`'s row and column of a row reached for the first time. \param[in] k The row.
+      constexpr void reach(std::size_t k)
+      {
+        for (std::size_t j {0}; j <= k; ++j) {
+          integer u {};
+          for (std::size_t z {0}; z < basis_.width; ++z) {
+            u += basis_.at(k, z) * basis_.at(j, z);
+          }
+          gram(j, k) = u;
+          gram(k, j) = std::move(u);
+        }
+      }
+
+      //! \brief An entry of `G`. \param[in] i,j The index. \return It.
+      [[nodiscard]] constexpr integer& gram(std::size_t i,
+                                            std::size_t j)
+      {
+        return gram_[(i * m_) + j];
+      }
+
+      //! \brief `r_{i,j}`. \param[in] i,j The index, `j ≤ i`. \return It.
+      [[nodiscard]] constexpr soft_float& r(std::size_t i,
+                                            std::size_t j)
+      {
+        return r_[(i * m_) + j];
+      }
+
+      //! \brief `μ_{i,j}`. \param[in] i,j The index, `j < i`. \return It.
+      [[nodiscard]] constexpr soft_float& mu(std::size_t i,
+                                             std::size_t j)
+      {
+        return mu_[(i * m_) + j];
+      }
+
+      /*!
+       * \brief The lazy size reduction of row `k`, the rows before it reduced: rounds of the coefficients computed
+       *        from `G` and of all their roundings applied, until every `|μ_{k,j}| ≤ 0.51`.
+       * \param[in] k The row. \return Whether it ended within its rounds.
+       */
+      [[nodiscard]] constexpr bool size_reduce(std::size_t k)
+      {
+        for (std::size_t round {0}; round < budget_.rounds; ++round) {
+          bool reduced {true};
+          for (std::size_t j {0}; j < k; ++j) {
+            soft_float x {to_soft(gram(k, j))};
+            for (std::size_t i {0}; i < j; ++i) {
+              x = soft_sub(x, soft_mul(mu(j, i), r(k, i)));
+            }
+            r(k, j)  = x;
+            mu(k, j) = soft_div(x, r(j, j));
+            reduced  = reduced && !soft_less(eta_, soft_abs(mu(k, j)));
+          }
+          if (reduced) {
+            return true;
+          }
+          for (std::size_t j {k}; j-- > 0;) {
+            const integer q {soft_rounded(mu(k, j))};
+            if (!q.is_zero()) {
+              const soft_float f {to_soft(q)};
+              for (std::size_t i {0}; i < j; ++i) {
+                mu(k, i) = soft_sub(mu(k, i), soft_mul(f, mu(j, i)));
+              }
+              subtract(k, j, q);
+            }
+          }
+        }
+        return false;
+      }
+
+      //! \brief `b_k ← b_k − q · b_j`, and `G` with it. \param[in] k,j The rows, `j < k`. \param[in] q The factor.
+      constexpr void subtract(std::size_t    k,
+                              std::size_t    j,
+                              const integer& q)
+      {
+        basis_.subtract(k, j, q);
+        if (carried_) {
+          transform_.subtract(k, j, q);
+        }
+        // |b_k − q b_j|² = G_kk − 2q G_kj + q² G_jj, then ⟨b_k − q b_j, b_i⟩ = G_ki − q G_ji for every other i.
+        const integer twice {gram(k, j) * integer {2}};
+        gram(k, k) += q * ((q * gram(j, j)) - twice);
+        for (std::size_t i {0}; i <= reached_; ++i) {
+          if (i != k) {
+            gram(k, i) -= q * gram(j, i);
+            gram(i, k)  = gram(k, i);
+          }
+        }
+      }
+
+      //! \brief Exchanges rows `k − 1` and `k`, and `G`'s rows and columns with them. \param[in] k The row.
+      constexpr void exchange(std::size_t k)
+      {
+        basis_.exchange(k - 1, k);
+        if (carried_) {
+          transform_.exchange(k - 1, k);
+        }
+        for (std::size_t i {0}; i <= reached_; ++i) {
+          std::swap(gram(k - 1, i), gram(k, i));
+        }
+        for (std::size_t i {0}; i <= reached_; ++i) {
+          std::swap(gram(i, k - 1), gram(i, k));
+        }
+      }
+
+      integer_rows&           basis_;       //!< The rows.
+      integer_rows&           transform_;   //!< The transform, when carried.
+      std::size_t             m_;           //!< The row count.
+      std::size_t             reached_ {0}; //!< The last row reached: `G` is kept on the rows up to it.
+      std::vector<integer>    gram_;        //!< `G`, row by row.
+      std::vector<soft_float> r_;           //!< `r`, row by row.
+      std::vector<soft_float> mu_;          //!< `μ`, row by row.
+      soft_float              delta_;       //!< Lovász's `δ`, raised to `(15δ + 1) / 16`.
+      soft_float              eta_;         //!< The size bound, 0.51.
+      l2_budget               budget_;      //!< The limits.
+      bool                    carried_;     //!< Whether the transform is carried.
+    };
 
     /*!
      * \brief Cohen's integral reduction (algorithm 2.6.7), its indices from 1 as in the book: `d[0] = 1`, `d[i]` the
@@ -388,6 +577,19 @@ namespace algebraical {
             ++k;
           }
         }
+      }
+
+      //! \brief The floating-point pass, before `run`: most of the work, the rest left to the exact reduction.
+      constexpr void floating_pass()
+      {
+        l2_reduction pass {b_, h_, transform_, numerator_, denominator_, l2_reduction::default_budget(b_)};
+        static_cast<void>(pass.run()); // completed or not, the rows are a basis of the lattice
+      }
+
+      //! \brief The Gram determinants of the reduced basis, after `run`. \return `d[0..rows]`.
+      [[nodiscard]] constexpr const std::vector<integer>& determinants() const noexcept
+      {
+        return d_;
       }
 
       //! \brief The reduced basis and its transform. \return Them.
@@ -499,17 +701,25 @@ namespace algebraical {
       bool                 transform_;   //!< Whether the transform is carried.
     };
 
-    //! \brief The reduction of a basis, the transform carried or not. \param[in] a The basis. \param[in] delta `δ`.
-    //! \param[in] transform Whether to carry the transform. \return The basis and the transform.
+    /*!
+     * \brief The reduction of a basis, the transform carried or not, with a floating-point pass first or not.
+     * \param[in] a The basis. \param[in] delta `δ`. \param[in] transform Whether to carry the transform.
+     * \param[in] floating Whether to make the floating-point pass first.
+     * \return The basis and the transform.
+     */
     [[nodiscard]] constexpr unimodular_reduction lll(const matrix<integer>& a,
                                                      const rational&        delta,
-                                                     bool                   transform)
+                                                     bool                   transform,
+                                                     bool                   floating = false)
     {
       require_lll_parameter(delta);
       if (a.rows() > a.columns()) { // dependent, said before the m × m arrays are sized
         throw std::domain_error {"lll: the rows are linearly dependent"};
       }
       lll_reduction reduction {a, delta, transform};
+      if (floating) {
+        reduction.floating_pass();
+      }
       reduction.run();
       return std::move(reduction).result();
     }
@@ -633,6 +843,38 @@ namespace algebraical {
                                                                   const rational&        delta = rational {3, 4})
   {
     return detail::lll(a, delta, true);
+  }
+
+  /*!
+   * \brief A reduced basis of the same lattice, with the guarantees of \ref lll (size-reduced, `|μ_{k,j}| ≤ 1/2`, and
+   *        Lovász's condition for `δ`, checked exactly), but not the textbook algorithm's basis: a floating-point pass
+   *        (Nguyen and Stehlé's L², on the exact Gram matrix, with 63-bit software floats) does most of the work, then
+   *        the exact reduction completes it, on Gram determinants that the shorter rows keep small. Much faster on
+   *        large entries; the same result on every target and at compile time.
+   * \param[in] a     The basis, its rows linearly independent.
+   * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
+   * \return The reduced basis.
+   * \throws std::invalid_argument when `δ` is out of range.
+   * \throws std::domain_error when the rows are linearly dependent.
+   */
+  [[nodiscard]] constexpr matrix<integer> lll_floating(const matrix<integer>& a,
+                                                       const rational&        delta = rational {3, 4})
+  {
+    return detail::lll(a, delta, false, true).form;
+  }
+
+  /*!
+   * \brief As \ref lll_floating, with the unimodular `U` with `U · a = ` the reduced basis.
+   * \param[in] a     The basis, its rows linearly independent.
+   * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
+   * \return The reduced basis and `U`.
+   * \throws std::invalid_argument when `δ` is out of range.
+   * \throws std::domain_error when the rows are linearly dependent.
+   */
+  [[nodiscard]] constexpr unimodular_reduction lll_floating_with_transform(const matrix<integer>& a,
+                                                                           const rational& delta = rational {3, 4})
+  {
+    return detail::lll(a, delta, true, true);
   }
 } // namespace algebraical
 

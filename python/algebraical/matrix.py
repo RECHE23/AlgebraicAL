@@ -1,6 +1,6 @@
 """Exact linear algebra: products, determinants, ranks, reduced row echelon forms, kernels, inverses and solutions of
 linear systems, characteristic polynomials; over the integers, the Hermite and Smith normal forms and the LLL
-reduction of lattice bases.
+reduction of lattice bases, exact or with a floating-point pass.
 
 A matrix is a sequence of its rows, each a sequence of entries, all of one length (``[[1, 2], [3, 4]]``; ``[]`` is the
 0 × 0 matrix). The ring follows from the arguments, as in :mod:`algebraical.poly`:
@@ -202,7 +202,7 @@ def lll(a: Iterable[Iterable[SupportsIndex]], delta: Entry = Fraction(3, 4)) -> 
         ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
     """
     d = _delta(delta)
-    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, False)  # type: ignore[no-any-return]
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, False, False)  # type: ignore[no-any-return]
 
 
 def lll_with_transform(a: Iterable[Iterable[SupportsIndex]],
@@ -213,4 +213,28 @@ def lll_with_transform(a: Iterable[Iterable[SupportsIndex]],
         ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
     """
     d = _delta(delta)
-    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, True)  # type: ignore[no-any-return]
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, True, False)  # type: ignore[no-any-return]
+
+
+def lll_floating(a: Iterable[Iterable[SupportsIndex]], delta: Entry = Fraction(3, 4)) -> list[list[int]]:
+    """Return an LLL-reduced basis of the lattice spanned by the rows of ``a``, with the guarantees of :func:`lll`
+    (size-reduced and satisfying Lovász's condition with ``delta``, checked exactly) but not necessarily its basis: a
+    floating-point pass (Nguyen and Stehlé's L², in 63-bit software floats) does most of the work, then the exact
+    reduction completes it. Much faster on large entries, and the same result on every platform.
+
+    Raises:
+        ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
+    """
+    d = _delta(delta)
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, False, True)  # type: ignore[no-any-return]
+
+
+def lll_floating_with_transform(a: Iterable[Iterable[SupportsIndex]],
+                                delta: Entry = Fraction(3, 4)) -> tuple[list[list[int]], list[list[int]]]:
+    """Return ``(b, u)``: the basis of :func:`lll_floating` and the unimodular ``u`` with ``u · a = b``.
+
+    Raises:
+        ValueError: the rows are linearly dependent, or ``delta`` is not in ``(1/4, 1)``.
+    """
+    d = _delta(delta)
+    return _algebraical.mat_lll(_integers(a), d.numerator, d.denominator, True, True)  # type: ignore[no-any-return]

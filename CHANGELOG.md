@@ -40,6 +40,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   CRT until the primes' product exceeds twice Hadamard's bound, so exact. 100 × 100 with 64-bit entries: 0.086 s
   against Bareiss's 1.4 s; 200 × 200: 1.2 s against 36 s. Fuzzed against SymPy at orders 16 to 24.
 
+- **LLL with a floating-point pass**: `lll_floating` and `lll_floating_with_transform` (Python: `matrix.lll_floating`,
+  `matrix.lll_floating_with_transform`), a basis with `lll`'s guarantees, checked exactly, but not the textbook's:
+  Nguyen and Stehlé's L² on the exact Gram matrix, in 63-bit software floats (`matrix/floating.hpp`, the same result
+  on every target and at compile time), then the exact reduction. A dense 30 × 30 matrix of 400-bit entries: 0.19 s
+  against 0.39 s; as fast as the exact reduction on knapsack lattices. Fuzzed with an exact check of the conditions.
+- Faster factorisation over Z: van Hoeij's lattices take the floating-point pass, and the exact reduction's Gram
+  determinants give the Gram–Schmidt norms the recombination needs. SD6, the degree-64 Swinnerton-Dyer polynomial:
+  0.46 s, against 2.1 s.
 - **The modular Hermite form** (Domich, Kannan and Trotter; Cohen's algorithm 2.4.8 by rows), which `hermite_form`
   and so `smith_form` take for a matrix of full column rank from 8 columns: a nonzero minor `D` (rows independent
   modulo a prime, their multimodular determinant) bounds every entry. A random 35 × 30 matrix: 7 ms against the

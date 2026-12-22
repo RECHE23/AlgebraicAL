@@ -1065,19 +1065,27 @@ namespace {
                       });
   }
 
-  // The LLL reduction with δ = numerator / denominator: its rows, with the transform's when `transform`.
+  // The LLL reduction with δ = numerator / denominator, with a floating-point pass first when `floating`: its rows,
+  // with the transform's when `transform`.
   PyObject* mat_lll(PyObject*      a,
                     const integer& numerator,
                     const integer& denominator,
-                    bool           transform)
+                    bool           transform,
+                    bool           floating)
   {
     return translated([&]() -> PyObject* {
                         const auto     x {matrix_of<integer_ring>(a, integer {})};
                         const rational delta {numerator, denominator};
                         if (!transform) {
-                          return rows_of<integer_ring>(computed(true, [&] { return algebraical::lll(x, delta); }));
+                          return rows_of<integer_ring>(computed(true, [&] {
+                                                                  return floating ? algebraical::lll_floating(x, delta) :
+                                                                                    algebraical::lll(x, delta);
+                                                                }));
                         }
-                        const auto out {computed(true, [&] { return algebraical::lll_with_transform(x, delta); })};
+                        const auto out {computed(true, [&] {
+                                                   return floating ? algebraical::lll_floating_with_transform(x, delta) :
+                                                                     algebraical::lll_with_transform(x, delta);
+                                                 })};
                         return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
                       });
   }
@@ -1149,8 +1157,9 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&mat_hermite>("mat_hermite", "mat_hermite(a, transform) -> list[list] | (list[list], list[list])",
                       sb::arg("a"), sb::arg("transform"));
   m.def<&mat_smith>("mat_smith", "mat_smith(a) -> list[list]", sb::arg("a"));
-  m.def<&mat_lll>("mat_lll", "mat_lll(a, numerator, denominator, transform) -> list[list] | (list[list], list[list])",
-                  sb::arg("a"), sb::arg("numerator"), sb::arg("denominator"), sb::arg("transform"));
+  m.def<&mat_lll>("mat_lll",
+                  "mat_lll(a, numerator, denominator, transform, floating) -> list[list] | (list[list], list[list])",
+                  sb::arg("a"), sb::arg("numerator"), sb::arg("denominator"), sb::arg("transform"), sb::arg("floating"));
   m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
                        sb::arg("n"));
 }

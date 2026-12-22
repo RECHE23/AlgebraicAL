@@ -292,3 +292,114 @@ TEST(matrix_lattice_lll)
   EXPECT_THROWS(static_cast<void>(lll(knapsack, rational {1, 4})), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(lll(knapsack, rational {1})), std::invalid_argument);
 }
+
+TEST(matrix_lattice_soft_float)
+{
+  using algebraical::detail::soft_add;
+  using algebraical::detail::soft_div;
+  using algebraical::detail::soft_float;
+  using algebraical::detail::soft_less;
+  using algebraical::detail::soft_mul;
+  using algebraical::detail::soft_ratio;
+  using algebraical::detail::soft_rounded;
+  using algebraical::detail::soft_sub;
+  using algebraical::detail::to_soft;
+  const auto soft {[](std::int64_t x) { return to_soft(integer {x}); }};
+  // Conversions: zero, a word of 64 bits (one bit too many), the top limb whole or split, the truncation.
+  EXPECT(to_soft(integer {}).magnitude == 0);
+  EXPECT(soft_rounded(to_soft(integer {"18446744073709551615"})) == integer {"18446744073709551614"});
+  const integer two_127 {integer {1} << 127U};
+  const integer two_200 {integer {1} << 200U};
+  EXPECT(soft_rounded(to_soft(two_127 + integer {3})) == two_127);
+  EXPECT(soft_rounded(to_soft(two_200 + integer {1})) == two_200);
+  EXPECT(soft_rounded(to_soft(-two_200)) == -two_200);
+  // Rounding: halves away from zero, below one half to zero.
+  EXPECT(soft_rounded(soft_ratio(integer {1}, integer {2})) == integer {1});
+  EXPECT(soft_rounded(soft_ratio(integer {-1}, integer {2})) == integer {-1});
+  EXPECT(soft_rounded(soft_ratio(integer {2}, integer {3})) == integer {1});
+  EXPECT(soft_rounded(soft_ratio(integer {1}, integer {3})).is_zero());
+  EXPECT(soft_rounded(soft_ratio(integer {22}, integer {7})) == integer {3});
+  // Sums: a zero term either side, a term shifted out, equal signs, opposite signs either way.
+  EXPECT(soft_rounded(soft_add(soft(5), soft_float {})) == integer {5});
+  EXPECT(soft_rounded(soft_add(soft_float {}, soft(5))) == integer {5});
+  EXPECT(soft_rounded(soft_add(to_soft(two_200), soft(1))) == two_200);
+  EXPECT(soft_rounded(soft_add(soft(5), soft(7))) == integer {12});
+  EXPECT(soft_rounded(soft_sub(soft(7), soft(5))) == integer {2});
+  EXPECT(soft_rounded(soft_sub(soft(5), soft(7))) == integer {-2});
+  EXPECT(soft_rounded(soft_sub(soft(5), soft(5))).is_zero());
+  // Products, quotients (by zero: zero), comparisons.
+  EXPECT(soft_rounded(soft_mul(soft(-3), soft(7))) == integer {-21});
+  EXPECT(soft_rounded(soft_mul(soft(0), soft(7))).is_zero());
+  EXPECT(soft_div(soft(3), soft_float {}).magnitude == 0);
+  EXPECT(soft_rounded(soft_div(soft(-91), soft(7))) == integer {-13});
+  EXPECT(soft_less(soft(2), soft(3)));
+  EXPECT(!soft_less(soft(3), soft(2)));
+  EXPECT(!soft_less(soft(3), soft(3)));
+}
+
+TEST(matrix_lattice_lll_floating)
+{
+  algebraical::splitmix64 rng            {29};
+  const rational          three_quarters {3, 4};
+  for (int round {0}; round < 120; ++round) {
+    const std::size_t m    {below(rng, 13)};
+    const std::size_t n    {m + below(rng, 3)};
+    const std::size_t r    {round % 10 == 0 ? m / 2 : m};
+    imatrix           a    {random_matrix(rng, m, n, r, round % 3 == 1 ? 30U : 8U)};
+    if (round % 3 == 0 && r == m) { // entries of some 200 bits
+      a = (integer {1} << 140U) * random_matrix(rng, m, n, m, 60U) + a;
+    }
+    if (rank(a) < m) {
+      EXPECT_THROWS(static_cast<void>(lll_floating(a)), std::domain_error);
+      continue;
+    }
+    const rational delta {round % 4 == 0 ? rational {99, 100} : three_quarters};
+    const auto     out   {lll_floating_with_transform(a, delta)};
+    EXPECT(out.form == lll_floating(a, delta));
+    EXPECT(is_lll_reduced(out.form, delta));
+    EXPECT(out.transform * a == out.form);
+    EXPECT(m == 0 || absolute(determinant(out.transform)) == integer {1});
+    EXPECT(hermite_form(out.form) == hermite_form(a));
+  }
+  // Knapsack lattices of large weights, where the floating-point pass does the work.
+  for (const std::size_t size : {std::size_t {12}, std::size_t {20}}) {
+    std::vector<integer> entries;
+    for (std::size_t i {0}; i < size; ++i) {
+      for (std::size_t j {0}; j < size; ++j) {
+        entries.emplace_back(i == j ? 1 : 0);
+      }
+      entries.push_back((integer {rng.next()} << 190U) + integer {rng.next()});
+    }
+    const imatrix knapsack {size, size + 1, entries, {}};
+    const auto    out      {lll_floating_with_transform(knapsack)};
+    EXPECT(is_lll_reduced(out.form, three_quarters));
+    EXPECT(out.transform * knapsack == out.form);
+  }
+  EXPECT(lll_floating(imatrix {}) == imatrix {});
+  EXPECT(lll_floating(imatrix {{5, 0}}) == (imatrix {{5, 0}}));
+  EXPECT_THROWS(static_cast<void>(lll_floating(imatrix {{0, 0}})), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(lll_floating(imatrix {{1, 0}, {0, 0}})), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(lll_floating(imatrix {{1, 2}, {2, 4}})), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(lll_floating(imatrix {{1}, {2}})), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(lll_floating(imatrix {{1, 0}}, rational {1, 4})), std::invalid_argument);
+}
+
+TEST(matrix_lattice_l2_budget)
+{
+  // Out of exchanges or of rounds, the pass stops; its rows still span the lattice, which the exact reduction ends.
+  using algebraical::detail::integer_rows;
+  using algebraical::detail::l2_budget;
+  using algebraical::detail::l2_reduction;
+  const imatrix knapsack {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}};
+  for (const l2_budget budget : {l2_budget {.exchanges = 0, .rounds = 64}, l2_budget {.exchanges = 100, .rounds = 0},
+                                 l2_reduction::default_budget(integer_rows {.values = knapsack.entries(), .width = 4})}) {
+    integer_rows rows      {.values = knapsack.entries(), .width = 4};
+    integer_rows transform {algebraical::detail::identity_rows(3)};
+    l2_reduction pass      {rows, transform, true, integer {3}, integer {4}, budget};
+    EXPECT(pass.run() == (budget.exchanges > 100));
+    const imatrix b        {3, 4, rows.values, {}};
+    const imatrix u        {3, 3, transform.values, {}};
+    EXPECT(u * knapsack == b);
+    EXPECT(hermite_form(b) == hermite_form(knapsack));
+  }
+}

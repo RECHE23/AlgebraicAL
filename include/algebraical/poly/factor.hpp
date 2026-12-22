@@ -941,8 +941,11 @@ namespace algebraical {
                 rows.push_back(u == t ? m : integer {});
               }
             }
-            const matrix<integer>      reduced {lll(matrix<integer> {s + count, r + count, std::move(rows), {}})};
-            const std::vector<integer> d       {gram_determinants(reduced)};
+            lll_reduction reduction {matrix<integer> {s + count, r + count, std::move(rows), {}}, rational {3, 4}, false};
+            reduction.floating_pass();
+            reduction.run();
+            const std::vector<integer> d       {reduction.determinants()};
+            const matrix<integer>      reduced {std::move(reduction).result().form};
             const integer              bound   {scale * scale * integer {static_cast<std::uint64_t>(r + count)}};
             std::size_t                kept    {reduced.rows()};
             while (kept > 1 && d[kept] > bound * d[kept - 1]) { // the all-ones vector keeps one
@@ -954,7 +957,7 @@ namespace algebraical {
                 projected.push_back(reduced(k, i) / scale);
               }
             }
-            basis = lll(nonzero_rows(hermite_form(matrix<integer> {kept, r, std::move(projected), {}})));
+            basis = lll_floating(nonzero_rows(hermite_form(matrix<integer> {kept, r, std::move(projected), {}})));
             if (basis.rows() == 1) {
               out.push_back(f);
               return;

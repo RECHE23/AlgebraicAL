@@ -389,6 +389,47 @@ class Reduction:
         return size == 0 or abs(int(Ring("Z").dm(u).det())) == 1
 
 
+def lll_reduced(b, delta):
+    """Whether the rows of b are LLL-reduced for delta: |μ| ≤ 1/2 and Lovász's condition, in exact fractions."""
+    rows, columns, entries = b
+    star, norms = [], []
+    for i in range(rows):
+        row = entries[i * columns:(i + 1) * columns]
+        w = [Fraction(x) for x in row]
+        mu = Fraction(0)
+        for j in range(i):
+            mu = sum(x * y for x, y in zip(row, star[j])) / norms[j]
+            if abs(mu) > Fraction(1, 2):
+                return False
+            w = [x - mu * y for x, y in zip(w, star[j])]
+        norm = sum(x * x for x in w)
+        if norm == 0 or (i > 0 and norm < (delta - mu * mu) * norms[-1]):
+            return False
+        star.append(w)
+        norms.append(norm)
+    return True
+
+
+class Reduced:
+    """An LLL-reduced basis of a's lattice, not a given one: U · A = B with det U = ±1, and B reduced for delta."""
+
+    def __init__(self, ring, a, delta):
+        self.ring, self.a, self.delta = ring, a, delta
+
+    def __str__(self):
+        return f"an LLL-reduced basis for delta = {self.delta} ; its transform"
+
+    def matches(self, got):
+        parts = got.split(" ; ")
+        if len(parts) != 2:
+            return False
+        b, u = parse_matrix(parts[0]), parse_matrix(parts[1])
+        rows = self.a[0]
+        if b[:2] != self.a[:2] or u[:2] != (rows, rows) or write(self.ring, integer_product(u, self.a)) != parts[0]:
+            return False
+        return rows == 0 or (abs(int(Ring("Z").dm(u).det())) == 1 and lll_reduced(b, self.delta))
+
+
 def lattice_matrix(rng, rows, columns):
     if rng.random() < 0.25 and rows >= 2:  # a knapsack lattice: the identity beside a column of large weights
         bits = rng.choice([10, 30, 60])
@@ -420,15 +461,18 @@ def lattice_case(rng, op):
         return f"smith Z {write(ring, a)}", write(ring, (rows, columns, [factors[i] if i == j else 0
                                                                           for i in range(rows)
                                                                           for j in range(columns)]))
-    rows = rng.randint(0, 6)
+    rows = rng.randint(0, 6) if op == "lll" else rng.randint(0, 14)
     columns = rows + rng.randint(0, 3) if rng.random() < 0.9 else max(rows - 1, 0)
     a = lattice_matrix(rng, rows, columns)
+    if op == "lllf" and rows >= 2 and rng.random() < 0.3:  # large entries, where the floating-point pass works
+        weights = [rng.randint(1, 2**rng.choice([100, 200, 400])) for _ in range(rows)]
+        a = (rows, rows + 1, [int(i == j) if j < rows else weights[i] for i in range(rows) for j in range(rows + 1)])
     if rows >= 2 and rng.random() < 0.1:  # a dependent row
         i, k = rng.sample(range(rows), 2)
         a[2][k * a[1]:(k + 1) * a[1]] = [2 * x for x in a[2][i * a[1]:(i + 1) * a[1]]]
     delta = rng.choice([Fraction(3, 4), Fraction(3, 4), Fraction(99, 100), Fraction(1, 2), Fraction(26, 100),
                         Fraction(1, 4), Fraction(1)])
-    line = f"lll Z {write(ring, a)} {delta.numerator}/{delta.denominator}"
+    line = f"{op} Z {write(ring, a)} {delta.numerator}/{delta.denominator}"
     if not Fraction(1, 4) < delta < 1:
         return line, Reduction(ring, a, SHAPE)
     independent = rows == 0 or (rows <= a[1] and Ring("Q").dm((rows, a[1], [Fraction(x) for x in a[2]])).rank() == rows)
@@ -436,6 +480,8 @@ def lattice_case(rng, op):
         return line, Reduction(ring, a, ERROR)
     if rows == 0:
         return line, Reduction(ring, a, write(ring, a))
+    if op == "lllf":
+        return line, Reduced(ring, a, delta)
     reduced = LLL(ring.dm(a), QQ(delta.numerator, delta.denominator))
     out = [int(c) for row in reduced for c in row]
     return line, Reduction(ring, a, write(ring, (rows, a[1], out)))
@@ -443,7 +489,7 @@ def lattice_case(rng, op):
 
 def make_case(rng):
     if rng.random() < 0.3:
-        return lattice_case(rng, rng.choice(["hnf", "smith", "lll", "lll"]))
+        return lattice_case(rng, rng.choice(["hnf", "smith", "lll", "lll", "lllf"]))
     op = rng.choice(["add", "sub", "mul", "transpose", "trace", "det", "det", "rank", "rank", "rref", "rref", "kernel",
                      "inv", "inv", "solve", "solve", "charpoly", "charpoly"])
     field_only = op in ("rref", "kernel", "inv", "solve")
@@ -504,7 +550,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, Reduction) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Reduction, Reduced)) else got == expected):
                 print(f"fuzz/matrix.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")

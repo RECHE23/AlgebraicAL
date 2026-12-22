@@ -218,7 +218,10 @@ const auto f {factor(ipoly {-1, 0, 0, 0, 1})};  // x⁴ − 1: unit 1, factors x
   columns at full column rank, Domich, Kannan and Trotter's method, so its entries stay below a minor) and
   `hermite_with_transform` (with the unimodular `U`, `U · A = H`), `smith_form` (the invariant factors on the
   diagonal), and `lll` / `lll_with_transform`: Lenstra, Lenstra and Lovász's reduction in exact integer arithmetic
-  (Cohen's integral algorithm), the same basis as the textbook algorithm on fractions for any `δ` in `(1/4, 1)`.
+  (Cohen's integral algorithm), the same basis as the textbook algorithm on fractions for any `δ` in `(1/4, 1)`;
+  `lll_floating` / `lll_floating_with_transform`: a basis with the same guarantees, checked exactly, but not the
+  textbook's, a floating-point pass (L², in 63-bit software floats, so the same result on every target) doing most
+  of the work, up to twice as fast on dense lattices with large entries.
 
 ```cpp
 using imatrix = algebraical::matrix<algebraical::integer>;
