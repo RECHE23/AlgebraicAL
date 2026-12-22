@@ -1,8 +1,9 @@
 /*!
  * \file algebraical/ntheory/multimodular.hpp
  * \brief The word-sized arithmetic the multimodular methods share (the determinant and characteristic polynomial of
- *        an integer matrix, the GCD of integer polynomials): primes below 2^62 in decreasing order, Shoup's products
- *        by a factor prepared once, residues of integers, and Garner's step of the Chinese remainder theorem.
+ *        an integer matrix, the GCD and resultant of integer polynomials): primes below 2^62 in decreasing order, Shoup's products
+ *        by a factor prepared once, inverses by the extended Euclidean algorithm, residues of integers, and Garner's
+ *        step of the Chinese remainder theorem.
  *
  *        Its one key idea: modulo a prime below `2^63`, `w · x mod p` costs two products of words and no division
  *        once `⌊w · 2^64 / p⌋` is known, which pays whenever one factor multiplies a whole row or polynomial.
@@ -125,6 +126,32 @@ namespace algebraical::detail {
     if ((value << 1U) > product) {
       value -= product;
     }
+  }
+
+  /*!
+   * \brief The inverse of a word modulo a prime below `2^62`, by the extended Euclidean algorithm on words: about 36
+   *        divisions, against 90 products for Fermat's `a^(p − 2)`.
+   * \param[in] a The value, nonzero, below the prime. \param[in] p The prime.
+   * \return `a^−1 mod p`.
+   */
+  [[nodiscard]] constexpr limb word_inverse(limb a,
+                                            limb p) noexcept
+  {
+    // r0 = s0 · a and r1 = s1 · a modulo p throughout; the coefficients stay below 2p < 2^63 in absolute value.
+    limb         r0 {p};
+    limb         r1 {a};
+    std::int64_t s0 {0};
+    std::int64_t s1 {1};
+    while (r1 != 0) {
+      const limb         q {r0 / r1};
+      const limb         r {r0 - (q * r1)};
+      const std::int64_t s {s0 - (static_cast<std::int64_t>(q) * s1)};
+      r0 = r1;
+      r1 = r;
+      s0 = s1;
+      s1 = s;
+    }
+    return s0 < 0 ? static_cast<limb>(s0 + static_cast<std::int64_t>(p)) : static_cast<limb>(s0);
   }
 
   //! \brief `a − b mod p`. \param[in] a A residue. \param[in] b A residue. \param[in] p The modulus. \return It.

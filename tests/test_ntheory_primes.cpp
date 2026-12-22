@@ -213,7 +213,7 @@ TEST(ntheory_neighbours_and_sieve)
 }
 
 // The multimodular methods' table of the 64 largest primes below 2^62: each prime, none skipped, taken in turn by
-// word_prime_below, which searches past the table.
+// word_prime_below, which searches past the table; the inverse on words.
 TEST(ntheory_word_primes)
 {
   using algebraical::detail::word_prime_below;
@@ -230,4 +230,13 @@ TEST(ntheory_word_primes)
   }
   EXPECT_EQ(previous, limb {4611686018427385483U});
   EXPECT_EQ(word_prime_below(previous), limb {4611686018427385393U});
+  // The inverse on words against Fermat's, modulo the first and a small prime.
+  algebraical::splitmix64 rng {61};
+  for (const limb p : {word_prime_below(word_prime_start + 1), limb {7}}) {
+    const algebraical::ntheory::detail::modulus64 modulus {p};
+    for (int round {0}; round < 200; ++round) {
+      const limb a {1 + rng.below(p - 1)};
+      EXPECT_EQ(algebraical::detail::word_inverse(a, p), modulus.pow(a, p - 2));
+    }
+  }
 }

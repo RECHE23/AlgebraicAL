@@ -208,7 +208,7 @@ namespace algebraical {
         }
         used[r] = true;
         rows.push_back(r);
-        const limb inverse {modulus.pow(w[(r * n) + c], p - 2)};
+        const limb inverse {word_inverse(w[(r * n) + c], p)};
         for (std::size_t i {0}; i < m; ++i) {
           if (!used[i] && w[(i * n) + c] != 0) {
             const shoup_factor factor {shoup(modulus.mul(w[(i * n) + c], inverse), modulus)};

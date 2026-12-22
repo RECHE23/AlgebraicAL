@@ -301,6 +301,37 @@ TEST(poly_functions_resultant)
   EXPECT_THROWS(static_cast<void>(resultant(to_z(ipoly {1}, 5), to_z(ipoly {1}, 7))), std::domain_error);
 }
 
+TEST(poly_functions_resultant_modular)
+{
+  // From degree 8 over Z, the multimodular resultant; over Q, Euclid's: one value, and its sign under exchange.
+  algebraical::splitmix64 rng {37};
+  for (int round {0}; round < 24; ++round) {
+    const auto bits {static_cast<unsigned>(1 + rng.below(60))};
+    ipoly      a    {random_poly(rng, 8 + rng.below(20), bits)};
+    ipoly      b    {random_poly(rng, 8 + rng.below(20), static_cast<unsigned>(1 + rng.below(60)))};
+    if (round % 4 == 0) { // a common factor: zero
+      const ipoly common {random_poly(rng, 1 + rng.below(3), 10)};
+      a = a * common;
+      b = b * common;
+    }
+    if (round % 6 == 1) { // about 120 bits more
+      a = a * random_poly(rng, 1, 60) * random_poly(rng, 1, 60);
+    }
+    const integer r {resultant(a, b)};
+    EXPECT_EQ(resultant(to_q(a), to_q(b)), rational {r});
+    EXPECT_EQ(resultant(b, a), (a.degree() * b.degree()) % 2 != 0 ? -r : r);
+    if (round % 4 == 0) {
+      EXPECT_EQ(r, 0);
+    }
+  }
+  // Leading coefficients that the first prime, then the second, divides: those primes are skipped.
+  const integer first  {algebraical::detail::word_prime_start - algebraical::detail::word_prime_offsets[0]};
+  const integer second {algebraical::detail::word_prime_start - algebraical::detail::word_prime_offsets[1]};
+  const ipoly   a      {random_poly(rng, 9, 30) * ipoly {integer {1}, first}};
+  const ipoly   b      {random_poly(rng, 8, 30) * ipoly {integer {3}, second}};
+  EXPECT_EQ(resultant(to_q(a), to_q(b)), rational {resultant(a, b)});
+}
+
 TEST(poly_functions_discriminant)
 {
   EXPECT_EQ(discriminant(ipoly {3, 5, 2}), 25 - 24);           // b² − 4ac

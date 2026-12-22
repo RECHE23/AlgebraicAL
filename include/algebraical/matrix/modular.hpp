@@ -65,7 +65,7 @@ namespace algebraical::detail {
         negative = !negative;
       }
       const limb  pivot   {m[(c * n) + c]};
-      const limb  inverse {modulus.pow(pivot, p - 2)};
+      const limb  inverse {word_inverse(pivot, p)};
       product = modulus.mul(product, pivot);
       const limb* top     {m.data() + (c * n)};
       for (std::size_t i {c + 1}; i < n; ++i) {
@@ -141,7 +141,7 @@ namespace algebraical::detail {
       const ntheory::detail::modulus64 modulus {prime};
       load_residues(m, a, prime);
       const limb residue                       {determinant_mod(m, n, modulus)};
-      garner_step(value, product, modulus.pow(ntheory::detail::residue(product, prime), prime - 2), residue, modulus);
+      garner_step(value, product, word_inverse(ntheory::detail::residue(product, prime), prime), residue, modulus);
       product *= integer {prime};
     }
     balance(value, product);
@@ -178,7 +178,7 @@ namespace algebraical::detail {
           std::swap(e[(i * n) + r], e[(i * n) + next]);
         }
       }
-      const limb  inverse {modulus.pow(e[(next * n) + c], p - 2)};
+      const limb  inverse {word_inverse(e[(next * n) + c], p)};
       const limb* pivot   {e + (next * n)};
       for (std::size_t i {next + 1}; i < n; ++i) {
         limb* row {e + (i * n)};
@@ -260,7 +260,7 @@ namespace algebraical::detail {
       load_residues(m, a, prime);
       hessenberg_mod(m, n, modulus);
       const std::vector<limb> residues {hessenberg_polynomial_mod(m, n, modulus)};
-      const limb              inverse  {modulus.pow(ntheory::detail::residue(product, prime), prime - 2)};
+      const limb              inverse  {word_inverse(ntheory::detail::residue(product, prime), prime)};
       for (std::size_t k {0}; k <= n; ++k) {
         garner_step(values[k], product, inverse, residues[k], modulus);
       }

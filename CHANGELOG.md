@@ -17,12 +17,21 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   degree-100 polynomial 20 times faster, its factorisation 3 times. Tested against the subresultant sequence (random
   factors of up to 180 bits, leading coefficients and resultants that the first primes divide), during compilation,
   and fuzzed against SymPy.
+- **The multimodular resultant over Z** (`poly/modular.hpp`): from degree 8, `resultant` (and so `discriminant`) of
+  integer polynomials is Euclid's recurrence modulo the primes below 2^62 that divide neither leading coefficient,
+  joined by the CRT, as many primes as Hadamard's bound on Sylvester's matrix needs: exact, 8 times faster than the
+  subresultant sequence at degrees 100 and 200, 2 to 5 times between 15 and 40. Tested against Euclid's over Q, during
+  compilation, and fuzzed against SymPy.
 
 ### Changed
 
 - The word-sized arithmetic of the multimodular methods (Shoup's products, Garner's step, the primes below 2^62) is
   `ntheory/multimodular.hpp`, shared by the matrices and the polynomials; its 64 first primes are a table checked by
   the tests, rather than found by a primality test at each call.
+- Inverses modulo a word-sized prime are the extended Euclidean algorithm on words (`word_inverse`) rather than
+  Fermat's `a^(p − 2)`: about 36 divisions against 90 products, the cost that bounded Euclid's algorithm modulo a prime
+  (the multimodular resultant 4 times faster with it) and the eliminations of the determinant and of Hessenberg's
+  form.
 
 ## 2026.12.7 — 2026-12-22
 

@@ -184,7 +184,8 @@ In `algebraical`:
 - **Functions:** `div_rem`, `/` and `%` over a field (over the residues, by a divisor whose leading coefficient is a
   unit), `pseudo_div_rem` over any ring, `derivative`, `compose`, `content`, `primitive_part`, `monic`, `gcd` (over Z
   the subresultant sequence, from degree 8 Brown's multimodular method, exact: degree 200 in 2 ms, 180 times faster;
-  through Z over Q; Euclid's over the residues), `gcdext`, `resultant` and `discriminant`.
+  through Z over Q; Euclid's over the residues), `gcdext`, `resultant` and `discriminant` (over Z the subresultant
+  sequence, from degree 8 the multimodular resultant, 8 times faster at degree 100).
 - **Factorisation:** `square_free_decomposition` (Yun's algorithm; over GF(p), the multiplicities that `p` divides
   through `p`-th roots), `factor` over GF(p) (distinct-degree, then Cantor and Zassenhaus's equal-degree splitting),
   over Z (modulo a prime, Hensel's lifting, then Zassenhaus's recombination, or van Hoeij's by LLL from ten modular

@@ -1,8 +1,8 @@
 /*!
  * \file algebraical/poly/modular.hpp
- * \brief The GCD of integer polynomials by the multimodular method (Brown's): the monic GCD modulo primes below
- *        2^62, by Euclid's algorithm on machine words, scaled to the GCD of the leading coefficients and joined by
- *        the Chinese remainder theorem; and the exact division of integer polynomials that ends it.
+ * \brief The GCD and the resultant of integer polynomials by the multimodular method: the monic GCD (Brown's
+ *        method) and the resultant modulo primes below 2^62, by Euclid's algorithm on machine words, joined by the
+ *        Chinese remainder theorem; and the exact division of integer polynomials that ends the GCD's search.
  *
  *        Its one key idea: the subresultant sequence's coefficients grow to the size of the operands' resultant, so
  *        each of its `O(n²)` steps costs products of integers that large; modulo a word-sized prime that keeps both
@@ -34,6 +34,11 @@ namespace algebraical::detail {
   //!        subresultant sequence's (measured with 8-bit coefficients: 1.4 times faster at 8, 0.6 times at 4; with
   //!        60-bit ones, faster from 3).
   inline constexpr std::int64_t modular_gcd_degree {8};
+
+  //! \brief The degree of the smaller operand from which the integers' resultant is the multimodular one rather than
+  //!        the subresultant sequence's (measured: as fast at 8 with 60-bit coefficients, 1.6 times faster with 8-bit
+  //!        ones, 8 times at 100 and 200).
+  inline constexpr std::int64_t modular_resultant_degree {8};
 
   //! \brief The bits by which the CRT's balanced value must fall short of the moduli's product to be tried before it
   //!        repeats: a wrong value has its coefficients spread over the whole range, so short by 16 bits with odds
@@ -100,7 +105,7 @@ namespace algebraical::detail {
   {
     const limb        p       {modulus.value};
     const std::size_t n       {b.size()};
-    const limb        inverse {modulus.pow(b.back(), p - 2)};
+    const limb        inverse {word_inverse(b.back(), p)};
     while (a.size() >= n) {
       // a ← a − (lc(a) / lc(b)) · x^shift · b, its leading coefficient then zero.
       const shoup_factor factor {shoup(modulus.mul(a.back(), inverse), modulus)};
@@ -127,7 +132,7 @@ namespace algebraical::detail {
       std::swap(a, b);
     }
     const limb p       {modulus.value};
-    const limb inverse {modulus.pow(a.back(), p - 2)};
+    const limb inverse {word_inverse(a.back(), p)};
     for (limb& c : a) {
       c = modulus.mul(c, inverse);
     }
@@ -207,7 +212,7 @@ namespace algebraical::detail {
           product = integer {1};
         }
         const limb scale   {word_residue(lead, prime)};
-        const limb inverse {modulus.pow(ntheory::detail::residue(product, prime), prime - 2)};
+        const limb inverse {word_inverse(ntheory::detail::residue(product, prime), prime)};
         for (std::size_t k {0}; k <= d; ++k) {
           garner_step(values[k], product, inverse, modulus.mul(g[k], scale), modulus);
         }
@@ -229,6 +234,81 @@ namespace algebraical::detail {
       }
     }
     return std::move(found).value();
+  }
+
+  /*!
+   * \brief The resultant of two polynomials modulo a prime, by Euclid's recurrence: `res(a, b) = (−1)^(deg a · deg
+   *        b) · lc(b)^(deg a − deg r) · res(b, r)` for `r = a mod b`, and `res(a, c) = c^(deg a)` for a constant `c`.
+   * \param[in] a,b Their coefficients, from the constant up, trimmed, nonzero. \param[in] modulus The prime.
+   * \return The resultant modulo the prime.
+   */
+  [[nodiscard]] constexpr limb word_resultant(std::vector<limb>                 a,
+                                              std::vector<limb>                 b,
+                                              const ntheory::detail::modulus64& modulus)
+  {
+    const limb p      {modulus.value};
+    limb       result {1};
+    while (b.size() > 1 && result != 0) {
+      const std::size_t m    {a.size() - 1};
+      const std::size_t n    {b.size() - 1};
+      const limb        lead {b.back()};
+      word_rem(a, b, modulus);
+      if (a.empty()) { // a common factor
+        result = 0;
+      }
+      else {
+        if ((m & n & 1U) != 0) {
+          result = sub_mod(0, result, p);
+        }
+        result = modulus.mul(result, modulus.pow(lead, m - (a.size() - 1)));
+        std::swap(a, b);
+      }
+    }
+    return result == 0 ? 0 : modulus.mul(result, modulus.pow(b.back(), a.size() - 1));
+  }
+
+  //! \brief `⌈log2 ‖p‖⌉` or more: half the bits of the squared norm, rounded up. \param[in] p The polynomial.
+  //! \return It.
+  [[nodiscard]] constexpr std::size_t norm_bits(const polynomial<integer>& p)
+  {
+    integer squares {};
+    for (const integer& c : p.coefficients()) {
+      squares += c * c;
+    }
+    return (squares.bit_length() + 1) / 2;
+  }
+
+  /*!
+   * \brief The resultant of two integer polynomials by the multimodular method: modulo the primes below `2^62` that
+   *        divide neither leading coefficient, joined by the CRT until their product exceeds `2^(B + 1)`, `B` the
+   *        bits of Hadamard's bound on Sylvester's matrix; then the residue in `(−M/2, M/2]`.
+   * \param[in] a,b The polynomials, nonzero.
+   * \return `res(a, b)`.
+   */
+  [[nodiscard]] constexpr integer multimodular_resultant(const polynomial<integer>& a,
+                                                         const polynomial<integer>& b)
+  {
+    const auto        m       {static_cast<std::size_t>(a.degree())};
+    const auto        n       {static_cast<std::size_t>(b.degree())};
+    const std::size_t bound   {(n * norm_bits(a)) + (m * norm_bits(b)) + 1};
+    integer           value   {};
+    integer           product {1};
+    std::vector<limb> u;
+    std::vector<limb> v;
+    limb              prime   {word_prime_start + 1};
+    while (product.bit_length() <= bound) {
+      prime = word_prime_below(prime);
+      if (word_residue(a.leading(), prime) != 0 && word_residue(b.leading(), prime) != 0) {
+        const ntheory::detail::modulus64 modulus {prime};
+        word_residues(u, a, prime);
+        word_residues(v, b, prime);
+        garner_step(value, product, word_inverse(ntheory::detail::residue(product, prime), prime),
+                    word_resultant(u, v, modulus), modulus);
+        product *= integer {prime};
+      }
+    }
+    balance(value, product);
+    return value;
   }
 } // namespace algebraical::detail
 

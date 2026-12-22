@@ -221,7 +221,12 @@ times at degree 8, 180 at 200 (2 ms), and Yun's square-free decomposition, made 
 100. Over the rationals,
 the GCD is taken over the integers on the primitive parts and made monic; over the residues, Euclid's. The resultant
 over the integers follows the subresultant sequence too (Cohen's algorithm 3.3.7), over a field Euclid's recurrence
-`res(a, b) = (−1)^(deg a · deg b) · lc(b)^(deg a − deg r) · res(b, r)`. The discriminant is taken with `p′` at its
+`res(a, b) = (−1)^(deg a · deg b) · lc(b)^(deg a − deg r) · res(b, r)`; from degree 8 over the integers, that
+recurrence modulo the primes below 2^62 that divide neither leading coefficient (there the resultant of the images
+is the image of the resultant), joined by the CRT until the moduli exceed twice Hadamard's bound on Sylvester's
+matrix, `‖a‖^(deg b) · ‖b‖^(deg a)`: 8 times faster at degree 100. Each step of Euclid's algorithm modulo a prime
+divides by a leading coefficient, so its inverse is the extended Euclidean algorithm on words, about 36 divisions,
+rather than Fermat's 90 products, which had cost more than the step's own `n` products below degree 100. The discriminant is taken with `p′` at its
 formal degree `n − 1`, so that over `GF(q)` with `q` dividing `n` it is still the image of the integers' (SymPy takes
 `p′` at its true degree there). SymPy 1.14's resultant has the wrong sign when the first polynomial has the smaller
 degree and both degrees are odd; the fuzz campaign asks it the other way.
@@ -340,8 +345,8 @@ determinants stay the size of the weights, while a 63-bit pass needs several rou
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: the multimodular resultant, real root isolation (Descartes, VCA) (the dense type, Kronecker's
-   substitution, division and pseudo-division, the subresultant and the multimodular GCD, the resultant, the square-free
+2. `poly`: real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and
+   pseudo-division, the subresultant and the multimodular GCD and resultant, the square-free
    decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
    over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
