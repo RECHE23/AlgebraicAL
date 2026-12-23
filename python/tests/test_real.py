@@ -12,7 +12,7 @@ from algebraical import real
 from algebraical.real import Ball, BigFloat
 
 FUNCTIONS = ("sqrt", "exp", "log", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
-             "acosh", "atanh")
+             "acosh", "atanh", "gamma", "erf", "erfc")
 
 
 def decimal_digits(value, digits):
@@ -116,6 +116,16 @@ class TestBigFloat(unittest.TestCase):
         self.assertTrue(real.log(-1).is_nan() and real.asin(2).is_nan() and real.log(0) == BigFloat("-inf"))
         with self.assertRaises(OverflowError):
             real.exp(BigFloat(2 ** 62))
+        # The special functions against math's (a double's error is below 4 units of its last place here).
+        for name, function in (("gamma", math.gamma), ("erf", math.erf), ("erfc", math.erfc)):
+            for argument in (0.5, 1.75, -2.25, 3.0, 7.5):
+                self.assertTrue(math.isclose(float(getattr(real, name)(argument)), function(argument), rel_tol=1e-15),
+                                (name, argument))
+        self.assertEqual(real.gamma(BigFloat(Fraction(1, 2)), 200), real.sqrt(real.pi(300), 200))
+        self.assertEqual((real.gamma(21), real.erf(0), real.erfc(-30, 24)), (math.factorial(20), 0, 2))
+        self.assertTrue(real.gamma(-3).is_nan() and real.gamma(BigFloat("-0")) == BigFloat("-inf"))
+        with self.assertRaises(OverflowError):
+            real.erfc(BigFloat(2 ** 31))
         # Past 4096 bits the computation runs without the GIL, its operands read before.
         self.assertEqual(real.rounded(real.add(BigFloat(1), BigFloat(Fraction(1, 3), 5000), 5000), 10),
                          BigFloat(Fraction(4, 3), 10))
@@ -173,6 +183,8 @@ class TestBall(unittest.TestCase):
         self.assertEqual(real.exp(Ball(1, precision=100), 60).precision, 60)
         self.assertTrue(real.exp(Ball(1, precision=100)).contains(real.exp(1, 300)))
         self.assertFalse(real.log(Ball(0, radius=1)).is_finite())
+        self.assertFalse(real.gamma(Ball(-2, radius=Fraction(1, 2 ** 10))).is_finite())
+        self.assertTrue(real.gamma(Ball(Fraction(3, 2), radius=Fraction(1, 4))).contains(Fraction(8856, 10000)))
 
 
 if __name__ == "__main__":

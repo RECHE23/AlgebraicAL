@@ -278,6 +278,7 @@ def checked(f, *args):
 
 
 INVERSE_HYPERBOLIC = ("asin", "acos", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh")
+SPECIAL = ("gamma", "erf", "erfc")
 
 
 def compare_one(x):
@@ -322,6 +323,33 @@ def inverse_hyperbolic_special(op, x):
     return None
 
 
+def special_special(op, x):
+    """The special values of gamma, erf and erfc, std::range_error past the exponent range, the exact factorials, or
+    None."""
+    if x[0] == "nan":
+        return "nan"
+    negative = x[1]
+    if op == "gamma":
+        if x[0] == "inf":
+            return "nan" if negative else "inf"
+        if x[0] == "zero":
+            return "-inf" if negative else "inf"
+        if x[3] >= 0 and negative:
+            return "nan"
+        if x[2].bit_length() + x[3] - 1 >= 58:
+            return RANGE
+        return None
+    if x[0] == "inf":
+        if op == "erf":
+            return "-1:0" if negative else "1:0"
+        return "1:1" if negative else "0"
+    if x[0] == "zero":
+        return text(x) if op == "erf" else "1:0"
+    if op == "erfc" and not negative and x[2].bit_length() + x[3] - 1 >= 31:
+        return RANGE
+    return None
+
+
 def ref_transcendental(op, x, p, mode):
     """exp, log, pi, ln2 by mpmath at p + 100 bits, bracketed by one unit there each way: the expected text, None
     when the bracket straddles a rounding boundary (too close to call), or the special value."""
@@ -354,6 +382,17 @@ def ref_transcendental(op, x, p, mode):
         special = inverse_hyperbolic_special(op, x)
         if special is not None:
             return special
+    if op in SPECIAL:
+        special = special_special(op, x)
+        if special is not None:
+            return special
+        # (n − 1)! exactly while it could be a rounding boundary (as the library has it); past that, mpmath.
+        m = (x[2] << x[3]) - 1 if op == "gamma" and x[3] >= 0 else -1
+        if m >= 0 and (m.bit_length() <= 4 or m * (m.bit_length() - 4) <= p):
+            try:
+                return text(round_int(False, math.factorial(m), 0, p, mode))
+            except Range:
+                return RANGE
     if libmp is None:
         return None
     # Near 1 (e^x for a tiny x, ln x for x near 1) the result's distance to a boundary is about x's size or its
@@ -368,16 +407,18 @@ def ref_transcendental(op, x, p, mode):
                 v = libmp.mpf_exp(mp(x), work, rnd)
             elif op == "log":
                 v = libmp.mpf_log(mp(x), work, rnd)
-            elif op in ("sin", "cos", "tan", "atan") or op in INVERSE_HYPERBOLIC:
+            elif op in ("sin", "cos", "tan", "atan") or op in INVERSE_HYPERBOLIC or op in SPECIAL:
                 v = getattr(libmp, "mpf_" + op)(mp(x), work, rnd)
             elif op == "pi":
                 v = libmp.mpf_pi(work, rnd)
             else:
                 v = libmp.mpf_ln2(work, rnd)
             sign, man, exp, _ = v
-            # One unit of the working precision outward, in integers: exponents past 2^50 stay cheap.
+            # One unit of the working precision outward, in integers: exponents past 2^50 stay cheap (256 units for the
+            # special functions, whose directed roundings mpmath does not promise).
             shift = work - man.bit_length()
-            widened = (man << shift) + (1 if (rnd == "c") != bool(sign) else -1)
+            slack = 256 if op in SPECIAL else 1
+            widened = (man << shift) + (slack if (rnd == "c") != bool(sign) else -slack)
             bounds.append((bool(sign), widened, exp - shift))
         try:
             low, high = (round_int(neg, m, e, p, mode) for neg, m, e in bounds)
@@ -496,7 +537,31 @@ def inverse_hyperbolic_case(rng, p, mode):
     return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
 
 
+def special_case(rng, p, mode):
+    op = rng.choice(SPECIAL)
+    roll = rng.random()
+    if roll < 0.1:
+        x = operand(rng)
+    elif roll < 0.2:  # tiny
+        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(1, p + 300) - 10)
+    elif roll < 0.3 and op == "gamma":  # integers: exact factorials, then Ziv's loop
+        x = fin(rng.random() < 0.15, rng.randint(1, 400), 0)
+    elif roll < 0.4 and op == "gamma":  # near a pole
+        k = rng.randint(1, 120)
+        x = fin(True, (rng.randint(1, 300) << k) + rng.choice([1, -1]) * rng.randint(1, 50), -k)
+    elif roll < 0.5:  # large: past the saturation of erf, the asymptotic series of erfc, gamma's growth
+        bits = rng.choice([1, 8, 53])
+        top = {"gamma": 14, "erf": 8, "erfc": 7}[op]
+        x = fin(rng.random() < (0.5 if op != "erfc" else 0.3), mantissa(rng, bits), rng.randint(0, top) - bits + 1)
+    else:
+        bits = rng.choice([1, 8, 53, 100])
+        x = fin(rng.random() < 0.4, mantissa(rng, bits), -bits + rng.randint(-6, 5))
+    return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
+
+
 def transcendental_case(rng, p, mode):
+    if rng.random() < 0.25:
+        return special_case(rng, p, mode)
     if rng.random() < 0.3:
         return inverse_hyperbolic_case(rng, p, mode)
     if rng.random() < 0.4:
@@ -527,7 +592,7 @@ def transcendental_case(rng, p, mode):
 
 
 BALL_UNARY = ("sqrt", "exp", "log", "sin", "cos", "tan", "atan", "asin", "acos", "sinh", "cosh", "tanh", "asinh",
-              "acosh", "atanh")
+              "acosh", "atanh") + SPECIAL
 BALL_BINARY = ("add", "sub", "mul", "div")
 
 
@@ -588,6 +653,11 @@ def ball_indeterminate_allowed(f, p, x, y):
         return abs(m) >= 1 if r == 0 else abs(m) + r >= 1 - slack
     if f == "acosh":
         return m < 1 or (r != 0 and m - r <= 1 + slack)
+    if f == "gamma":  # a pole, 0 or a negative integer, within the reflection's slack
+        if m - r > 0:
+            return False
+        nearest = min(round(m), 0)
+        return abs(m - nearest) <= 2 * r + (1 + abs(nearest)) * Fraction(2) ** (8 - p)
     if f == "tan":
         if mpmath is None:
             return True
@@ -599,6 +669,8 @@ def ball_indeterminate_allowed(f, p, x, y):
 
 
 def in_domain(f, t):
+    if f == "gamma" and t <= 0 and t.denominator == 1:
+        return False
     return not ((f in ("asin", "acos") and abs(t) > 1) or (f == "atanh" and abs(t) >= 1) or (f == "acosh" and t < 1)
                 or (f == "log" and t <= 0) or (f == "sqrt" and t < 0))
 
@@ -651,6 +723,8 @@ def check_ball(expected, got):
                 sign, man, exp, _ = v
                 bound = Fraction(-man if sign else man) * (Fraction(2) ** exp) if man else Fraction(0)
                 unit = Fraction(2) ** (exp + man.bit_length() - work) if man else Fraction(0)
+                if f in SPECIAL:  # mpmath does not promise these directed roundings
+                    unit *= 256
                 bound += unit if rnd == "f" else -unit  # the ball must hold mpmath's interval, a unit narrower
                 if (rnd == "f" and bound < M - R) or (rnd == "c" and bound > M + R):
                     return False

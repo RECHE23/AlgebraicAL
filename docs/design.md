@@ -442,6 +442,27 @@ roots of each bound side by side. A tiny argument is settled as for `sin`; `tanh
 toward zero by far less than a unit. At 10 000 bits, against mpmath: `asin` 14 ms (6), `acos` 15 ms (6), `sinh` and
 `tanh` 9 ms (4), `asinh` and `acosh` 11 ms (7), `atanh` 3.7 ms (6).
 
+The special functions (`real/special.hpp`) use the same loop on their own brackets. `erf(x) = 2x/√π · e^(−x²) · M(x²)`,
+`M(y) = Σ (2y)^n / (1 · 3 ⋯ (2n + 1))`, a series of positive terms summed in fixed point (no cancellation however
+large `x`); its upper bound stops at a term of 1 unit, which exceeds the tail because the terms stay above half of 1
+while the next ratio exceeds 1/2 (`ln t_n` is concave). Past `x² ≥ p + 3` the result is ±1 nudged toward 0.
+`erfc(x)` is `1 + erf(|x|)` below 0, `1 − erf(x)` with `2x²` more bits for moderate `x`, and past `x² ≥ point + 16`
+the asymptotic series `e^(−x²) / (x√π) Σ (−1)^n (2n − 1)!! / (2x²)^n`, whose remainder is below the first term
+left out, summed until a term of 1 unit. `Γ(x)` for `x > −2 (N + 1)` is `Γ(z) / (x (x + 1) ⋯ (x + m − 1))`,
+`z = x + m ≥ 2 (N + 1)`, and `ln Γ(z)` Stirling's series to `N ≈ (p + 25) / 5` terms, plus the term `N + 1`, which
+bounds the remainder for real `z`; the coefficients `B_2k / (2k (2k − 1))` come from the tangent numbers (integers,
+Brent and Harvey's recurrence), and each term from the previous one by their exact ratio over `z²`, below 1, so
+that the fixed point's errors shrink (computing `z^(1 − 2k)` alone loses it below the point, where `|B_2k|` is
+huge). Below `−2 (N + 1)` it is the reflection `π / (sin(πx) Γ(1 − x))`, `sin(πx) = ±2 sin(πr/2) cos(πr/2)` with
+`r = x − n` exact. At a positive integer `n`, `(n − 1)!` is exact while `m (bit_width(m) − 4) ≤ p`
+(`m = n − 1`): beyond, its odd part has more than `p + 1` bits, so it is not a rounding boundary and the loop ends.
+Elsewhere the loop relies, as MPFR does, on Γ, `erf` and `erfc` not being dyadic, nor a midpoint of two, at a dyadic
+argument that is not an exact case. The balls of `erf` and `erfc` bound the derivative by `5/4 · e^(−μ²)`; Γ's ball
+above 0 takes Γ at the ends, decreasing up to 187/128 and increasing from 47/32, its minimum (above 113/128) bounding
+it across the turning point; below 0 the reflection in balls, a ball holding 0 indeterminate (the reflection of a
+ball across 0 would recurse). The fuzzer checks them against mpmath at `p + 100` bits widened by 256 units, mpmath
+not promising their directed roundings.
+
 Writing these found a fault in `bigfloat`'s sum: an operand whose last bit lay below the cut was truncated to a sticky
 bit even when its leading bit sat next to the other's, so that `1 − x` for a long `x` near 1 lost the bits that made up
 the whole result. The truncation now requires the smaller operand's leading bit two places down (then
@@ -484,10 +505,11 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: special functions (Γ, erf) (binary floats with a precision chosen per value, the IEEE rounding modes,
-   the four operations, the square root, the conversions, π, ln 2, `exp`, `log`, the trigonometric and hyperbolic
-   functions and their inverses, correctly rounded, midpoint-radius balls, and their Python binding, `BigFloat` and
-   `Ball`, are in).
+4. `real`: more special functions (`lgamma`, the digamma function, Bessel's functions), and Γ at low precision
+   faster (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square
+   root, the conversions, π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ,
+   `erf` and `erfc`, correctly rounded, midpoint-radius balls, and their Python binding, `BigFloat` and `Ball`, are
+   in).
 
 ## The constexpr contract
 

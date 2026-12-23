@@ -1215,6 +1215,15 @@ namespace {
     if (name == "atanh") {
       return real::atanh(x, p, r);
     }
+    if (name == "gamma") {
+      return real::gamma(x, p, r);
+    }
+    if (name == "erf") {
+      return real::erf(x, p, r);
+    }
+    if (name == "erfc") {
+      return real::erfc(x, p, r);
+    }
     throw std::invalid_argument {"real: unknown function " + name};
   }
 
@@ -1372,6 +1381,15 @@ namespace {
     }
     if (name == "atanh") {
       return real::atanh(x, p);
+    }
+    if (name == "gamma") {
+      return real::gamma(x, p);
+    }
+    if (name == "erf") {
+      return real::erf(x, p);
+    }
+    if (name == "erfc") {
+      return real::erfc(x, p);
     }
     throw std::invalid_argument {"ball: unknown function " + name};
   }

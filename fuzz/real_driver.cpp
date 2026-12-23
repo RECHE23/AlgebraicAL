@@ -12,6 +12,7 @@
 //   exp P R x | log P R x                                     e^x | ln x, correctly rounded
 //   sin P R x | cos P R x | tan P R x | atan P R x            the trigonometric functions, correctly rounded
 //   asin P R x | acos P R x | sinh P R x | … | atanh P R x    the inverse and hyperbolic functions, likewise
+//   gamma P R x | erf P R x | erfc P R x                      the special functions, likewise
 //   ball F P m r [n s]                                        F (add, sub, mul, div, sqrt, exp, …, atanh) of the
 //                                                             balls [m ± r] and [n ± s]: `mid rad`, or
 //                                                             `indeterminate`
@@ -33,6 +34,7 @@
 #include <vector>
 
 #include <algebraical/real/real.hpp>
+#include <algebraical/real/special.hpp>
 
 namespace {
   using algebraical::integer;
@@ -131,6 +133,15 @@ namespace {
     if (fn == "acosh") {
       return real::acosh(x, p);
     }
+    if (fn == "gamma") {
+      return real::gamma(x, p);
+    }
+    if (fn == "erf") {
+      return real::erf(x, p);
+    }
+    if (fn == "erfc") {
+      return real::erfc(x, p);
+    }
     return real::atanh(x, p);
   }
 
@@ -222,6 +233,15 @@ namespace {
         return text_of(algebraical::real::asinh(x, p, r));
       }
       return text_of(op == "acosh" ? algebraical::real::acosh(x, p, r) : algebraical::real::atanh(x, p, r));
+    }
+    if (op == "gamma" || op == "erf" || op == "erfc") {
+      const std::size_t   p {std::stoul(f.at(1))};
+      const rounding_mode r {mode_of(f.at(2))};
+      const bigfloat      x {value_of(f.at(3))};
+      if (op == "gamma") {
+        return text_of(algebraical::real::gamma(x, p, r));
+      }
+      return text_of(op == "erf" ? algebraical::real::erf(x, p, r) : algebraical::real::erfc(x, p, r));
     }
     if (op == "ball") { // ball F P M R [M2 R2]: the ball's midpoint and radius, or "indeterminate"
       using algebraical::real::ball;

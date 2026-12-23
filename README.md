@@ -30,7 +30,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real algebraic numbers in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
-| `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, midpoint-radius balls; done |
+| `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `erf`, `erfc`, midpoint-radius balls; done |
 
 ## Quick start
 
@@ -255,6 +255,12 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
   rounded toward each bound, the reduction modulo π/2 with π to as many bits as the argument needs) refined by Ziv's
   loop until both bounds round alike. Up to three times slower than mpmath at 10 000 bits for now (π and `atanh`
   faster).
+- **Special functions** (`real/special.hpp`): `gamma`, `erf` and `erfc`, correctly rounded in every mode, and their
+  balls. Γ by Stirling's series (Bernoulli numbers from the integer tangent numbers) after a shift `x + m`, with the
+  reflection far below 0 and `(n − 1)!` exactly at small integers; `erf` by Kummer's series of positive terms; `erfc`
+  free of the cancellation of `1 − erf` (the difference at a precision past it, or the asymptotic series). Against
+  mpmath: Γ 5 ms against 8 ms at 1000 bits and 0.2 s against 0.57 s at 4096, but 128 µs against 11 µs at 53 bits,
+  where mpmath has cached tables; `erf` and `erfc` on par.
 - **Balls** (`real/ball.hpp`): `ball`, a `bigfloat` midpoint and a 32-bit radius rounded upward, `[m ± r]`, which
   holds every real within `r` of `m`. The four operations, `sqrt` and the elementary functions return a ball that
   holds the image of every point of their operands' balls (the midpoint's rounding error plus the radii propagated

@@ -16,6 +16,16 @@ namespace {
   constexpr double point_one {0.1};
   constexpr double cosh_one  {1.5430806348152437}; // cosh 1 to nearest
 
+  // The special functions: Γ(5) = 4! exactly, erf of a small half (through Ziv's loop) and of 6 (settled as 1), erfc
+  // of −6 (2).
+  constexpr bool special_functions()
+  {
+    const bigfloat half {rational(1, 2)};
+    return gamma(bigfloat {integer {5}}, 24) == bigfloat {integer {24}} &&
+           erf(half, 8) == bigfloat {rational(133, 256)} && erf(bigfloat {integer {6}}, 24) == bigfloat {integer {1}} &&
+           erfc(bigfloat {integer {-6}}, 24) == bigfloat {integer {2}};
+  }
+
   // The elementary functions to 53 bits: the doubles' π, ln 2 and e, and ln 2 again as a logarithm.
   constexpr bool constants()
   {
@@ -193,6 +203,7 @@ namespace {
     return (bigfloat::infinity() - bigfloat::infinity()).is_nan() && bigfloat::zero(true).to_string() == "-0";
   }
 
+  static_assert(special_functions());
   static_assert(constants());
   static_assert(exponential());
   static_assert(logarithm());
@@ -224,6 +235,7 @@ namespace {
 
 TEST(real_compile_time)
 {
+  EXPECT(special_functions());
   EXPECT(constants());
   EXPECT(exponential());
   EXPECT(logarithm());

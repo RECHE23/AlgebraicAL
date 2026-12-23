@@ -2,7 +2,8 @@ r"""Correctly rounded binary floating point (:class:`BigFloat`) and midpoint-rad
 
 A :class:`BigFloat` ``±m·2^e`` has a precision of its own, 1 to 2^31 − 1 bits, and the values of IEEE 754 (NaN, ±∞,
 ±0). :func:`add`, :func:`sub`, :func:`mul`, :func:`div`, :func:`sqrt`, :func:`rounded` and the elementary functions take
-the result's precision and a rounding, one of :data:`ROUNDINGS`, and are correctly rounded: the exact result rounded
+the result's precision and a rounding, one of :data:`ROUNDINGS`, and are correctly rounded (as are the special
+functions :func:`gamma`, :func:`erf` and :func:`erfc`): the exact result rounded
 once (a fraction that is not dyadic, such as 1/3, is first rounded to nearest at that precision, or at 53 bits). The
 precision defaults to the largest of the operands'. A Python number becomes a BigFloat of 53 bits, or more
 to hold an ``int`` or a dyadic fraction exactly (another fraction is rounded to nearest at 53 bits). The operators
@@ -33,8 +34,8 @@ from typing import Literal, Optional, Union, overload
 from algebraical import _algebraical
 
 __all__ = ["BigFloat", "Ball", "ROUNDINGS", "Rounding", "add", "sub", "mul", "div", "sqrt", "rounded", "exp", "log",
-           "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "pi",
-           "log_two"]
+           "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma",
+           "erf", "erfc", "pi", "log_two"]
 
 Rounding = Literal["nearest_even", "nearest_away", "toward_zero", "toward_positive", "toward_negative",
                    "away_from_zero"]
@@ -625,6 +626,38 @@ def atanh(x: Union[Ball, Number], precision: Optional[int] = None,
           rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
     """Return the inverse hyperbolic tangent, correctly rounded (NaN outside [−1, 1], ±∞ at ±1), or a ball of it."""
     return _unary("atanh", x, precision, rounding)
+
+
+@overload
+def gamma(x: Ball, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> Ball: ...
+@overload
+def gamma(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
+def gamma(x: Union[Ball, Number], precision: Optional[int] = None,
+          rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
+    """Return the gamma function, correctly rounded ((n − 1)! at an integer n > 0, NaN at its poles 0, −1, −2, … but
+    ±∞ at ±0), or a ball of it (indeterminate when it meets a pole)."""
+    return _unary("gamma", x, precision, rounding)
+
+
+@overload
+def erf(x: Ball, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> Ball: ...
+@overload
+def erf(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
+def erf(x: Union[Ball, Number], precision: Optional[int] = None,
+        rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
+    """Return the error function, correctly rounded, or a ball of it."""
+    return _unary("erf", x, precision, rounding)
+
+
+@overload
+def erfc(x: Ball, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> Ball: ...
+@overload
+def erfc(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
+def erfc(x: Union[Ball, Number], precision: Optional[int] = None,
+         rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
+    """Return the complementary error function 1 − erf(x), correctly rounded without the difference's cancellation,
+    or a ball of it."""
+    return _unary("erfc", x, precision, rounding)
 
 
 def pi(precision: int = _DOUBLE, rounding: Rounding = "nearest_even") -> BigFloat:

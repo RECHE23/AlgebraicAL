@@ -9,6 +9,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Added
 
+- **The special functions of `bigfloat`** (`real/special.hpp`): `gamma`, `erf` and `erfc`, correctly rounded in the
+  six modes, by Ziv's loop on proven brackets. Γ by Stirling's series after a shift (its remainder bounded by the first
+  term left out; Bernoulli numbers from the tangent numbers, in integers), the reflection below `−2 (N + 1)`, and
+  `(n − 1)!` exactly while it could be a rounding boundary; `erf` by Kummer's series `M(1, 3/2, x²)`, settled as ±1
+  past `x² ≥ p + 3`; `erfc` without the cancellation of `1 − erf` (the difference past it, or the asymptotic series).
+  Their balls: `erf` and `erfc` by a bound of the derivative, Γ from its ends (and its minimum across the turning
+  point), reflected below 0, indeterminate at a pole. Python: `real.gamma`, `real.erf`, `real.erfc`. Tested during
+  compilation; fuzzed against mpmath.
 - **Real algebraic numbers** (`poly/algebraic.hpp`): `real_algebraic`, a rational or an irrational root of an
   irreducible integer polynomial held by an isolating interval. `real_algebraic::roots` gives the distinct real roots
   of a polynomial over Z or Q; comparison is exact; the sum and the product of two irrationals come from resultants
