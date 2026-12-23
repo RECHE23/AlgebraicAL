@@ -96,6 +96,9 @@ TEST(field_zmod_arithmetic)
       }
       else {
         EXPECT_THROWS(inverse(x), std::domain_error);
+        if (x.value().is_zero()) {
+          EXPECT_THROWS(inverse(x), algebraical::division_by_zero);
+        }
         EXPECT_THROWS(pow(x, -1), std::domain_error);
       }
       std::int64_t power {1 % n};

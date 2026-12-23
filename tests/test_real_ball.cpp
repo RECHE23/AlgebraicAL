@@ -170,6 +170,17 @@ TEST(real_ball_functions)
   EXPECT(!asin(edge, p).is_finite() && !acos(edge, p).is_finite() && !atanh(edge, p).is_finite());
   EXPECT(!asin(ball(integer {2}, p), p).is_finite() && !atanh(one, p).is_finite());
   EXPECT(atanh(ball {}, p).is_exact());
+  // Within 2^−32 of ±1, at the midpoint's precision: not rounded onto the end, at 200 bits.
+  const std::size_t wide  {opaque(200)};
+  const bigfloat    gap   {two_to(-40)};
+  const bigfloat    tiny  {two_to(-150)};
+  const bigfloat    below {sub(bigfloat {integer {1}}, gap, wide)};
+  const bigfloat    above {add(bigfloat {integer {1}}, gap, wide)};
+  const ball        near  {below, tiny};
+  const ball        past  {above, tiny};
+  EXPECT(asin(near, wide).contains(asin(below, 400)) && asin(near, wide).radius() <= two_to(-120));
+  EXPECT(acos(near, wide).contains(acos(below, 400)) && atanh(-near, wide).contains(-atanh(below, 400)));
+  EXPECT(acosh(past, wide).contains(acosh(above, 400)) && acosh(past, wide).radius() <= two_to(-120));
   const ball beyond {bigfloat {integer {3}}, bigfloat::from_parts(integer {1}, -3)};
   EXPECT(acosh(beyond, p).contains(acosh(sub(bigfloat {integer {3}}, two_to(-3), 100), 300)));
   EXPECT(acosh(one, p).is_exact() && acosh(ball(integer {2}, p), p).contains(acosh(bigfloat {integer {2}}, 300)));

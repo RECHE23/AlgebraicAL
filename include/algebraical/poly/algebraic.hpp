@@ -346,7 +346,7 @@ namespace algebraical {
     {}
 
     //! \brief A built-in integer. \tparam T Its type. \param[in] value It.
-    template <std::integral T>
+    template <builtin_integer T>
     constexpr real_algebraic(T value) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions): a number
       : real_algebraic {rational {value}}
     {}

@@ -498,12 +498,19 @@ namespace algebraical::real {
                  rounding_mode::toward_negative);
     }
 
+    //! \brief The precision that decides where a ball's bound lies near 1: the midpoint's and the radius's, so a ball
+    //! within 2^−32 of ±1 is not rounded onto it. \param[in] x The ball. \return It.
+    [[nodiscard]] constexpr std::size_t bound_precision(const ball& x)
+    {
+      return x.midpoint().precision() + radius_precision;
+    }
+
     //! \brief Whether a ball lies inside `(−1, 1)`, or is exact. \param[in] x The ball, finite. \param[out] bound An
-    //! upper bound of `|a|` when inexact. \return Whether.
+    //! upper bound of `|a|` when inexact, of \ref bound_precision. \return Whether.
     [[nodiscard]] constexpr bool inside_unit(const ball& x,
                                              bigfloat&   bound)
     {
-      bound = largest_magnitude(x);
+      bound = add(magnitude(x.midpoint()), x.radius(), bound_precision(x), rounding_mode::toward_positive);
       return x.is_exact() || bound < bigfloat {integer {1}};
     }
   } // namespace detail
@@ -752,7 +759,7 @@ namespace algebraical::real {
     if (x.is_exact()) {
       return ball::propagated(x, acosh(x.midpoint(), precision), precision, bigfloat {});
     }
-    const bigfloat low {x.lower(radius_precision)};
+    const bigfloat low {x.lower(detail::bound_precision(x))};
     if (!(one < low)) {
       return ball::indeterminate(precision);
     }

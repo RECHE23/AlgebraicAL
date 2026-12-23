@@ -7,6 +7,7 @@
 #include <numbers>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <algebraical/field/field.hpp>
@@ -28,6 +29,9 @@ namespace {
     return real_algebraic::roots(ipoly {-n, 0, 1}).back();
   }
 } // namespace
+
+static_assert(!std::is_convertible_v<bool, algebraical::real_algebraic>); // a bool is not a number
+static_assert(std::is_convertible_v<int, algebraical::real_algebraic>);
 
 TEST(poly_algebraic_construction)
 {

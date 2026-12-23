@@ -177,15 +177,21 @@ namespace algebraical::real {
       return out;
     }
 
+    //! \brief Two integer bounds of a value in fixed point.
+    struct fixed_bounds
+    {
+      integer lower; //!< The lower bound.
+      integer upper; //!< The upper bound.
+    };
+
     /*!
-     * \brief A bound of `atanh(1/q) · 2^scale = Σ 2^scale / ((2k + 1) · q^(2k + 1))` for an integer `q ≥ 2`: each
+     * \brief Bounds of `atanh(1/q) · 2^scale = Σ 2^scale / ((2k + 1) · q^(2k + 1))` for an integer `q ≥ 2`: each
      *        power `⌊2^scale / q^(2k + 1)⌋` exact (a floor of a floor is the floor of the quotient), each term's floor
-     *        losing less than a unit, and the tail, once the powers vanish, below two units.
-     * \param[in] q The integer. \param[in] scale The point. \param[in] upper Which bound. \return It.
+     *        losing less than a unit, and the tail, once the powers vanish, below two units; one sum for both.
+     * \param[in] q The integer. \param[in] scale The point. \return Them.
      */
-    [[nodiscard]] constexpr integer atanh_inverse(std::uint64_t q,
-                                                  std::size_t   scale,
-                                                  bool          upper)
+    [[nodiscard]] constexpr fixed_bounds atanh_inverse(std::uint64_t q,
+                                                       std::size_t   scale)
     {
       const integer divisor {q};
       const integer square  {divisor * divisor};
@@ -199,30 +205,23 @@ namespace algebraical::real {
         odd   += integer {2};
         ++terms;
       }
-      if (upper) {
-        sum += (terms * integer {2}) + integer {2};
-      }
-      return sum;
+      integer slack {(terms * integer {2}) + integer {2}};
+      slack                      += sum;
+      return fixed_bounds {.lower = std::move(sum), .upper = std::move(slack)};
     }
 
     //! \brief A bracket of ln 2 = 18 · atanh(1/26) − 2 · atanh(1/4801) + 8 · atanh(1/8749), in fixed point.
     //! \param[in] working The working precision. \return It.
     [[nodiscard]] constexpr bracket log_two_bracket(std::size_t working)
     {
-      const std::size_t scale {working + static_cast<std::size_t>(guard_bits(working))};
-      bracket           out   {};
-      for (const bool upper : {false, true}) {
-        const integer value {(integer {18} *atanh_inverse(26, scale, upper)) -
-                             (integer {2} *atanh_inverse(4801, scale, !upper)) +
-                             (integer {8} *atanh_inverse(8749, scale, upper))};
-        if (upper) {
-          out.upper = from_fixed(value, signed_bits(scale));
-        }
-        else {
-          out.lower = from_fixed(value, signed_bits(scale));
-        }
-      }
-      return out;
+      const std::size_t  scale {working + static_cast<std::size_t>(guard_bits(working))};
+      const fixed_bounds a     {atanh_inverse(26, scale)};
+      const fixed_bounds b     {atanh_inverse(4801, scale)};
+      const fixed_bounds c     {atanh_inverse(8749, scale)};
+      return bracket {.lower = from_fixed((integer {18} *a.lower) - (integer {2} *b.upper) + (integer {8} *c.lower),
+                                          signed_bits(scale)),
+                      .upper = from_fixed((integer {18} *a.upper) - (integer {2} *b.lower) + (integer {8} *c.upper),
+                                          signed_bits(scale))};
     }
 
     //! \brief The binary splitting of Chudnovsky's series over the terms `[a, b)`.
@@ -289,18 +288,14 @@ namespace algebraical::real {
       const chudnovsky_split last          {chudnovsky(terms, terms + 1)};
       const integer          longer_q      {shorter.q * last.q};
       const integer          longer_t      {(last.q * shorter.t) + (shorter.p * last.t)};
-      // Each partial sum's quotient, bounded both ways; π lies between the two partial sums' values.
-      bracket out                          {.lower = chudnovsky_value(shorter.q, shorter.t, working, false),
-                                            .upper = chudnovsky_value(shorter.q, shorter.t, working, true)};
-      const bigfloat second_lower          {chudnovsky_value(longer_q, longer_t, working, false)};
-      const bigfloat second_upper          {chudnovsky_value(longer_q, longer_t, working, true)};
-      if (second_lower < out.lower) {
-        out.lower = second_lower;
+      // π lies between the two partial sums' values. The last term has the sign (−1)^terms; when it adds to T, the
+      // longer sum is the larger T and the smaller value: q_s · t_l − q_l · t_s = q_s · p_s · t_last, p and q positive.
+      if (last.t.is_negative()) {
+        return bracket {.lower = chudnovsky_value(shorter.q, shorter.t, working, false),
+                        .upper = chudnovsky_value(longer_q, longer_t, working, true)};
       }
-      if (out.upper < second_upper) {
-        out.upper = second_upper;
-      }
-      return out;
+      return bracket {.lower = chudnovsky_value(longer_q, longer_t, working, false),
+                      .upper = chudnovsky_value(shorter.q, shorter.t, working, true)};
     }
 
     /*!

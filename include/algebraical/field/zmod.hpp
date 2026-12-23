@@ -364,11 +364,15 @@ namespace algebraical {
      * \brief The inverse of a unit.
      * \param[in] x The residue, a unit.
      * \return `x⁻¹`.
-     * \throws std::domain_error when `x` is not a unit.
+     * \throws algebraical::division_by_zero when `x` is zero, the modulus above 1.
+     * \throws std::domain_error when `x` is another non-unit.
      */
     [[nodiscard]] friend constexpr zmod inverse(const zmod& x)
     {
       const std::optional<integer> found {mod_inverse(x.value_, x.modulus_)};
+      if (!found.has_value() && x.value_.is_zero()) { // zero is a unit modulo 1
+        throw division_by_zero {"zmod: inverse of zero"};
+      }
       if (!found.has_value()) {
         throw std::domain_error {"zmod: not a unit"};
       }

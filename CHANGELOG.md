@@ -13,6 +13,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   place (a product by a limb, then a product added) instead of through integer temporaries, 3 times faster, and the
   balls of Γ and `lgamma` evaluate the function at the midpoint once instead of twice: Γ, `lgamma` and ψ about twice
   as fast at 1000 and 4096 bits (Γ at 1000 bits 8 → 4 ms, at 4096 bits 0.32 → 0.14 s, side by side on one machine).
+- **ln 2 and π in one pass**: ln 2's three arctangent series are summed once for both bounds (twice as fast), and
+  π's bracket takes each partial sum's value in the one direction it bounds, the last term's sign telling which
+  (1.5–1.8 times as fast).
+- `zmod` `inverse` of zero throws `algebraical::division_by_zero` (a `std::domain_error`) when the modulus is above 1.
+
+### Fixed
+
+- The balls of `asin`, `acos`, `atanh` and `acosh` within 2^−32 of ±1 were indeterminate at any precision: the bound
+  that decides the domain was rounded to the radius's 32 bits. It now has the midpoint's precision.
+- `real_algebraic` was convertible from `bool` (then failed to compile); it takes the built-in integers only.
 
 ## 2026.12.11 — 2026-12-23
 
