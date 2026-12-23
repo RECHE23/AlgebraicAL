@@ -219,11 +219,14 @@ namespace algebraical::ntheory::detail {
    * \param[in,out] curve  The curve.
    * \param[in]     q      The point after stage 1.
    * \param[in]     bounds The bounds.
+   * \param[in]     stop   Polled before each batch of giant steps.
    * \return `gcd(product, n)`, or the GCD a failed inversion gave.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr integer ecm_stage_2(ecm_curve&        curve,
                                               const ecm_point&  q,
-                                              const ecm_bounds& bounds)
+                                              const ecm_bounds& bounds,
+                                              stop_flag         stop = nullptr)
   {
     // D = 2·3·5·7·11 for the usual bounds, smaller for small ones so that a few giant steps remain.
     std::uint64_t d {2310};
@@ -277,6 +280,7 @@ namespace algebraical::ntheory::detail {
     std::vector<ecm_point>    batch(ecm_giant_batch);
     std::vector<ecm_point*>   pointers;
     for (std::uint64_t m {first}; m <= last; m += ecm_giant_batch) {
+      algebraical::detail::throw_if_stopped(stop);
       const std::uint64_t count {std::min<std::uint64_t>(ecm_giant_batch, last + 1 - m)};
       pointers.clear();
       for (std::uint64_t i {0}; i < count; ++i) {
@@ -337,11 +341,15 @@ namespace algebraical::ntheory::detail {
    * \param[in] n      The value, odd, with no factor below 7 and not a prime power.
    * \param[in] sigma  The parameter, in `[6, n)`.
    * \param[in] bounds The bounds.
+   * \param[in] stop   Polled before each batch of stage 1's primes and of stage 2's giant steps, so a curve of large
+   *                   bounds stops within a fraction of a second.
    * \return A factor in `(1, n)`, or nothing when this curve finds none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::optional<integer> ecm_try(const integer&    n,
                                                          const integer&    sigma,
-                                                         const ecm_bounds& bounds)
+                                                         const ecm_bounds& bounds,
+                                                         stop_flag         stop = nullptr)
   {
     const integer                u           {((sigma * sigma) - 5) % n};
     const integer                v           {(sigma * 4) % n};
@@ -363,6 +371,7 @@ namespace algebraical::ntheory::detail {
     // after each prime, so that the first prime to reach infinity modulo some factor gives that factor alone.
     const std::vector<std::uint64_t> primes {primes_up_to(bounds.b1)};
     for (std::size_t from {0}; from < primes.size(); from += ecm_stage_1_batch) {
+      algebraical::detail::throw_if_stopped(stop);
       const std::size_t to    {std::min(primes.size(), from + ecm_stage_1_batch)};
       const ecm_point   saved {point};
       for (std::size_t i {from}; i < to; ++i) {
@@ -383,7 +392,7 @@ namespace algebraical::ntheory::detail {
         return proper_factor(std::move(g), n);
       }
     }
-    return proper_factor(ecm_stage_2(curve, point, bounds), n);
+    return proper_factor(ecm_stage_2(curve, point, bounds, stop), n);
   }
 
   /*!
@@ -392,7 +401,7 @@ namespace algebraical::ntheory::detail {
    * \param[in] n      The value, odd, composite, with no factor below 1000 and not a perfect power.
    * \param[in] levels The levels, at least one; the last repeats.
    * \param[in] count  The levels to run.
-   * \param[in] stop   Polled before each curve.
+   * \param[in] stop   Polled before each curve, and within it (\ref ecm_try).
    * \return A factor in `(1, n)`, or nothing when every curve of those levels failed.
    * \throws algebraical::stopped when `stop` is set.
    */
@@ -407,7 +416,7 @@ namespace algebraical::ntheory::detail {
       for (std::uint64_t curve {0}; curve < curves; ++curve) {
         algebraical::detail::throw_if_stopped(stop);
         const integer          sigma {integer {6} + integer {random.next() >> 32U}};
-        std::optional<integer> found {ecm_try(n, sigma, bounds)};
+        std::optional<integer> found {ecm_try(n, sigma, bounds, stop)};
         if (found) {
           return found;
         }

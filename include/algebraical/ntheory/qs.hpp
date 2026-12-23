@@ -282,11 +282,14 @@ namespace algebraical::ntheory::detail {
    *        along with their relation until none is left, then Gaussian elimination with each row's history.
    * \param[in] relations The relations.
    * \param[in] columns   The count of columns.
+   * \param[in] stop      Polled before each column of the elimination.
    * \return Sets of relations, by index, whose products are squares.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<std::vector<std::size_t>> qs_dependencies(
     const std::vector<qs_relation>& relations,
-    std::size_t                     columns)
+    std::size_t                     columns,
+    stop_flag                       stop = nullptr)
   {
     // The odd columns of each relation.
     std::vector<std::vector<std::uint32_t>> odd(relations.size());
@@ -351,6 +354,7 @@ namespace algebraical::ntheory::detail {
     }
     std::size_t pivot {0};
     for (std::size_t c {0}; c < used; ++c) {
+      algebraical::detail::throw_if_stopped(stop);
       const std::size_t   word  {c / 64};
       const std::uint64_t mask  {std::uint64_t {1} << (c % 64)};
       std::size_t         found {pivot};
@@ -542,7 +546,7 @@ namespace algebraical::ntheory::detail {
         for (qs_relation& joined : qs_joined(partial)) {
           relations.push_back(std::move(joined));
         }
-        for (const std::vector<std::size_t>& dependency : qs_dependencies(relations, count + 1)) {
+        for (const std::vector<std::size_t>& dependency : qs_dependencies(relations, count + 1, stop)) {
           integer g {qs_square_root(n, base, relations, dependency)};
           if (g != 1 && g != n) {
             return g;

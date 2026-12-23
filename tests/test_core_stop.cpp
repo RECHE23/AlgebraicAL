@@ -35,6 +35,11 @@ TEST(core_stop_flag)
   EXPECT_THROWS(static_cast<void>(nt::detail::ecm(n, nt::detail::ecm_levels, &stop)), algebraical::stopped);
   EXPECT_THROWS(static_cast<void>(nt::detail::quadratic_sieve(n, &stop)), algebraical::stopped);
   EXPECT_THROWS(static_cast<void>(nt::detail::split(n, &stop)), algebraical::stopped);
+  // Within a curve (stage 1's first batch of primes) and within the sieve's elimination (its first column).
+  EXPECT_THROWS(static_cast<void>(nt::detail::ecm_try(n, integer {11}, {.b1 = 1000, .b2 = 50000}, &stop)),
+                algebraical::stopped);
+  const nt::detail::qs_relation relation {.roots = {integer {1}}, .columns = {1}, .large = 1, .square = integer {1}};
+  EXPECT_THROWS(static_cast<void>(nt::detail::qs_dependencies({relation, relation}, 2, &stop)), algebraical::stopped);
   EXPECT_THROWS(static_cast<void>(nt::totient(n, &stop)), std::runtime_error);
   // The discrete logarithm modulo the safe prime 2·1019 + 1 = 2039 runs rho only past its limit; with a limit of 2,
   // the walk polls.
@@ -47,6 +52,7 @@ TEST(core_stop_flag)
   // A flag left clear changes nothing.
   stop.store(false);
   EXPECT_EQ(nt::factor(n, &stop).size(), std::size_t {2});
+  EXPECT_EQ(nt::detail::qs_dependencies({relation, relation}, 2, &stop).size(), std::size_t {1});
   EXPECT(nt::detail::discrete_log(algebraical::pow_mod(g, integer {777}, prime), g, prime, 2, &stop) == integer {777});
 }
 

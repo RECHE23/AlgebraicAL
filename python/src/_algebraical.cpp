@@ -249,29 +249,43 @@ namespace {
     std::optional<result> value;
     std::exception_ptr    failure;
     worker_state          state;
-    std::thread           worker {[&] {
-                                    try {
-                                      value.emplace(body(&stop));
-                                    }
-                                    catch (...) {
-                                      failure = std::current_exception();
-                                    }
-                                    const std::scoped_lock held {state.lock};
-                                    state.done = true;
-                                    state.finished.notify_one();
-                                  }};
-    bool interrupted {false};
+    // Joined on every way out, without the GIL (the worker may still need a unit of work to see the flag): a thread
+    // left joinable would end the process. (std::jthread would do it, but not on every wheel's standard library.)
+    struct joiner
+    {
+      std::thread thread;
+
+      explicit joiner(std::thread&& started) :
+        thread {std::move(started)}
+      {}
+
+      joiner(const joiner&)            = delete;
+      joiner& operator=(const joiner&) = delete;
+      joiner(joiner&&)                 = delete;
+      joiner& operator=(joiner&&)      = delete;
+
+      ~joiner()
+      {
+        const sb::scoped_gil_release release {true};
+        thread.join();
+      }
+    };
+    const joiner worker {std::thread {[&] {
+                                        try {
+                                          value.emplace(body(&stop));
+                                        }
+                                        catch (...) {
+                                          failure = std::current_exception();
+                                        }
+                                        const std::scoped_lock held {state.lock};
+                                        state.done = true;
+                                        state.finished.notify_one();
+                                      }}};
     while (!worker_ended(state)) {
       if (PyErr_CheckSignals() != 0) {
-        interrupted = true;
         stop.store(true, std::memory_order_relaxed);
-        while (!worker_ended(state)) {}
-        break;
+        throw sb::error_already_set {}; // the handler's exception, KeyboardInterrupt for Ctrl-C, once joined
       }
-    }
-    worker.join();
-    if (interrupted) {
-      throw sb::error_already_set {}; // the handler's exception, KeyboardInterrupt for Ctrl-C
     }
     if (failure) {
       std::rethrow_exception(failure);
@@ -1105,8 +1119,46 @@ namespace {
   using algebraical::real::bigfloat;
   using algebraical::real::rounding_mode;
 
-  // Past this precision a computation releases the GIL.
-  constexpr std::size_t heavy_precision {4096};
+  // Past this precision a computation releases the GIL; past this exponent too, the argument reduction of the circular
+  // functions taking as many bits of π (sin(1e100000) at 53 bits).
+  constexpr std::size_t  heavy_precision {1024};
+  constexpr std::int64_t heavy_exponent  {4096};
+
+  bool heavy(const bigfloat& x)
+  {
+    return x.precision() > heavy_precision ||
+           (x.is_finite() && !x.is_zero() && (x.exponent() > heavy_exponent || x.exponent() < -heavy_exponent));
+  }
+
+  // The special functions, slow at any precision (Stirling's series, erf's), release the GIL always.
+  bool special(const std::string& name)
+  {
+    return name == "gamma" || name == "lgamma" || name == "digamma" || name == "erf" || name == "erfc";
+  }
+
+  // The operations of two operands, which need both; the constants, which need none.
+  bool binary(const std::string& name)
+  {
+    return name == "add" || name == "sub" || name == "mul" || name == "div";
+  }
+
+  bool constant(const std::string& name)
+  {
+    return name == "pi" || name == "log_two";
+  }
+
+  // The operands an operation needs are there (the wrappers always pass them; a direct call may not).
+  void check_operands(const std::string& name,
+                      PyObject*          x,
+                      PyObject*          y)
+  {
+    if ((!constant(name) && x == Py_None) || (binary(name) && y == Py_None)) {
+      throw std::invalid_argument {"real: missing operand for " + name};
+    }
+  }
+
+  // A text past this length is read or written without the GIL.
+  constexpr std::size_t long_text {1000};
 
   rounding_mode mode_of(int mode)
   {
@@ -1127,6 +1179,9 @@ namespace {
     const int         kind      {sb::caster<int>::from_python(PyTuple_GetItem(value, 0))};
     const bool        negative  {sb::caster<bool>::from_python(PyTuple_GetItem(value, 1))};
     const std::size_t precision {sb::caster<std::size_t>::from_python(PyTuple_GetItem(value, 4))};
+    if (kind < 0 || kind > 2) {
+      throw std::invalid_argument {"real: unknown kind " + std::to_string(kind)};
+    }
     if (kind == 2) {
       return bigfloat::nan(precision);
     }
@@ -1134,6 +1189,9 @@ namespace {
       return bigfloat::infinity(negative, precision);
     }
     const integer magnitude {sb::caster<integer>::from_python(PyTuple_GetItem(value, 2))};
+    if (magnitude.is_negative()) {
+      throw std::invalid_argument {"real: negative magnitude"};
+    }
     if (magnitude.is_zero()) {
       return bigfloat::zero(negative, precision);
     }
@@ -1242,6 +1300,7 @@ namespace {
     return translated([&] {
                         const rounding_mode r {mode_of(mode)};
                         // The operands read while the GIL is held: a long computation releases it.
+                        check_operands(name, x, y);
                         bigfloat a {};
                         bigfloat b {};
                         if (x != Py_None) {
@@ -1250,7 +1309,8 @@ namespace {
                         if (y != Py_None) {
                           b = real_of(y);
                         }
-                        return real_tuple(computed(precision > heavy_precision, [&] {
+                        const bool slow {precision > heavy_precision || heavy(a) || heavy(b) || special(name)};
+                        return real_tuple(computed(slow, [&] {
                                                      if (name == "pi") {
                                                        return algebraical::real::pi(precision, r);
                                                      }
@@ -1280,7 +1340,9 @@ namespace {
                             int            mode)
   {
     return translated([&] {
-                        return real_tuple(bigfloat {rational {numerator, denominator}, precision, mode_of(mode)});
+                        const rounding_mode r {mode_of(mode)};
+                        return real_tuple(computed(precision > heavy_precision || large(numerator) || large(denominator),
+                                                   [&] { return bigfloat {rational {numerator, denominator}, precision, r}; }));
                       });
   }
 
@@ -1288,19 +1350,30 @@ namespace {
                            std::size_t        precision,
                            int                mode)
   {
-    return translated([&] { return real_tuple(bigfloat::from_string(text, precision, mode_of(mode))); });
+    return translated([&] {
+                        const rounding_mode r {mode_of(mode)};
+                        return real_tuple(computed(precision > heavy_precision || text.size() > long_text,
+                                                   [&] { return bigfloat::from_string(text, precision, r); }));
+                      });
   }
 
   std::string real_to_text(PyObject*   x,
                            std::size_t digits,
                            int         mode)
   {
-    return translated([&] { return real_of(x).to_string(digits, mode_of(mode)); });
+    return translated([&] {
+                        const rounding_mode r {mode_of(mode)};
+                        const bigfloat      a {real_of(x)};
+                        return computed(digits > long_text || heavy(a), [&] { return a.to_string(digits, r); });
+                      });
   }
 
   PyObject* real_to_ratio(PyObject* x)
   {
-    return translated([&] { return terms_of(real_of(x).to_rational()); });
+    return translated([&] {
+                        const bigfloat a {real_of(x)};
+                        return terms_of(computed(heavy(a), [&] { return a.to_rational(); }));
+                      });
   }
 
   double real_to_double(PyObject* x)
@@ -1413,6 +1486,7 @@ namespace {
   {
     return translated([&] {
                         // The operands read while the GIL is held: a long computation releases it.
+                        check_operands(name, x, y);
                         ball a {};
                         ball b {};
                         if (x != Py_None) {
@@ -1421,7 +1495,9 @@ namespace {
                         if (y != Py_None) {
                           b = ball_of(y);
                         }
-                        return ball_tuple(computed(precision > heavy_precision, [&] {
+                        const bool slow {precision > heavy_precision || heavy(a.midpoint()) || heavy(b.midpoint()) ||
+                                         special(name)};
+                        return ball_tuple(computed(slow, [&] {
                                                      if (name == "pi") {
                                                        return ball::pi(precision);
                                                      }
@@ -1449,7 +1525,10 @@ namespace {
                             const integer& denominator,
                             std::size_t    precision)
   {
-    return translated([&] { return ball_tuple(ball {rational {numerator, denominator}, precision}); });
+    return translated([&] {
+                        return ball_tuple(computed(precision > heavy_precision || large(numerator) || large(denominator),
+                                                   [&] { return ball {rational {numerator, denominator}, precision}; }));
+                      });
   }
 
   // "contains" (y a real), "contains_ball" or "overlaps" (y a ball).
@@ -1595,8 +1674,11 @@ namespace {
   int algebraic_compare(PyObject* x,
                         PyObject* y)
   {
+    // Each read while the GIL is held; the comparison, which may refine both roots, without it.
     return translated([&] {
-                        const auto order {algebraic_of(x) <=> algebraic_of(y)};
+                        const real_algebraic a {algebraic_of(x)};
+                        const real_algebraic b {algebraic_of(y)};
+                        const auto           order {computed(true, [&] { return a <=> b; })};
                         return static_cast<int>(order > 0) - static_cast<int>(order < 0);
                       });
   }
@@ -1604,18 +1686,27 @@ namespace {
   PyObject* algebraic_ball(PyObject*   x,
                            std::size_t precision)
   {
-    return translated([&] { return ball_tuple(algebraic_of(x).to_ball(precision)); });
+    return translated([&] {
+                        const real_algebraic a {algebraic_of(x)};
+                        return ball_tuple(computed(true, [&] { return a.to_ball(precision); }));
+                      });
   }
 
   std::string algebraic_text(PyObject*   x,
                              std::size_t digits)
   {
-    return translated([&] { return algebraic_of(x).to_string(digits); });
+    return translated([&] {
+                        const real_algebraic a {algebraic_of(x)};
+                        return computed(true, [&] { return a.to_string(digits); });
+                      });
   }
 
   double algebraic_double(PyObject* x)
   {
-    return translated([&] { return algebraic_of(x).to_double(); });
+    return translated([&] {
+                        const real_algebraic a {algebraic_of(x)};
+                        return computed(true, [&] { return a.to_double(); });
+                      });
   }
 } // namespace
 

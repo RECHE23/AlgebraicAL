@@ -140,6 +140,30 @@ class TestBigFloat(unittest.TestCase):
         self.assertTrue((Ball(1, precision=5000) / Ball(3, precision=5000)).contains(Fraction(1, 3)))
 
 
+    def test_operand_checks(self):
+        # The extension checks what it is handed: the wrappers never pass these, a direct call may.
+        from algebraical import _algebraical
+
+        one = BigFloat(1)._value
+        with self.assertRaises(ValueError):
+            _algebraical.real_op("add", 53, 0, one, None)
+        with self.assertRaises(ValueError):
+            _algebraical.real_op("exp", 53, 0, None, None)
+        with self.assertRaises(ValueError):
+            _algebraical.real_op("exp", 53, 0, (7, False, 1, 0, 53), None)
+        with self.assertRaises(ValueError):
+            _algebraical.real_op("exp", 53, 0, (0, False, -1, 0, 53), None)
+        with self.assertRaises(ValueError):
+            _algebraical.ball_op("mul", 53, (one, one), None)
+
+    def test_slow_paths(self):
+        # Without the GIL: a far argument, a long text, a special function, a high precision; the same values.
+        far = real.sin(BigFloat("1e100000"), 53)
+        self.assertTrue(far.is_finite() and abs(far) <= 1)
+        self.assertEqual(BigFloat("1." + "0" * 1500, 53), BigFloat(1))
+        self.assertEqual(real.gamma(BigFloat(5), 2000), BigFloat(24))
+        self.assertEqual(BigFloat(Fraction(1, 3), 2000).to_string(5), BigFloat(Fraction(1, 3), 53).to_string(5))
+
     def test_audit_regressions(self):
         # A Decimal compares exactly, as a Fraction does: equal only when equal, hashes agreeing.
         self.assertNotEqual(BigFloat("0.1", 53), Decimal("0.1"))

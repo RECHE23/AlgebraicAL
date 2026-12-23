@@ -16,6 +16,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **ln 2 and π in one pass**: ln 2's three arctangent series are summed once for both bounds (twice as fast), and
   π's bracket takes each partial sum's value in the one direction it bounds, the last term's sign telling which
   (1.5–1.8 times as fast).
+- **Stops within a curve**: ECM polls its stop flag between batches of stage 1's primes and of stage 2's giant steps,
+  not only between curves (a curve at large bounds runs for seconds), and the quadratic sieve polls it at each column
+  of its elimination.
+- **Python releases the GIL more often**: for every real or ball operation past 1024 bits (was 4096) or on an argument
+  past 2^4096 (`sin(BigFloat("1e100000"), 53)`), for Γ, `lgamma`, ψ, `erf` and `erfc` at any precision, for long
+  texts and large ratios read or written, and for every comparison, ball, text and `float` of a `RealAlgebraic`. An
+  interrupted computation's thread is joined without the GIL on every way out. The extension checks the tuples it is
+  handed (kind, sign of the magnitude, missing operands) instead of reading them as something else.
 - `zmod` `inverse` of zero throws `algebraical::division_by_zero` (a `std::domain_error`) when the modulus is above 1.
 
 ### Fixed
