@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.11 — 2026-12-23
+
 ### Added
 
 - **`lgamma` and `digamma`** (`real/special.hpp`): `ln |Γ(x)|`, which never leaves the range (`x ln x` is held
