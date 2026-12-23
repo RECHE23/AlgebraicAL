@@ -431,6 +431,13 @@ exact values (the operations, at the corners and the midpoints of the operands' 
 functions, at the ends, the midpoint and an interior point), the radius of an exact operand within two units of the
 last place, and an indeterminate answer only where a domain or a pole allows it.
 
+The Python binding (`algebraical.real`) wraps them in `BigFloat` and `Ball`. A value crosses as a tuple (kind, sign,
+magnitude, exponent, precision), a ball as two, so that the extension holds no Python type of its own; the operations
+and functions go through one entry point each for floats and balls, named by a string, and release the GIL past 4096
+bits. A Python number becomes a `BigFloat` exactly when it is an `int`, a `float` or a dyadic fraction (at 53 bits at
+least), and a `Ball` encloses any rational at the requested precision; comparisons and hashing agree with `int`,
+`float` and `Fraction`, a non-dyadic fraction compared exactly.
+
 ### Later layers, in order
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
@@ -444,10 +451,10 @@ last place, and an indeterminate answer only where a domain or a pole allows it.
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: the Python binding of `bigfloat` and `ball`, then special functions (Γ, erf) (binary floats with a
-   precision chosen per value, the IEEE rounding modes, the four operations, the square root, the conversions, π,
-   ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, correctly rounded, and
-   midpoint-radius balls are in).
+4. `real`: special functions (Γ, erf) (binary floats with a precision chosen per value, the IEEE rounding modes,
+   the four operations, the square root, the conversions, π, ln 2, `exp`, `log`, the trigonometric and hyperbolic
+   functions and their inverses, correctly rounded, midpoint-radius balls, and their Python binding, `BigFloat` and
+   `Ball`, are in).
 
 ## The constexpr contract
 

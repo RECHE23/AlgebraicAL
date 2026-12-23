@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <compare>
 #include <concepts>
 #include <condition_variable>
 #include <cstddef>
@@ -180,6 +181,9 @@ namespace {
       PyErr_SetString(PyExc_OverflowError, refused.what());
     }
     catch (const std::out_of_range& refused) {
+      PyErr_SetString(PyExc_OverflowError, refused.what());
+    }
+    catch (const std::range_error& refused) { // a bigfloat's exponent past ±2^61
       PyErr_SetString(PyExc_OverflowError, refused.what());
     }
     catch (...) {
@@ -1090,6 +1094,337 @@ namespace {
                         return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
                       });
   }
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // The real layer. A bigfloat crosses as (kind, negative, magnitude, exponent, precision): kind 0 for a finite value
+  // (magnitude 0 for a zero), 1 for an infinity, 2 for NaN; a ball as (midpoint, radius). A rounding is 0 to 5 in
+  // rounding_mode's order. The Python module algebraical.real wraps them in BigFloat and Ball.
+  // ------------------------------------------------------------------------------------------------------------------
+
+  using algebraical::real::ball;
+  using algebraical::real::bigfloat;
+  using algebraical::real::rounding_mode;
+
+  // Past this precision a computation releases the GIL.
+  constexpr std::size_t heavy_precision {4096};
+
+  rounding_mode mode_of(int mode)
+  {
+    constexpr int modes {6};
+    if (mode < 0 || mode >= modes) {
+      throw std::invalid_argument {"real: unknown rounding"};
+    }
+    return static_cast<rounding_mode>(mode);
+  }
+
+  bigfloat real_of(PyObject* value)
+  {
+    constexpr Py_ssize_t fields {5};
+    if (PyTuple_Check(value) == 0 || PyTuple_Size(value) != fields) {
+      throw sb::cast_error {"real: expected (kind, negative, magnitude, exponent, precision), got " +
+                            sb::py_type_name(value)};
+    }
+    const int         kind      {sb::caster<int>::from_python(PyTuple_GetItem(value, 0))};
+    const bool        negative  {sb::caster<bool>::from_python(PyTuple_GetItem(value, 1))};
+    const std::size_t precision {sb::caster<std::size_t>::from_python(PyTuple_GetItem(value, 4))};
+    if (kind == 2) {
+      return bigfloat::nan(precision);
+    }
+    if (kind == 1) {
+      return bigfloat::infinity(negative, precision);
+    }
+    const integer magnitude {sb::caster<integer>::from_python(PyTuple_GetItem(value, 2))};
+    if (magnitude.is_zero()) {
+      return bigfloat::zero(negative, precision);
+    }
+    const std::int64_t exponent {sb::caster<std::int64_t>::from_python(PyTuple_GetItem(value, 3))};
+    return bigfloat::from_parts(negative ? -magnitude : magnitude, exponent, precision);
+  }
+
+  PyObject* real_tuple(const bigfloat& x)
+  {
+    long         kind      {0};
+    integer      magnitude {};
+    std::int64_t exponent  {0};
+    if (x.is_nan()) {
+      kind = 2;
+    }
+    else if (x.is_infinite()) {
+      kind = 1;
+    }
+    else if (!x.is_zero()) {
+      magnitude = algebraical::abs(x.mantissa());
+      exponent  = x.exponent();
+    }
+    return tuple_of(owned {PyLong_FromLong(kind)}, owned {PyBool_FromLong(x.is_negative() ? 1 : 0)},
+                    owned {to_python(magnitude)}, owned {PyLong_FromLongLong(exponent)},
+                    owned {PyLong_FromSize_t(x.precision())});
+  }
+
+  bigfloat real_function(const std::string& name,
+                         const bigfloat&    x,
+                         std::size_t        p,
+                         rounding_mode      r)
+  {
+    namespace real = algebraical::real;
+    if (name == "sqrt") {
+      return sqrt(x, p, r);
+    }
+    if (name == "round") {
+      return round(x, p, r);
+    }
+    if (name == "exp") {
+      return real::exp(x, p, r);
+    }
+    if (name == "log") {
+      return real::log(x, p, r);
+    }
+    if (name == "sin") {
+      return real::sin(x, p, r);
+    }
+    if (name == "cos") {
+      return real::cos(x, p, r);
+    }
+    if (name == "tan") {
+      return real::tan(x, p, r);
+    }
+    if (name == "asin") {
+      return real::asin(x, p, r);
+    }
+    if (name == "acos") {
+      return real::acos(x, p, r);
+    }
+    if (name == "atan") {
+      return real::atan(x, p, r);
+    }
+    if (name == "sinh") {
+      return real::sinh(x, p, r);
+    }
+    if (name == "cosh") {
+      return real::cosh(x, p, r);
+    }
+    if (name == "tanh") {
+      return real::tanh(x, p, r);
+    }
+    if (name == "asinh") {
+      return real::asinh(x, p, r);
+    }
+    if (name == "acosh") {
+      return real::acosh(x, p, r);
+    }
+    if (name == "atanh") {
+      return real::atanh(x, p, r);
+    }
+    throw std::invalid_argument {"real: unknown function " + name};
+  }
+
+  PyObject* real_op(const std::string& name,
+                    std::size_t        precision,
+                    int                mode,
+                    PyObject*          x,
+                    PyObject*          y)
+  {
+    return translated([&] {
+                        const rounding_mode r {mode_of(mode)};
+                        return real_tuple(computed(precision > heavy_precision, [&] {
+                                                     if (name == "pi") {
+                                                       return algebraical::real::pi(precision, r);
+                                                     }
+                                                     if (name == "log_two") {
+                                                       return algebraical::real::log_two(precision, r);
+                                                     }
+                                                     const bigfloat a {real_of(x)};
+                                                     if (name == "add") {
+                                                       return add(a, real_of(y), precision, r);
+                                                     }
+                                                     if (name == "sub") {
+                                                       return sub(a, real_of(y), precision, r);
+                                                     }
+                                                     if (name == "mul") {
+                                                       return mul(a, real_of(y), precision, r);
+                                                     }
+                                                     if (name == "div") {
+                                                       return div(a, real_of(y), precision, r);
+                                                     }
+                                                     return real_function(name, a, precision, r);
+                                                   }));
+                      });
+  }
+
+  PyObject* real_from_ratio(const integer& numerator,
+                            const integer& denominator,
+                            std::size_t    precision,
+                            int            mode)
+  {
+    return translated([&] {
+                        return real_tuple(bigfloat {rational {numerator, denominator}, precision, mode_of(mode)});
+                      });
+  }
+
+  PyObject* real_from_text(const std::string& text,
+                           std::size_t        precision,
+                           int                mode)
+  {
+    return translated([&] { return real_tuple(bigfloat::from_string(text, precision, mode_of(mode))); });
+  }
+
+  std::string real_to_text(PyObject*   x,
+                           std::size_t digits,
+                           int         mode)
+  {
+    return translated([&] { return real_of(x).to_string(digits, mode_of(mode)); });
+  }
+
+  PyObject* real_to_ratio(PyObject* x)
+  {
+    return translated([&] { return terms_of(real_of(x).to_rational()); });
+  }
+
+  double real_to_double(PyObject* x)
+  {
+    return translated([&] { return real_of(x).to_double(); });
+  }
+
+  // −1, 0 or 1 as x is below, equal to or above y; 2 when unordered (a NaN).
+  int real_compare(PyObject* x,
+                   PyObject* y)
+  {
+    return translated([&] {
+                        const std::partial_ordering order {real_of(x) <=> real_of(y)};
+                        if (order == std::partial_ordering::less) {
+                          return -1;
+                        }
+                        if (order == std::partial_ordering::greater) {
+                          return 1;
+                        }
+                        return order == std::partial_ordering::equivalent ? 0 : 2;
+                      });
+  }
+
+  ball ball_of(PyObject* value)
+  {
+    constexpr Py_ssize_t fields {2};
+    if (PyTuple_Check(value) == 0 || PyTuple_Size(value) != fields) {
+      throw sb::cast_error {"ball: expected (midpoint, radius), got " + sb::py_type_name(value)};
+    }
+    return ball {real_of(PyTuple_GetItem(value, 0)), real_of(PyTuple_GetItem(value, 1))};
+  }
+
+  PyObject* ball_tuple(const ball& b)
+  {
+    return tuple_of(owned {real_tuple(b.midpoint())}, owned {real_tuple(b.radius())});
+  }
+
+  ball ball_function(const std::string& name,
+                     const ball&        x,
+                     std::size_t        p)
+  {
+    namespace real = algebraical::real;
+    if (name == "sqrt") {
+      return sqrt(x, p);
+    }
+    if (name == "exp") {
+      return real::exp(x, p);
+    }
+    if (name == "log") {
+      return real::log(x, p);
+    }
+    if (name == "sin") {
+      return real::sin(x, p);
+    }
+    if (name == "cos") {
+      return real::cos(x, p);
+    }
+    if (name == "tan") {
+      return real::tan(x, p);
+    }
+    if (name == "asin") {
+      return real::asin(x, p);
+    }
+    if (name == "acos") {
+      return real::acos(x, p);
+    }
+    if (name == "atan") {
+      return real::atan(x, p);
+    }
+    if (name == "sinh") {
+      return real::sinh(x, p);
+    }
+    if (name == "cosh") {
+      return real::cosh(x, p);
+    }
+    if (name == "tanh") {
+      return real::tanh(x, p);
+    }
+    if (name == "asinh") {
+      return real::asinh(x, p);
+    }
+    if (name == "acosh") {
+      return real::acosh(x, p);
+    }
+    if (name == "atanh") {
+      return real::atanh(x, p);
+    }
+    throw std::invalid_argument {"ball: unknown function " + name};
+  }
+
+  PyObject* ball_op(const std::string& name,
+                    std::size_t        precision,
+                    PyObject*          x,
+                    PyObject*          y)
+  {
+    return translated([&] {
+                        return ball_tuple(computed(precision > heavy_precision, [&] {
+                                                     if (name == "pi") {
+                                                       return ball::pi(precision);
+                                                     }
+                                                     if (name == "log_two") {
+                                                       return ball::log_two(precision);
+                                                     }
+                                                     const ball a {ball_of(x)};
+                                                     if (name == "add") {
+                                                       return add(a, ball_of(y), precision);
+                                                     }
+                                                     if (name == "sub") {
+                                                       return sub(a, ball_of(y), precision);
+                                                     }
+                                                     if (name == "mul") {
+                                                       return mul(a, ball_of(y), precision);
+                                                     }
+                                                     if (name == "div") {
+                                                       return div(a, ball_of(y), precision);
+                                                     }
+                                                     return ball_function(name, a, precision);
+                                                   }));
+                      });
+  }
+
+  PyObject* ball_from_ratio(const integer& numerator,
+                            const integer& denominator,
+                            std::size_t    precision)
+  {
+    return translated([&] { return ball_tuple(ball {rational {numerator, denominator}, precision}); });
+  }
+
+  // "contains" (y a real), "contains_ball" or "overlaps" (y a ball).
+  bool ball_relation(const std::string& name,
+                     PyObject*          x,
+                     PyObject*          y)
+  {
+    return translated([&] {
+                        const ball a {ball_of(x)};
+                        if (name == "contains") {
+                          return a.contains(real_of(y));
+                        }
+                        if (name == "contains_ball") {
+                          return a.contains(ball_of(y));
+                        }
+                        if (name == "overlaps") {
+                          return overlaps(a, ball_of(y));
+                        }
+                        throw std::invalid_argument {"ball: unknown relation " + name};
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -1161,6 +1496,23 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&mat_lll>("mat_lll",
                   "mat_lll(a, numerator, denominator, transform, floating) -> list[list] | (list[list], list[list])",
                   sb::arg("a"), sb::arg("numerator"), sb::arg("denominator"), sb::arg("transform"), sb::arg("floating"));
+  m.def<&real_op>("real_op", "real_op(name, precision, rounding, x, y) -> real", sb::arg("name"),
+                  sb::arg("precision"), sb::arg("rounding"), sb::arg("x"), sb::arg("y"));
+  m.def<&real_from_ratio>("real_from_ratio", "real_from_ratio(p, q, precision, rounding) -> real", sb::arg("p"),
+                          sb::arg("q"), sb::arg("precision"), sb::arg("rounding"));
+  m.def<&real_from_text>("real_from_text", "real_from_text(text, precision, rounding) -> real", sb::arg("text"),
+                         sb::arg("precision"), sb::arg("rounding"));
+  m.def<&real_to_text>("real_to_text", "real_to_text(x, digits, rounding) -> str", sb::arg("x"), sb::arg("digits"),
+                       sb::arg("rounding"));
+  m.def<&real_to_ratio>("real_to_ratio", "real_to_ratio(x) -> (int, int)", sb::arg("x"));
+  m.def<&real_to_double>("real_to_double", "real_to_double(x) -> float", sb::arg("x"));
+  m.def<&real_compare>("real_compare", "real_compare(x, y) -> int", sb::arg("x"), sb::arg("y"));
+  m.def<&ball_op>("ball_op", "ball_op(name, precision, x, y) -> ball", sb::arg("name"), sb::arg("precision"),
+                  sb::arg("x"), sb::arg("y"));
+  m.def<&ball_from_ratio>("ball_from_ratio", "ball_from_ratio(p, q, precision) -> ball", sb::arg("p"), sb::arg("q"),
+                          sb::arg("precision"));
+  m.def<&ball_relation>("ball_relation", "ball_relation(name, x, y) -> bool", sb::arg("name"), sb::arg("x"),
+                        sb::arg("y"));
   m.def<&discrete_log>("discrete_log", "discrete_log(a, base, n) -> int | None", sb::arg("a"), sb::arg("base"),
                        sb::arg("n"));
 }

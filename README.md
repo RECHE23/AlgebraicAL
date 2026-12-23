@@ -19,7 +19,7 @@ The layers `core`, `integer`, `rational`, `ntheory` and `real` are complete; `fi
 first parts (the table below). All are held to the ecosystem's bar (100 % coverage on every
 dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int`,
 `fractions.Fraction`, SymPy and mpmath). The Python binding, `scilang-algebraical`, exposes them on Python's `int` and
-`Fraction`.
+`Fraction`, and the floats and balls of `real` as `BigFloat` and `Ball`.
 
 | Layer | Contents | State |
 | --- | --- | --- |
@@ -294,6 +294,19 @@ matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7],
 `modulus=` is given, else the rationals when a coefficient is a non-integer `Fraction`, else the integers.
 `algebraical.matrix` takes a matrix as a list of rows and chooses its ring the same way, the rationals whenever the
 function needs a field (`rref`, `kernel`, `inverse`, `solve`).
+
+`algebraical.real` holds `BigFloat`, a binary float of a precision of its own correctly rounded in six modes, and
+`Ball`, a midpoint-radius ball whose arithmetic and functions carry a proven error bound:
+
+```python
+from fractions import Fraction
+from algebraical.real import Ball, BigFloat, exp, pi
+
+pi(100)                                       # BigFloat('3.1415926535897932384626433832793e0', precision=100)
+exp(BigFloat(1), 60, "toward_negative")       # e rounded down to 60 bits
+third = Ball(Fraction(1, 3), precision=64)
+(third + third + third).contains(1)           # True: 1 lies in the ball
+```
 
 `factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the
 GIL. The package also carries the headers: `algebraical.get_include()` is the directory to add to a C++ include path.

@@ -35,6 +35,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `contains`, `overlaps`, `lower`, `upper`, `ball::pi` and `ball::log_two`. Tested in every branch and during
   compilation; the fuzzer checks the enclosures against exact values and mpmath's bounds at the operands' corners,
   midpoints and interior points.
+- **`algebraical.real`, the Python binding of the floats and balls**: `BigFloat` (from `int`, `float`, `Fraction`,
+  `Decimal` or decimal text; a precision of its own; the operators; comparisons and hashing consistent with Python's
+  numbers; `as_integer_ratio`, `to_string`, `float`, `int`) and `Ball` (`contains`, `overlaps`, `lower`, `upper`,
+  `Ball.pi`, `Ball.log_two`, the operators), with `add`, `sub`, `mul`, `div`, `rounded`, `sqrt`, `pi`, `log_two` and
+  the fifteen elementary functions, each taking a precision and one of the six roundings, or a ball. An exponent
+  past the range raises `OverflowError`. Tested against Python's `math` and the `decimal` module's correctly rounded
+  `exp`, `ln` and `sqrt`, and under `mypy --strict`.
 
 ### Fixed
 
