@@ -458,10 +458,22 @@ huge). Below `−2 (N + 1)` it is the reflection `π / (sin(πx) Γ(1 − x))`, 
 (`m = n − 1`): beyond, its odd part has more than `p + 1` bits, so it is not a rounding boundary and the loop ends.
 Elsewhere the loop relies, as MPFR does, on Γ, `erf` and `erfc` not being dyadic, nor a midpoint of two, at a dyadic
 argument that is not an exact case. The balls of `erf` and `erfc` bound the derivative by `5/4 · e^(−μ²)`; Γ's ball
-above 0 takes Γ at the ends, decreasing up to 187/128 and increasing from 47/32, its minimum (above 113/128) bounding
-it across the turning point; below 0 the reflection in balls, a ball holding 0 indeterminate (the reflection of a
+above 0, where Γ is convex, holds its largest value at an end and its least above `2 Γ(μ) − max(Γ(μ − r), Γ(μ + r))`
+(the least's point and its reflection about μ both lie in the ball); below 0 the reflection in balls, a ball holding 0 indeterminate (the reflection of a
 ball across 0 would recurse). The fuzzer checks them against mpmath at `p + 100` bits widened by 256 units, mpmath
 not promising their directed roundings.
+
+`ln |Γ(x)|` is the same Stirling sum, `ln(Γ(z) / √(2π)) + ln(√(2π) / |x (x + 1) ⋯ (x + m − 1)|)` (one logarithm
+besides `ln z`), and far below 0 `ln(π / |sin(πx)|) − ln Γ(1 − x)`: without the exponential it never leaves the range,
+and its working precision passes the bits of `z ln z` only when a shift may cancel it.
+`ψ(x) = ψ(z) − Σ_{i < m} 1 / (x + i)` with `ψ(z) = ln z − 1/(2z) − Σ B_2k / (2k z^(2k))`, the same tangent numbers
+over `4^k (4^k − 1)`, and far below 0
+`ψ(1 − x) − π cot(πx)`, `cot(πr) = (1 − 2s²) / (2sc)` from the half angle's sine `s` and cosine `c`. Their balls rest
+on `ψ' > 0` between the poles: ψ increases, so its ball holds ψ at the ends; `ln |Γ|` is convex, so its ball is
+bounded as Γ's above 0, by its ends and `2 f(μ) − max f(μ ± r)`, without ψ (bounding it through Γ's ball would widen
+it past use below 0, where the reflection's sine spans a large interval). The fuzzer checks the ball of `ln |Γ|` at
+the zero of ψ too, its minimum, which no end shows. The fuzzer bounds mpmath's `loggamma` and `digamma` by 256 units and an absolute
+`2^(16 − work) (1 + x²)`, their error being absolute near their zeros.
 
 Writing these found a fault in `bigfloat`'s sum: an operand whose last bit lay below the cut was truncated to a sticky
 bit even when its leading bit sat next to the other's, so that `1 − x` for a long `x` near 1 lost the bits that made up
@@ -505,10 +517,10 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: more special functions (`lgamma`, the digamma function, Bessel's functions), and Γ at low precision
-   faster (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square
+4. `real`: more special functions (Bessel's functions, the incomplete gamma function), and Γ at low precision faster
+   (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the square
    root, the conversions, π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ,
-   `erf` and `erfc`, correctly rounded, midpoint-radius balls, and their Python binding, `BigFloat` and `Ball`, are
+   `ln |Γ|`, ψ, `erf` and `erfc`, correctly rounded, midpoint-radius balls, and their Python binding, `BigFloat` and `Ball`, are
    in).
 
 ## The constexpr contract

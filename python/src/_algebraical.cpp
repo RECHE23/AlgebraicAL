@@ -1218,6 +1218,12 @@ namespace {
     if (name == "gamma") {
       return real::gamma(x, p, r);
     }
+    if (name == "lgamma") {
+      return real::lgamma(x, p, r);
+    }
+    if (name == "digamma") {
+      return real::digamma(x, p, r);
+    }
     if (name == "erf") {
       return real::erf(x, p, r);
     }
@@ -1384,6 +1390,12 @@ namespace {
     }
     if (name == "gamma") {
       return real::gamma(x, p);
+    }
+    if (name == "lgamma") {
+      return real::lgamma(x, p);
+    }
+    if (name == "digamma") {
+      return real::digamma(x, p);
     }
     if (name == "erf") {
       return real::erf(x, p);

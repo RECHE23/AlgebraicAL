@@ -278,7 +278,8 @@ def checked(f, *args):
 
 
 INVERSE_HYPERBOLIC = ("asin", "acos", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh")
-SPECIAL = ("gamma", "erf", "erfc")
+SPECIAL = ("gamma", "lgamma", "digamma", "erf", "erfc")
+GAMMAS = ("gamma", "lgamma", "digamma")
 
 
 def compare_one(x):
@@ -324,11 +325,24 @@ def inverse_hyperbolic_special(op, x):
 
 
 def special_special(op, x):
-    """The special values of gamma, erf and erfc, std::range_error past the exponent range, the exact factorials, or
-    None."""
+    """The special values of gamma, lgamma, digamma, erf and erfc, std::range_error past the exponent range, the exact
+    factorials, or None."""
     if x[0] == "nan":
         return "nan"
     negative = x[1]
+    pole = x[0] == "zero" or (x[0] == "fin" and negative and x[3] >= 0)
+    if op == "lgamma":
+        if x[0] == "inf" or pole:
+            return "inf"
+        return "0" if x in (("fin", False, 1, 0), ("fin", False, 1, 1)) else None
+    if op == "digamma":
+        if (x[0] == "inf" and negative) or (pole and x[0] != "zero"):
+            return "nan"
+        if x[0] == "inf":
+            return "inf"
+        if x[0] == "zero":
+            return "inf" if negative else "-inf"
+        return None
     if op == "gamma":
         if x[0] == "inf":
             return "nan" if negative else "inf"
@@ -348,6 +362,20 @@ def special_special(op, x):
     if op == "erfc" and not negative and x[2].bit_length() + x[3] - 1 >= 31:
         return RANGE
     return None
+
+
+def log_gamma_bounds(op, x, work):
+    """ln |Γ(x)| or ψ(x) by mpmath at `work` bits, widened by 256 units and by an absolute 2^(16 − work) (1 + x²):
+    near their zeros mpmath's error is absolute, so a tight but wrong bracket must not come out (a wide one makes
+    the caller double the precision). None when the bracket holds 0."""
+    mpmath.mp.prec = work + 20
+    t = mpmath.ldexp(mpmath.mpf(-x[2] if x[1] else x[2]), x[3])
+    v = mpmath.loggamma(t).real if op == "lgamma" else mpmath.digamma(t)
+    slack = abs(v) * mpmath.mpf(2) ** (8 - work) + mpmath.mpf(2) ** (16 - work) * (1 + t * t)
+    low, high = v - slack, v + slack
+    if low <= 0 <= high:
+        return None
+    return [(bool(w._mpf_[0]), w._mpf_[1], w._mpf_[2]) for w in (low, high)]
 
 
 def ref_transcendental(op, x, p, mode):
@@ -401,8 +429,11 @@ def ref_transcendental(op, x, p, mode):
     if x is not None and x[0] == "fin":
         work += max(0, -(x[3] + x[2].bit_length())) + x[2].bit_length()
     for _ in range(4):
-        bounds = []
-        for rnd in ("f", "c"):
+        bounds = log_gamma_bounds(op, x, work) if op in ("lgamma", "digamma") else []
+        if bounds is None:
+            work *= 2
+            continue
+        for rnd in ("f", "c") if not bounds else ():
             if op == "exp":
                 v = libmp.mpf_exp(mp(x), work, rnd)
             elif op == "log":
@@ -544,14 +575,14 @@ def special_case(rng, p, mode):
         x = operand(rng)
     elif roll < 0.2:  # tiny
         x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(1, p + 300) - 10)
-    elif roll < 0.3 and op == "gamma":  # integers: exact factorials, then Ziv's loop
+    elif roll < 0.3 and op in GAMMAS:  # integers: exact factorials, then Ziv's loop
         x = fin(rng.random() < 0.15, rng.randint(1, 400), 0)
-    elif roll < 0.4 and op == "gamma":  # near a pole
+    elif roll < 0.4 and op in GAMMAS:  # near a pole
         k = rng.randint(1, 120)
         x = fin(True, (rng.randint(1, 300) << k) + rng.choice([1, -1]) * rng.randint(1, 50), -k)
     elif roll < 0.5:  # large: past the saturation of erf, the asymptotic series of erfc, gamma's growth
         bits = rng.choice([1, 8, 53])
-        top = {"gamma": 14, "erf": 8, "erfc": 7}[op]
+        top = {"gamma": 14, "lgamma": 40, "digamma": 30, "erf": 8, "erfc": 7}[op]
         x = fin(rng.random() < (0.5 if op != "erfc" else 0.3), mantissa(rng, bits), rng.randint(0, top) - bits + 1)
     else:
         bits = rng.choice([1, 8, 53, 100])
@@ -653,7 +684,7 @@ def ball_indeterminate_allowed(f, p, x, y):
         return abs(m) >= 1 if r == 0 else abs(m) + r >= 1 - slack
     if f == "acosh":
         return m < 1 or (r != 0 and m - r <= 1 + slack)
-    if f == "gamma":  # a pole, 0 or a negative integer, within the reflection's slack
+    if f in GAMMAS:  # a pole, 0 or a negative integer, within the reflection's slack
         if m - r > 0:
             return False
         nearest = min(round(m), 0)
@@ -669,10 +700,26 @@ def ball_indeterminate_allowed(f, p, x, y):
 
 
 def in_domain(f, t):
-    if f == "gamma" and t <= 0 and t.denominator == 1:
+    if f in GAMMAS and t <= 0 and t.denominator == 1:
         return False
     return not ((f in ("asin", "acos") and abs(t) > 1) or (f == "atanh" and abs(t) >= 1) or (f == "acosh" and t < 1)
                 or (f == "log" and t <= 0) or (f == "sqrt" and t < 0))
+
+
+def log_gamma_minimum(low, high):
+    """The point where ln |Γ| is least in [low, high], the zero of ψ, when the interval holds one (ψ increases between
+    the poles): a ball of ln |Γ| must hold its value, which no end shows. Empty otherwise."""
+    if libmp is None or (low <= 0 and math.floor(high) >= low) or (low <= 0 and high >= 0):
+        return []
+    mpmath.mp.prec = 80
+    a, b = mpmath.mpf(low.numerator) / low.denominator, mpmath.mpf(high.numerator) / high.denominator
+    if not (mpmath.digamma(a) < 0 < mpmath.digamma(b)):
+        return []
+    for _ in range(70):  # bisection: ψ is increasing
+        c = (a + b) / 2
+        a, b = (c, b) if mpmath.digamma(c) < 0 else (a, c)
+    sign, man, exp, _ = a._mpf_
+    return [Fraction(-man if sign else man) * Fraction(2) ** exp]
 
 
 def check_ball(expected, got):
@@ -693,7 +740,8 @@ def check_ball(expected, got):
     m, r = exact_value(x[0]), exact_value(x[1])
     rng = random.Random(hash(got) & 0xFFFF)
     def points(c, s):
-        return [c - s, c, c + s] + ([c + s * Fraction(rng.randint(-2 ** 20, 2 ** 20), 2 ** 20)] if s else [])
+        return [c - s, c, c + s] + ([c + s * Fraction(rng.randint(-2 ** 20, 2 ** 20), 2 ** 20)] if s else []) + \
+            (log_gamma_minimum(c - s, c + s) if f == "lgamma" and s else [])
     exact_operands = r == 0
     if f in BALL_BINARY:
         n, s = exact_value(y[0]), exact_value(y[1])
@@ -719,6 +767,21 @@ def check_ball(expected, got):
             if r and t:
                 work += max(0, floor_log2(abs(t)) - floor_log2(r))
             for rnd in ("f", "c"):
+                if f in ("lgamma", "digamma"):
+                    m_, e_ = dyadic(t)[1:3]
+                    edge = log_gamma_bounds(f, ("fin", t < 0, m_, e_), work)
+                    # The ball must not exclude the value: its lower end at most the value's upper estimate, its
+                    # upper end at least the lower one (near a zero, |value| below 2^(17 − work) (1 + t²)).
+                    if edge is None:
+                        width = Fraction(2) ** (17 - work) * (1 + t * t)
+                        if (rnd == "f" and width < M - R) or (rnd == "c" and -width > M + R):
+                            return False
+                        continue
+                    neg_, man_, exp_ = edge[1 if rnd == "f" else 0]
+                    bound = Fraction(-man_ if neg_ else man_) * Fraction(2) ** exp_
+                    if (rnd == "f" and bound < M - R) or (rnd == "c" and bound > M + R):
+                        return False
+                    continue
                 v = getattr(libmp, "mpf_" + f)(dyadic(t), work, rnd)
                 sign, man, exp, _ = v
                 bound = Fraction(-man if sign else man) * (Fraction(2) ** exp) if man else Fraction(0)

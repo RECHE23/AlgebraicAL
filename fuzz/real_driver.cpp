@@ -12,7 +12,7 @@
 //   exp P R x | log P R x                                     e^x | ln x, correctly rounded
 //   sin P R x | cos P R x | tan P R x | atan P R x            the trigonometric functions, correctly rounded
 //   asin P R x | acos P R x | sinh P R x | … | atanh P R x    the inverse and hyperbolic functions, likewise
-//   gamma P R x | erf P R x | erfc P R x                      the special functions, likewise
+//   gamma P R x | lgamma P R x | digamma P R x | erf P R x | erfc P R x   the special functions, likewise
 //   ball F P m r [n s]                                        F (add, sub, mul, div, sqrt, exp, …, atanh) of the
 //                                                             balls [m ± r] and [n ± s]: `mid rad`, or
 //                                                             `indeterminate`
@@ -136,6 +136,12 @@ namespace {
     if (fn == "gamma") {
       return real::gamma(x, p);
     }
+    if (fn == "lgamma") {
+      return real::lgamma(x, p);
+    }
+    if (fn == "digamma") {
+      return real::digamma(x, p);
+    }
     if (fn == "erf") {
       return real::erf(x, p);
     }
@@ -234,12 +240,18 @@ namespace {
       }
       return text_of(op == "acosh" ? algebraical::real::acosh(x, p, r) : algebraical::real::atanh(x, p, r));
     }
-    if (op == "gamma" || op == "erf" || op == "erfc") {
+    if (op == "gamma" || op == "lgamma" || op == "digamma" || op == "erf" || op == "erfc") {
       const std::size_t   p {std::stoul(f.at(1))};
       const rounding_mode r {mode_of(f.at(2))};
       const bigfloat      x {value_of(f.at(3))};
       if (op == "gamma") {
         return text_of(algebraical::real::gamma(x, p, r));
+      }
+      if (op == "lgamma") {
+        return text_of(algebraical::real::lgamma(x, p, r));
+      }
+      if (op == "digamma") {
+        return text_of(algebraical::real::digamma(x, p, r));
       }
       return text_of(op == "erf" ? algebraical::real::erf(x, p, r) : algebraical::real::erfc(x, p, r));
     }

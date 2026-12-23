@@ -7,6 +7,19 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **`lgamma` and `digamma`** (`real/special.hpp`): `ln |Γ(x)|`, which never leaves the range (`x ln x` is held
+  whatever `x`), and `ψ(x) = Γ'(x) / Γ(x)`, correctly rounded in every mode, from the shift and the Stirling series of
+  Γ (ψ's series `Σ B_2k / (2k z^(2k))` from the same tangent numbers) and the reflections `ln(π / |sin(πx)|) −
+  ln Γ(1 − x)` and `ψ(1 − x) − π cot(πx)` far below 0. Their balls: `lgamma` by its convexity between the poles (its ends,
+  and `2 f(μ) − max f(μ ± r)` below), ψ, increasing, from its ends; indeterminate when the ball meets a pole. Python: `real.lgamma`, `real.digamma`. Fuzzed against mpmath's `loggamma` and `digamma`.
+
+### Changed
+
+- The ball of Γ above 0 is bounded by Γ's convexity (`2 Γ(μ) − max Γ(μ ± r)` below its least) instead of the dyadic
+  bounds of its turning point.
+
 ## 2026.12.10 — 2026-12-23
 
 ### Added

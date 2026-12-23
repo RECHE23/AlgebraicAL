@@ -26,6 +26,17 @@ namespace {
            erfc(bigfloat {integer {-6}}, 24) == bigfloat {integer {2}};
   }
 
+  // ln Γ(64) and ψ(64) to 8 bits (each alone: Clang counts the steps of one constant expression).
+  constexpr bool log_gamma()
+  {
+    return lgamma(bigfloat {integer {64}}, 8) == bigfloat {integer {201}};
+  }
+
+  constexpr bool digamma_value()
+  {
+    return digamma(bigfloat {integer {64}}, 8) == bigfloat {rational(133, 32)};
+  }
+
   // The elementary functions to 53 bits: the doubles' π, ln 2 and e, and ln 2 again as a logarithm.
   constexpr bool constants()
   {
@@ -204,6 +215,8 @@ namespace {
   }
 
   static_assert(special_functions());
+  static_assert(log_gamma());
+  static_assert(digamma_value());
   static_assert(constants());
   static_assert(exponential());
   static_assert(logarithm());

@@ -1,9 +1,9 @@
-// The special functions of the real layer: the gamma function, erf and erfc, correctly rounded, against values
+// The special functions of the real layer: the gamma function, ln |Γ|, digamma, erf and erfc, correctly rounded, against values
 // computed by mpmath past the result's precision and rounded by the definition of each mode (fuzz/real.py's
 // reference), in every mode and at precisions from 1 to 200 bits; the special values and the poles; the exact
 // factorials and the integers past them; erf near 1 and erfc near 2, where the result is settled without a bracket;
-// erfc's two branches (the difference past its cancellation, the asymptotic series); the reflection of gamma; the
-// brackets themselves; and the balls.
+// erfc's two branches (the difference past its cancellation, the asymptotic series); the reflections of gamma, ln |Γ|
+// and ψ; the brackets themselves; and the balls.
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -123,6 +123,72 @@ namespace {
     {.function = "erfc", .mantissa = 161, .exponent = -2, .precision = 1, .mode = rounding_mode::nearest_even, .expected = "1", .expected_exponent = -2343},
     {.function = "erfc", .mantissa = 161, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_negative, .expected = "12598559", .expected_exponent = -2367},
     {.function = "erfc", .mantissa = 161, .exponent = -2, .precision = 113, .mode = rounding_mode::nearest_away, .expected = "7798130670416375620510301648526997", .expected_exponent = -2456},
+    {.function = "lgamma", .mantissa = 1, .exponent = -1, .precision = 200, .mode = rounding_mode::toward_negative, .expected = "919755001985826151484276743613120100523188077390347149260569", .expected_exponent = -200},
+    {.function = "lgamma", .mantissa = 1, .exponent = -1, .precision = 200, .mode = rounding_mode::toward_positive, .expected = "459877500992913075742138371806560050261594038695173574630285", .expected_exponent = -199},
+    {.function = "lgamma", .mantissa = 1, .exponent = -1, .precision = 24, .mode = rounding_mode::nearest_away, .expected = "4801345", .expected_exponent = -23},
+    {.function = "lgamma", .mantissa = 3, .exponent = 0, .precision = 200, .mode = rounding_mode::away_from_zero, .expected = "1113844574712631719546256151097547306333272293549090750737803", .expected_exponent = -200},
+    {.function = "lgamma", .mantissa = 3, .exponent = 0, .precision = 8, .mode = rounding_mode::nearest_even, .expected = "177", .expected_exponent = -8},
+    {.function = "lgamma", .mantissa = 3, .exponent = 0, .precision = 200, .mode = rounding_mode::toward_zero, .expected = "556922287356315859773128075548773653166636146774545375368901", .expected_exponent = -199},
+    {.function = "lgamma", .mantissa = 5, .exponent = -1, .precision = 8, .mode = rounding_mode::nearest_even, .expected = "73", .expected_exponent = -8},
+    {.function = "lgamma", .mantissa = 5, .exponent = -1, .precision = 1, .mode = rounding_mode::toward_negative, .expected = "1", .expected_exponent = -2},
+    {.function = "lgamma", .mantissa = 5, .exponent = -1, .precision = 113, .mode = rounding_mode::toward_positive, .expected = "5912631896140861564584353273019861", .expected_exponent = -114},
+    {.function = "lgamma", .mantissa = -1, .exponent = -1, .precision = 8, .mode = rounding_mode::toward_negative, .expected = "161", .expected_exponent = -7},
+    {.function = "lgamma", .mantissa = -1, .exponent = -1, .precision = 1, .mode = rounding_mode::toward_negative, .expected = "1", .expected_exponent = 0},
+    {.function = "lgamma", .mantissa = -1, .exponent = -1, .precision = 2, .mode = rounding_mode::nearest_even, .expected = "3", .expected_exponent = -1},
+    {.function = "lgamma", .mantissa = -11, .exponent = -2, .precision = 1, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = -8},
+    {.function = "lgamma", .mantissa = -11, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_negative, .expected = "4818843", .expected_exponent = -30},
+    {.function = "lgamma", .mantissa = -11, .exponent = -2, .precision = 1, .mode = rounding_mode::toward_positive, .expected = "1", .expected_exponent = -7},
+    {.function = "lgamma", .mantissa = 3, .exponent = -1, .precision = 64, .mode = rounding_mode::toward_positive, .expected = "-2228039026307338573", .expected_exponent = -64},
+    {.function = "lgamma", .mantissa = 3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_negative, .expected = "-8105559", .expected_exponent = -26},
+    {.function = "lgamma", .mantissa = 3, .exponent = -1, .precision = 24, .mode = rounding_mode::away_from_zero, .expected = "-8105559", .expected_exponent = -26},
+    {.function = "lgamma", .mantissa = 401, .exponent = -2, .precision = 53, .mode = rounding_mode::toward_positive, .expected = "6338193002078041", .expected_exponent = -44},
+    {.function = "lgamma", .mantissa = 401, .exponent = -2, .precision = 1, .mode = rounding_mode::away_from_zero, .expected = "1", .expected_exponent = 9},
+    {.function = "lgamma", .mantissa = 401, .exponent = -2, .precision = 2, .mode = rounding_mode::toward_positive, .expected = "3", .expected_exponent = 7},
+    {.function = "lgamma", .mantissa = 1, .exponent = -10, .precision = 53, .mode = rounding_mode::toward_positive, .expected = "3901754843784393", .expected_exponent = -49},
+    {.function = "lgamma", .mantissa = 1, .exponent = -10, .precision = 2, .mode = rounding_mode::away_from_zero, .expected = "1", .expected_exponent = 3},
+    {.function = "lgamma", .mantissa = 1, .exponent = -10, .precision = 53, .mode = rounding_mode::toward_zero, .expected = "7803509687568785", .expected_exponent = -50},
+    {.function = "lgamma", .mantissa = -301, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_negative, .expected = "-8240515", .expected_exponent = -15},
+    {.function = "lgamma", .mantissa = -301, .exponent = -2, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "-4424092572369065", .expected_exponent = -44},
+    {.function = "lgamma", .mantissa = -301, .exponent = -2, .precision = 2, .mode = rounding_mode::toward_negative, .expected = "-1", .expected_exponent = 8},
+    {.function = "lgamma", .mantissa = 1000001, .exponent = -1, .precision = 2, .mode = rounding_mode::toward_positive, .expected = "3", .expected_exponent = 21},
+    {.function = "lgamma", .mantissa = 1000001, .exponent = -1, .precision = 2, .mode = rounding_mode::toward_zero, .expected = "1", .expected_exponent = 22},
+    {.function = "lgamma", .mantissa = 1000001, .exponent = -1, .precision = 113, .mode = rounding_mode::nearest_even, .expected = "7503380635418485684541845755811337", .expected_exponent = -90},
+    {.function = "lgamma", .mantissa = 1099511627777, .exponent = -1, .precision = 1, .mode = rounding_mode::away_from_zero, .expected = "1", .expected_exponent = 44},
+    {.function = "lgamma", .mantissa = 1099511627777, .exponent = -1, .precision = 1, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = 44},
+    {.function = "lgamma", .mantissa = 1099511627777, .exponent = -1, .precision = 24, .mode = rounding_mode::nearest_even, .expected = "13648653", .expected_exponent = 20},
+    {.function = "digamma", .mantissa = 1, .exponent = -1, .precision = 200, .mode = rounding_mode::toward_positive, .expected = "-98601217534305792213039073339581547769468238254793020236705", .expected_exponent = -195},
+    {.function = "digamma", .mantissa = 1, .exponent = -1, .precision = 113, .mode = rounding_mode::toward_positive, .expected = "-1274390867476584347975212508520743", .expected_exponent = -109},
+    {.function = "digamma", .mantissa = 1, .exponent = -1, .precision = 2, .mode = rounding_mode::toward_negative, .expected = "-1", .expected_exponent = 1},
+    {.function = "digamma", .mantissa = 1, .exponent = 0, .precision = 24, .mode = rounding_mode::away_from_zero, .expected = "-1210509", .expected_exponent = -21},
+    {.function = "digamma", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::toward_zero, .expected = "-649887063340739", .expected_exponent = -50},
+    {.function = "digamma", .mantissa = 1, .exponent = 0, .precision = 2, .mode = rounding_mode::toward_zero, .expected = "-1", .expected_exponent = -1},
+    {.function = "digamma", .mantissa = 5, .exponent = -1, .precision = 64, .mode = rounding_mode::nearest_even, .expected = "6485475296856078295", .expected_exponent = -63},
+    {.function = "digamma", .mantissa = 5, .exponent = -1, .precision = 113, .mode = rounding_mode::nearest_even, .expected = "1825499008140099446139811738210489", .expected_exponent = -111},
+    {.function = "digamma", .mantissa = 5, .exponent = -1, .precision = 8, .mode = rounding_mode::nearest_away, .expected = "45", .expected_exponent = -6},
+    {.function = "digamma", .mantissa = -1, .exponent = -1, .precision = 2, .mode = rounding_mode::nearest_even, .expected = "1", .expected_exponent = -5},
+    {.function = "digamma", .mantissa = -1, .exponent = -1, .precision = 1, .mode = rounding_mode::toward_positive, .expected = "1", .expected_exponent = -4},
+    {.function = "digamma", .mantissa = -1, .exponent = -1, .precision = 200, .mode = rounding_mode::nearest_away, .expected = "469097019361561602133390702525725411371378907297672184225535", .expected_exponent = -203},
+    {.function = "digamma", .mantissa = -11, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-8216873", .expected_exponent = -22},
+    {.function = "digamma", .mantissa = -11, .exponent = -2, .precision = 24, .mode = rounding_mode::away_from_zero, .expected = "-16433747", .expected_exponent = -23},
+    {.function = "digamma", .mantissa = -11, .exponent = -2, .precision = 8, .mode = rounding_mode::toward_positive, .expected = "-125", .expected_exponent = -6},
+    {.function = "digamma", .mantissa = 3, .exponent = -1, .precision = 113, .mode = rounding_mode::nearest_even, .expected = "6062936872223375144297362888775913", .expected_exponent = -117},
+    {.function = "digamma", .mantissa = 3, .exponent = -1, .precision = 113, .mode = rounding_mode::toward_positive, .expected = "6062936872223375144297362888775913", .expected_exponent = -117},
+    {.function = "digamma", .mantissa = 3, .exponent = -1, .precision = 24, .mode = rounding_mode::nearest_even, .expected = "9795203", .expected_exponent = -28},
+    {.function = "digamma", .mantissa = 401, .exponent = -2, .precision = 53, .mode = rounding_mode::toward_negative, .expected = "5182147124030223", .expected_exponent = -50},
+    {.function = "digamma", .mantissa = 401, .exponent = -2, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "5182147124030223", .expected_exponent = -50},
+    {.function = "digamma", .mantissa = 401, .exponent = -2, .precision = 24, .mode = rounding_mode::nearest_away, .expected = "9652501", .expected_exponent = -21},
+    {.function = "digamma", .mantissa = 1, .exponent = -10, .precision = 113, .mode = rounding_mode::toward_negative, .expected = "-2597607775079916350646491400803835", .expected_exponent = -101},
+    {.function = "digamma", .mantissa = 1, .exponent = -10, .precision = 2, .mode = rounding_mode::nearest_even, .expected = "-1", .expected_exponent = 10},
+    {.function = "digamma", .mantissa = 1, .exponent = -10, .precision = 8, .mode = rounding_mode::nearest_away, .expected = "-1", .expected_exponent = 10},
+    {.function = "digamma", .mantissa = -301, .exponent = -2, .precision = 200, .mode = rounding_mode::toward_zero, .expected = "1500285236680546817657297853327452246232100079255576144741485", .expected_exponent = -197},
+    {.function = "digamma", .mantissa = -301, .exponent = -2, .precision = 1, .mode = rounding_mode::toward_negative, .expected = "1", .expected_exponent = 2},
+    {.function = "digamma", .mantissa = -301, .exponent = -2, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "17222429886133411597", .expected_exponent = -61},
+    {.function = "digamma", .mantissa = 1099511627777, .exponent = -1, .precision = 113, .mode = rounding_mode::nearest_even, .expected = "8772625699801462623004743208612939", .expected_exponent = -108},
+    {.function = "digamma", .mantissa = 1099511627777, .exponent = -1, .precision = 2, .mode = rounding_mode::nearest_even, .expected = "3", .expected_exponent = 3},
+    {.function = "digamma", .mantissa = 1099511627777, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_negative, .expected = "14172941", .expected_exponent = -19},
+    {.function = "digamma", .mantissa = -1001, .exponent = -9, .precision = 24, .mode = rounding_mode::nearest_even, .expected = "-2779775", .expected_exponent = -17},
+    {.function = "digamma", .mantissa = -1001, .exponent = -9, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-6112789841171499483", .expected_exponent = -58},
+    {.function = "digamma", .mantissa = -1001, .exponent = -9, .precision = 200, .mode = rounding_mode::nearest_away, .expected = "-532499096484890966974402776034561492301784503605014160295165", .expected_exponent = -194},
   };
 
   bigfloat evaluate(const vector& v)
@@ -131,6 +197,12 @@ namespace {
     const std::string name {v.function};
     if (name == "gamma") {
       return gamma(x, v.precision, v.mode);
+    }
+    if (name == "lgamma") {
+      return lgamma(x, v.precision, v.mode);
+    }
+    if (name == "digamma") {
+      return digamma(x, v.precision, v.mode);
     }
     if (name == "erf") {
       return erf(x, v.precision, v.mode);
@@ -301,7 +373,7 @@ TEST(real_special_balls)
   }
   const ball none {ball::indeterminate(p)};
   EXPECT(!erf(none, p).is_finite() && !erfc(none, p).is_finite() && !gamma(none, p).is_finite());
-  // Γ: exact; decreasing (below 187/128), increasing (above 47/32), across the turning point; reflected below 0; at
+  // Γ: exact; decreasing, increasing, across the turning point (convex there); reflected below 0; at
   // a pole and across 0 indeterminate.
   EXPECT(gamma(ball {dyadic(1, -1)}, p).contains(gamma(dyadic(1, -1), 300)));
   for (const bigfloat& m : {dyadic(1, -3), dyadic(5, 0), dyadic(3, -1), dyadic(23, -4), dyadic(-5, -1), dyadic(-13, -2)}) {
@@ -316,4 +388,91 @@ TEST(real_special_balls)
   EXPECT(!gamma(ball {bigfloat {integer {-2}}, small}, p).is_finite());
   EXPECT(!gamma(ball {dyadic(1, -2), dyadic(1, -1)}, p).is_finite());
   EXPECT(!gamma(ball {bigfloat {integer {32}}, bigfloat {integer {80}}}, p).is_finite());
+}
+
+TEST(real_special_log_gamma)
+{
+  namespace detail = algebraical::real::detail;
+  const std::size_t p   {opaque(53)};
+  const bigfloat    inf {bigfloat::infinity(false, p)};
+  const bigfloat    one {integer {1}};
+  // The special values: ln |Γ| is +∞ at ±∞ and at the poles, +0 at 1 and 2; ψ is NaN at −∞ and the negative
+  // integers, ∓∞ at ±0.
+  EXPECT(lgamma(bigfloat::nan(p), p).is_nan() && digamma(bigfloat::nan(p), p).is_nan());
+  EXPECT(lgamma(inf, p) == inf && lgamma(-inf, p) == inf && lgamma(bigfloat::zero(true, p), p) == inf);
+  EXPECT(lgamma(bigfloat {integer {-4}}, p) == inf && lgamma(bigfloat {integer {-1} << 70U}, p) == inf);
+  EXPECT(lgamma(one, p).is_zero() && !lgamma(one, p).is_negative() && lgamma(bigfloat {integer {2}}, p).is_zero());
+  EXPECT(digamma(inf, p) == inf && digamma(-inf, p).is_nan() && digamma(bigfloat {integer {-4}}, p).is_nan());
+  EXPECT(digamma(bigfloat::zero(false, p), p) == -inf && digamma(bigfloat::zero(true, p), p) == inf);
+  EXPECT_THROWS(static_cast<void>(lgamma(one, 0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(lgamma(dyadic(1, -1), 0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(digamma(dyadic(1, -1), 0)), std::invalid_argument);
+  // ln |Γ(x + 1)| = ln |Γ(x)| + ln |x|; ψ(x + 1) = ψ(x) + 1/x; ψ(1 − x) − ψ(x) = π cot(πx), on both sides of the
+  // reflection's threshold and far out (2^40, where `x ln x` is held without an exponential); away from the zeros of
+  // ln |Γ(x + 1)|, where the sum cancels.
+  for (const bigfloat& x : {dyadic(3, -2), dyadic(-13, -3), dyadic(1001, -3), dyadic(-1001, -3), dyadic(-643, -2),
+                            dyadic(2049, -11), dyadic(1, 40), dyadic(-3, -9)}) {
+    const std::size_t q     {p + 40};
+    const bigfloat    next  {add(x, one, 300)};
+    const bigfloat    left  {lgamma(next, q)};
+    const bigfloat    right {add(lgamma(x, q), log(x.is_negative() ? -x : x, q), q)};
+    EXPECT(round(left, p) == round(right, p) || round(left, p - 4) == round(right, p - 4));
+    const bigfloat    up    {digamma(next, q)};
+    const bigfloat    down  {add(digamma(x, q), div(one, x, q), q)};
+    EXPECT(round(up, p) == round(down, p) || round(up, p - 4) == round(down, p - 4));
+  }
+  for (const bigfloat& x : {dyadic(1, -2), dyadic(-801, -2), dyadic(-803, -2), dyadic(5, -3)}) {
+    const std::size_t q        {p + 40};
+    const bigfloat    angle    {mul(algebraical::real::pi(q), x, q)};
+    const bigfloat    expected {mul(algebraical::real::pi(q), div(cos(angle, q), sin(angle, q), q), q)};
+    const bigfloat    got      {sub(digamma(sub(one, x, 300), q), digamma(x, q), q)};
+    EXPECT(round(got, p - 8) == round(expected, p - 8));
+  }
+  // ψ(1) = −γ; ln Γ(1/2) = ln √π; ln Γ(2^40) by Stirling.
+  EXPECT(digamma(one, 64) == bigfloat::from_parts(integer {std::string {"-10647749645774669733"}}, -64, 64));
+  EXPECT(lgamma(dyadic(1, -1), 200) == round(log(sqrt(algebraical::real::pi(300), 300), 300), 200));
+  EXPECT(lgamma(bigfloat {integer {1} << 40U}, p) > bigfloat {integer {1} << 44U});
+  // The brackets hold the value, through the shift and the reflection; ln of 1 is exactly 0; the series' divisors.
+  for (const std::size_t working : {std::size_t {20}, std::size_t {100}, std::size_t {400}}) {
+    for (const bigfloat& x : {dyadic(1, -1), dyadic(-5, -1), dyadic(-801, -1), dyadic(-803, -2), dyadic(3001, -2)}) {
+      const detail::bracket l {detail::log_gamma_bracket(x, working)};
+      const bigfloat        u {lgamma(x, working + 60)};
+      EXPECT(l.lower < u && u < l.upper);
+      const detail::bracket d {detail::digamma_bracket(x, working)};
+      const bigfloat        v {digamma(x, working + 60)};
+      EXPECT(d.lower < v && v < d.upper);
+    }
+  }
+  EXPECT(detail::log_end(one, 20, true).is_zero() && detail::log_end(one, 20, false).is_zero());
+  EXPECT(detail::stirling_divisor(2, false) == integer {720} && detail::stirling_divisor(2, true) == integer {240});
+}
+
+TEST(real_special_log_gamma_balls)
+{
+  const std::size_t p     {opaque(53)};
+  const bigfloat    small {dyadic(1, -30)};
+  const ball        none  {ball::indeterminate(p)};
+  EXPECT(!lgamma(none, p).is_finite() && !digamma(none, p).is_finite());
+  EXPECT(lgamma(ball {dyadic(1, -1)}, p).contains(lgamma(dyadic(1, -1), 300)));
+  EXPECT(digamma(ball {dyadic(1, -1)}, p).contains(digamma(dyadic(1, -1), 300)));
+  // Decreasing, increasing, across the minimum (1.4616…, or between two poles below 0), and below 0.
+  for (const bigfloat& m : {dyadic(1, -3), dyadic(5, 0), dyadic(3, -1), dyadic(23, -4), dyadic(-5, -1), dyadic(-13, -2),
+                            dyadic(-1, -1), dyadic(-41, -4)}) {
+    for (const bigfloat& r : {small, dyadic(1, -4), dyadic(3, -3)}) {
+      const ball x {m, r};
+      const ball l {lgamma(x, p)};
+      const ball d {digamma(x, p)};
+      EXPECT(l.contains(lgamma(sub(m, r, 300), 300)) && l.contains(lgamma(add(m, r, 300), 300)));
+      EXPECT(l.contains(lgamma(m, 300)) && d.contains(digamma(m, 300)));
+      EXPECT(d.contains(digamma(sub(m, r, 300), 300)) && d.contains(digamma(add(m, r, 300), 300)));
+    }
+  }
+  // The minima: ln Γ(1.4616…) = −0.1214…, and ln |Γ| at −0.5040… (ψ = 0 there) = 1.2880….
+  EXPECT(lgamma(ball {dyadic(3, -1), dyadic(1, -2)}, p).contains(bigfloat {rational(-1214, 10000), 64}));
+  EXPECT(lgamma(ball {dyadic(-1, -1), dyadic(1, -3)}, p).contains(bigfloat {rational(12880, 10000), 64}));
+  // At a pole, across 0 or across a negative integer: indeterminate.
+  for (const ball& x : {ball {bigfloat {integer {-2}}, small}, ball {dyadic(1, -2), dyadic(1, -1)},
+                        ball {dyadic(-5, -1), dyadic(3, -2)}, ball {bigfloat {integer {32}}, bigfloat {integer {80}}}}) {
+    EXPECT(!lgamma(x, p).is_finite() && !digamma(x, p).is_finite());
+  }
 }

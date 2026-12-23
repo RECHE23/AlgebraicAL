@@ -3,7 +3,7 @@ r"""Correctly rounded binary floating point (:class:`BigFloat`) and midpoint-rad
 A :class:`BigFloat` ``±m·2^e`` has a precision of its own, 1 to 2^31 − 1 bits, and the values of IEEE 754 (NaN, ±∞,
 ±0). :func:`add`, :func:`sub`, :func:`mul`, :func:`div`, :func:`sqrt`, :func:`rounded` and the elementary functions take
 the result's precision and a rounding, one of :data:`ROUNDINGS`, and are correctly rounded (as are the special
-functions :func:`gamma`, :func:`erf` and :func:`erfc`): the exact result rounded
+functions :func:`gamma`, :func:`lgamma`, :func:`digamma`, :func:`erf` and :func:`erfc`): the exact result rounded
 once (a fraction that is not dyadic, such as 1/3, is first rounded to nearest at that precision, or at 53 bits). The
 precision defaults to the largest of the operands'. A Python number becomes a BigFloat of 53 bits, or more
 to hold an ``int`` or a dyadic fraction exactly (another fraction is rounded to nearest at 53 bits). The operators
@@ -34,7 +34,7 @@ from typing import Literal, Optional, Union, overload
 from algebraical import _algebraical
 
 __all__ = ["BigFloat", "Ball", "ROUNDINGS", "Rounding", "add", "sub", "mul", "div", "sqrt", "rounded", "exp", "log",
-           "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma",
+           "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "gamma", "lgamma", "digamma",
            "erf", "erfc", "pi", "log_two"]
 
 Rounding = Literal["nearest_even", "nearest_away", "toward_zero", "toward_positive", "toward_negative",
@@ -637,6 +637,28 @@ def gamma(x: Union[Ball, Number], precision: Optional[int] = None,
     """Return the gamma function, correctly rounded ((n − 1)! at an integer n > 0, NaN at its poles 0, −1, −2, … but
     ±∞ at ±0), or a ball of it (indeterminate when it meets a pole)."""
     return _unary("gamma", x, precision, rounding)
+
+
+@overload
+def lgamma(x: Ball, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> Ball: ...
+@overload
+def lgamma(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
+def lgamma(x: Union[Ball, Number], precision: Optional[int] = None,
+           rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
+    """Return ln |Γ(x)|, correctly rounded (+∞ at ±∞ and at the poles 0, −1, −2, …, +0 at 1 and 2; no overflow,
+    whatever x), or a ball of it (indeterminate when it meets a pole)."""
+    return _unary("lgamma", x, precision, rounding)
+
+
+@overload
+def digamma(x: Ball, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> Ball: ...
+@overload
+def digamma(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
+def digamma(x: Union[Ball, Number], precision: Optional[int] = None,
+            rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
+    """Return the digamma function ψ(x) = Γ'(x)/Γ(x), correctly rounded (NaN at −∞ and the negative integers, ∓∞ at
+    ±0), or a ball of it (indeterminate when it meets a pole)."""
+    return _unary("digamma", x, precision, rounding)
 
 
 @overload

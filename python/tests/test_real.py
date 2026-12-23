@@ -12,7 +12,7 @@ from algebraical import real
 from algebraical.real import Ball, BigFloat
 
 FUNCTIONS = ("sqrt", "exp", "log", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "asinh",
-             "acosh", "atanh", "gamma", "erf", "erfc")
+             "acosh", "atanh", "gamma", "lgamma", "digamma", "erf", "erfc")
 
 
 def decimal_digits(value, digits):
@@ -117,7 +117,8 @@ class TestBigFloat(unittest.TestCase):
         with self.assertRaises(OverflowError):
             real.exp(BigFloat(2 ** 62))
         # The special functions against math's (a double's error is below 4 units of its last place here).
-        for name, function in (("gamma", math.gamma), ("erf", math.erf), ("erfc", math.erfc)):
+        for name, function in (("gamma", math.gamma), ("lgamma", math.lgamma), ("erf", math.erf),
+                               ("erfc", math.erfc)):
             for argument in (0.5, 1.75, -2.25, 3.0, 7.5):
                 self.assertTrue(math.isclose(float(getattr(real, name)(argument)), function(argument), rel_tol=1e-15),
                                 (name, argument))
@@ -126,6 +127,12 @@ class TestBigFloat(unittest.TestCase):
         self.assertTrue(real.gamma(-3).is_nan() and real.gamma(BigFloat("-0")) == BigFloat("-inf"))
         with self.assertRaises(OverflowError):
             real.erfc(BigFloat(2 ** 31))
+        # ln |Γ| has no range to leave; ψ(1) = −γ, ψ(x + 1) = ψ(x) + 1/x.
+        self.assertTrue(real.lgamma(BigFloat(2 ** 62)) > 2 ** 67 and real.lgamma(2) == 0 and real.lgamma(-3).is_infinite())
+        self.assertTrue(math.isclose(float(real.digamma(1)), -0.5772156649015329, rel_tol=1e-15))
+        self.assertTrue(math.isclose(float(real.sub(real.digamma(Fraction(7, 2), 80), real.digamma(Fraction(5, 2), 80))),
+                                     0.4, rel_tol=1e-15))
+        self.assertTrue(real.digamma(-2).is_nan() and real.digamma(BigFloat("-0")) == BigFloat("inf"))
         # Past 4096 bits the computation runs without the GIL, its operands read before.
         self.assertEqual(real.rounded(real.add(BigFloat(1), BigFloat(Fraction(1, 3), 5000), 5000), 10),
                          BigFloat(Fraction(4, 3), 10))
@@ -185,6 +192,9 @@ class TestBall(unittest.TestCase):
         self.assertFalse(real.log(Ball(0, radius=1)).is_finite())
         self.assertFalse(real.gamma(Ball(-2, radius=Fraction(1, 2 ** 10))).is_finite())
         self.assertTrue(real.gamma(Ball(Fraction(3, 2), radius=Fraction(1, 4))).contains(Fraction(8856, 10000)))
+        self.assertTrue(real.lgamma(Ball(Fraction(3, 2), radius=Fraction(1, 4))).contains(Fraction(-1214, 10000)))
+        self.assertFalse(real.digamma(Ball(-2, radius=Fraction(1, 2 ** 10))).is_finite())
+        self.assertTrue(real.digamma(Ball(1, radius=Fraction(1, 2 ** 10))).contains(Fraction(-5772, 10000)))
 
 
 if __name__ == "__main__":

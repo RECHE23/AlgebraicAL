@@ -1,7 +1,7 @@
 /*!
  * \file algebraical/real/special.hpp
- * \brief The special functions of `bigfloat` and of balls: the gamma function and the error functions `erf` and
- *        `erfc`, correctly rounded.
+ * \brief The special functions of `bigfloat` and of balls: the gamma function, the logarithm of its magnitude, the
+ *        digamma function and the error functions `erf` and `erfc`, correctly rounded.
  *
  * As for the elementary functions (`functions.hpp`), each result comes from a proven bracket of the exact value at a
  * working precision that grows by half until both bounds round alike (Ziv's strategy).
@@ -18,11 +18,15 @@
  * real `z > 0` its remainder is bounded by the first term left out. The Bernoulli numbers come from the tangent
  * numbers, integers computed by Brent and Harvey's recurrence: `B_2k = (−1)^(k − 1) 2k T_k / (4^k (4^k − 1))`. A
  * negative `x` takes the same shift while `|x|` is small, and the reflection `Γ(x) = π / (sin(πx) Γ(1 − x))` beyond.
+ * `ln |Γ(x)|` is the same sum without the exponential, so it never leaves the range;
+ * `ψ(x) = ψ(z) − Σ_{i < m} 1 / (x + i)`, `ψ(z) = ln z − 1/(2z) − Σ B_2k / (2k z^(2k))` from the same tangent numbers,
+ * and the reflection `ψ(x) = ψ(1 − x) − π cot(πx)`.
  *
  * Ziv's loop ends when the value is not a rounding boundary. Exact cases are answered first: `erf(0)`, `erfc(0)`, and
  * `Γ(n)` at a positive integer while `(n − 1)!` could be a boundary of the precision (its odd part has at most
- * `p + 1` bits); past that bound `(n − 1)!` is not one. Elsewhere, as MPFR does, the loop relies on `Γ`, `erf` and
- * `erfc` not taking a dyadic value, or a midpoint of two, at a dyadic argument that is not an exact case.
+ * `p + 1` bits); past that bound `(n − 1)!` is not one; `ln Γ(1) = ln Γ(2) = 0`. Elsewhere, as MPFR does, the loop
+ * relies on these functions not taking a dyadic value, or a midpoint of two, at a dyadic argument that is not an
+ * exact case.
  */
 #ifndef ALGEBRAICAL_REAL_SPECIAL_HPP
 #define ALGEBRAICAL_REAL_SPECIAL_HPP
@@ -227,26 +231,53 @@ namespace algebraical::real {
       return t;
     }
 
-    //! \brief The divisor `(2k − 1) 4^k (4^k − 1)` of `T_k` in Stirling's coefficient `c_k`. \param[in] k The index.
-    //! \return It.
-    [[nodiscard]] constexpr integer stirling_divisor(std::size_t k)
+    /*!
+     * \brief The number of terms `N` of Stirling's series at a working precision: with `z ≥ 2 (N + 1)`, the term
+     *        `k = N + 1` lies below `2^(−working − 16)`, for `|c_k| z^(1 − 2k) ≤ 4z (k / πz)^(2k) ≤ 8k (2π)^(−2k)`
+     *        and `5.3k ≥ working + 19 + log2 k`.
+     * \param[in] working The working precision. \return It.
+     */
+    [[nodiscard]] constexpr std::size_t stirling_terms(std::size_t working) noexcept
+    {
+      return ((working + 29 + static_cast<std::size_t>(std::bit_width(working))) / 5) - 1;
+    }
+
+    //! \brief The least `z = x + m` for Stirling's series at a working precision, `2 (N + 1)`.
+    //! \param[in] working The working precision. \return It.
+    [[nodiscard]] constexpr std::uint64_t stirling_least(std::size_t working) noexcept
+    {
+      return 2 * (static_cast<std::uint64_t>(stirling_terms(working)) + 1);
+    }
+
+    //! \brief The divisor of `T_k` in a coefficient of Stirling's series: `(2k − 1) 4^k (4^k − 1)` for `ln Γ`
+    //! (`B_2k / (2k (2k − 1))`), `4^k (4^k − 1)` for ψ (`B_2k / 2k`). \param[in] k The index. \param[in] digamma
+    //! Which. \return It.
+    [[nodiscard]] constexpr integer stirling_divisor(std::size_t k,
+                                                     bool        digamma)
     {
       const integer four {integer {1} << (2 * k)};
-      return integer {static_cast<std::uint64_t>((2 * k) - 1)} *four * (four - integer {1});
+      integer       base {four * (four - integer {1})};
+      if (digamma) {
+        return base;
+      }
+      return integer {static_cast<std::uint64_t>((2 * k) - 1)} *base;
     }
 
     /*!
-     * \brief Bounds of Stirling's series `Σ_{k ≤ N} c_k z^(1 − 2k)` for `z ≥ 2 (N + 1)`, `c_k = B_2k / (2k (2k − 1)) =
-     *        (−1)^(k − 1) T_k / ((2k − 1) 4^k (4^k − 1))`, widened by the term `N + 1`, which bounds the remainder. In
-     *        fixed point, each term's magnitude from the previous one's by the exact ratio `|c_k / c_(k − 1)| / z²`,
-     *        below 1 (the terms decrease there), so that rounding errors shrink instead of growing with `|c_k|`; each
-     *        rounded toward the bound it moves.
+     * \brief Bounds of Stirling's series for `z ≥ 2 (N + 1)`: `Σ_{k ≤ N} c_k z^(1 − 2k)` for `ln Γ`, `c_k =
+     *        B_2k / (2k (2k − 1)) = (−1)^(k − 1) T_k / ((2k − 1) 4^k (4^k − 1))`, or `Σ_{k ≤ N} d_k z^(−2k)` for ψ,
+     *        `d_k = B_2k / 2k = (−1)^(k − 1) T_k / (4^k (4^k − 1))`; widened by the term `N + 1`, which bounds the
+     *        remainder for real `z`. In fixed point, each term's magnitude from the previous one's by the exact ratio of
+     *        the coefficients over `z²`, below 1 (the terms decrease there), so that rounding errors shrink instead of
+     *        growing with `|B_2k|`; each rounded toward the bound it moves.
      * \param[in] z The argument. \param[in] tangent `T_0 … T_(N + 1)`. \param[in] working The working precision.
+     *            \param[in] digamma Which series.
      * \return Them.
      */
     [[nodiscard]] constexpr bracket stirling_series(const bigfloat&             z,
                                                     const std::vector<integer>& tangent,
-                                                    std::size_t                 working)
+                                                    std::size_t                 working,
+                                                    bool                        digamma)
     {
       const std::int64_t scale    {signed_bits(working) + guard_bits(working)};
       const auto         point    {static_cast<std::size_t>(scale)};
@@ -255,17 +286,21 @@ namespace algebraical::real {
                                                 rounding_mode::toward_negative), scale, false)};
       const integer      square_h {to_fixed(div(one, mul(z, z, point, rounding_mode::toward_negative), point,
                                                 rounding_mode::toward_positive), scale, true)};
-      // c_1 / z = 1 / (12 z).
-      integer           term_l {to_fixed(div(one, mul(z, exactly(integer {12}), point, rounding_mode::toward_positive),
-                                             point, rounding_mode::toward_negative), scale, false)};
-      integer           term_h {to_fixed(div(one, mul(z, exactly(integer {12}), point, rounding_mode::toward_negative),
-                                             point, rounding_mode::toward_positive), scale, true)};
+      // The first term, 1 / (12 z) or 1 / (12 z²).
+      bigfloat divisor_l {mul(z, exactly(integer {12}), point, rounding_mode::toward_positive)};
+      bigfloat divisor_h {mul(z, exactly(integer {12}), point, rounding_mode::toward_negative)};
+      if (digamma) {
+        divisor_l = mul(divisor_l, z, point, rounding_mode::toward_positive);
+        divisor_h = mul(divisor_h, z, point, rounding_mode::toward_negative);
+      }
+      integer           term_l {to_fixed(div(one, divisor_l, point, rounding_mode::toward_negative), scale, false)};
+      integer           term_h {to_fixed(div(one, divisor_h, point, rounding_mode::toward_positive), scale, true)};
       integer           sum_l  {term_l};
       integer           sum_h  {term_h};
       const std::size_t last   {tangent.size() - 1};
       for (std::size_t k {2}; k <= last; ++k) {
-        const integer above {tangent.at(k) * stirling_divisor(k - 1)};
-        const integer below {tangent.at(k - 1) * stirling_divisor(k)};
+        const integer above {tangent.at(k) * stirling_divisor(k - 1, digamma)};
+        const integer below {tangent.at(k - 1) * stirling_divisor(k, digamma)};
         term_l = fixed_div(fixed_mul(term_l * above, square_l, point, false), below, false);
         term_h = fixed_div(fixed_mul(term_h * above, square_h, point, true), below, true);
         if (k == last) { // the remainder, of either sign
@@ -302,66 +337,80 @@ namespace algebraical::real {
       return add(sub(main, z, working, side), series, working, side);
     }
 
-    /*!
-     * \brief The number of terms `N` of Stirling's series at a working precision: with `z ≥ 2 (N + 1)`, the term
-     *        `k = N + 1` lies below `2^(−working − 16)`, for `|c_k| z^(1 − 2k) ≤ 4z (k / πz)^(2k) ≤ 8k (2π)^(−2k)`
-     *        and `5.3k ≥ working + 19 + log2 k`.
-     * \param[in] working The working precision. \return It.
-     */
-    [[nodiscard]] constexpr std::size_t stirling_terms(std::size_t working) noexcept
+    //! \brief The setting of Stirling's series for a bracket of an argument `a`: the shift `m` that brings `a + m` to
+    //! `2 (N + 1)`, the series' working precision, `z = a + m`'s bounds and the tangent numbers.
+    struct stirling_setting
     {
-      return ((working + 29 + static_cast<std::size_t>(std::bit_width(working))) / 5) - 1;
-    }
-
-    //! \brief The least `z = x + m` for Stirling's series at a working precision, `2 (N + 1)`.
-    //! \param[in] working The working precision. \return It.
-    [[nodiscard]] constexpr std::uint64_t stirling_least(std::size_t working) noexcept
-    {
-      return 2 * (static_cast<std::uint64_t>(stirling_terms(working)) + 1);
-    }
+      std::uint64_t        shift {0}; //!< `m`.
+      std::size_t          wide  {0}; //!< The working precision of the series.
+      bigfloat             z_l;       //!< A lower bound of `z`.
+      bigfloat             z_h;       //!< An upper bound of `z`.
+      std::vector<integer> tangent;   //!< `T_0 … T_(N + 1)`.
+    };
 
     /*!
-     * \brief A bracket of `Γ(a) = Γ(a + m) / (a (a + 1) ⋯ (a + m − 1))` over a bracket of `a` (positive, or a negative
-     *        point that is not an integer), `m` the least shift that brings `a + m` to `2 (N + 1)`. `ln Γ` is
-     *        increasing past 2 and bounded by Stirling's series at each end, at a precision past the bits of
-     *        `z ln z`, as `Γ(z) = √(2π) · exp((z − 1/2) ln z − z + S(z))` (a square root of 2π, not its logarithm); each factor of the product keeps its sign under directed rounding, and its magnitude is bounded
-     *        both ways.
-     * \param[in] a The argument's bracket. \param[in] working The working precision.
+     * \brief The setting of Stirling's series for `a` (positive, or a negative point that is not an integer). Its
+     *        working precision passes the bits of `z ln z` when the result needs `ln Γ(z)` to absolute accuracy (Γ,
+     *        through an exponential) or when the shift's terms may cancel it.
+     * \param[in] a The argument's bracket. \param[in] working The working precision. \param[in] absolute Whether
+     *            absolute accuracy is needed without a shift.
      * \return It.
-     * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
      */
-    [[nodiscard]] constexpr bracket gamma_shifted(const bracket& a,
-                                                  std::size_t    working)
+    [[nodiscard]] constexpr stirling_setting stirling_setup(const bracket& a,
+                                                            std::size_t    working,
+                                                            bool           absolute)
     {
-      const std::size_t   terms {stirling_terms(working)};
       const std::uint64_t least {stirling_least(working)};
       std::uint64_t       shift {0};
       if (a.lower < exactly(integer {least})) {
         shift = least - static_cast<std::uint64_t>(small(a.lower.to_integer(rounding_mode::toward_negative)));
       }
-      const auto        lead               {static_cast<std::size_t>(std::max<std::int64_t>(leading(a.upper), 0))};
-      const std::size_t bits               {std::max<std::size_t>(lead, static_cast<std::size_t>(std::bit_width(least))) + 2};
-      const std::size_t wide               {working + bits + static_cast<std::size_t>(std::bit_width(bits)) +
-                                            static_cast<std::size_t>(std::bit_width(shift)) + 16};
-      const bigfloat    offset             {exactly(integer {shift})};
-      const bigfloat    z_l                {add(a.lower, offset, wide, rounding_mode::toward_negative)};
-      const bigfloat    z_h                {add(a.upper, offset, wide, rounding_mode::toward_positive)};
-      const bracket     log_z              {log_over(bracket {.lower = z_l, .upper = z_h}, wide)};
-      const bracket     pi                 {pi_bracket(wide)};
-      const bracket     root               {.lower = sqrt(times_power_of_two(pi.lower, 1), wide, rounding_mode::toward_negative),
-                                            .upper = sqrt(times_power_of_two(pi.upper, 1), wide, rounding_mode::toward_positive)};
-      const std::vector<integer> tangent   {tangent_numbers(terms + 1)};
-      const bracket              series_l  {stirling_series(z_l, tangent, wide)};
-      const bracket              series_h  {stirling_series(z_h, tangent, wide)};
-      const bracket              log_gamma {
-        .lower = stirling_bound(z_l, log_z.lower, series_l.lower, wide, false),
-        .upper = stirling_bound(z_h, log_z.upper, series_h.upper, wide, true)};
-      const bracket scaled    {exp_over(log_gamma, wide)};
-      const bracket out       {.lower = mul(scaled.lower, root.lower, wide, rounding_mode::toward_negative),
-                               .upper = mul(scaled.upper, root.upper, wide, rounding_mode::toward_positive)};
-      bigfloat      product_l {integer {1}};
-      bigfloat      product_h {integer {1}};
-      bool          negative  {false};
+      std::size_t extra {static_cast<std::size_t>(std::bit_width(shift)) + 16};
+      if (absolute || shift > 0) {
+        const auto        lead {static_cast<std::size_t>(std::max<std::int64_t>(leading(a.upper), 0))};
+        const std::size_t bits {std::max<std::size_t>(lead, static_cast<std::size_t>(std::bit_width(least))) + 2};
+        extra += bits + static_cast<std::size_t>(std::bit_width(bits));
+      }
+      const std::size_t wide   {working + extra};
+      const bigfloat    offset {exactly(integer {shift})};
+      return stirling_setting {.shift   = shift,
+                               .wide    = wide,
+                               .z_l     = add(a.lower, offset, wide, rounding_mode::toward_negative),
+                               .z_h     = add(a.upper, offset, wide, rounding_mode::toward_positive),
+                               .tangent = tangent_numbers(stirling_terms(working) + 1)};
+    }
+
+    //! \brief A bracket of `ln(Γ(z) / √(2π))` from the setting, `ln Γ` increasing past 2: each bound at its end of
+    //! `z`. \param[in] setting The setting. \return It.
+    [[nodiscard]] constexpr bracket log_gamma_scaled(const stirling_setting& setting)
+    {
+      const bracket log_z    {log_over(bracket {.lower = setting.z_l, .upper = setting.z_h}, setting.wide)};
+      const bracket series_l {stirling_series(setting.z_l, setting.tangent, setting.wide, false)};
+      const bracket series_h {stirling_series(setting.z_h, setting.tangent, setting.wide, false)};
+      return bracket {.lower = stirling_bound(setting.z_l, log_z.lower, series_l.lower, setting.wide, false),
+                      .upper = stirling_bound(setting.z_h, log_z.upper, series_h.upper, setting.wide, true)};
+    }
+
+    //! \brief A bracket of a magnitude, and the sign of the value. \note Of a product or of a sine.
+    struct signed_bracket
+    {
+      bracket magnitude;          //!< The magnitude's bracket.
+      bool    negative {false};   //!< Whether the value is negative.
+    };
+
+    /*!
+     * \brief The product `a (a + 1) ⋯ (a + m − 1)` over a bracket of `a` (positive, or a negative point that is not an
+     *        integer): each factor keeps its sign under directed rounding, and its magnitude is bounded both ways.
+     * \param[in] a The bracket. \param[in] shift `m`. \param[in] wide The working precision.
+     * \return Its magnitude's bracket and its sign; 1 for `m = 0`.
+     */
+    [[nodiscard]] constexpr signed_bracket shift_product(const bracket& a,
+                                                         std::uint64_t  shift,
+                                                         std::size_t    wide)
+    {
+      bigfloat product_l {integer {1}};
+      bigfloat product_h {integer {1}};
+      bool     negative  {false};
       for (std::uint64_t i {0}; i < shift; ++i) {
         const bigfloat step {exactly(integer {i})};
         const bigfloat low  {add(a.lower, step, wide, rounding_mode::toward_negative)};
@@ -376,18 +425,154 @@ namespace algebraical::real {
           product_h = mul(product_h, high, wide, rounding_mode::toward_positive);
         }
       }
-      bracket       divided {.lower = div(out.lower, product_h, wide, rounding_mode::toward_negative),
-                             .upper = div(out.upper, product_l, wide, rounding_mode::toward_positive)};
-      if (negative) {
-        return negated(divided);
-      }
-      return divided;
+      return signed_bracket {.magnitude = bracket {.lower = product_l, .upper = product_h}, .negative = negative};
     }
 
     /*!
-     * \brief A bracket of `Γ(x)` for a finite `x` that is not a pole: the shift for `x > −2 (N + 1)`, the reflection
-     *        `Γ(x) = π / (sin(πx) Γ(1 − x))` below, with `sin(πx) = (−1)^n · 2 sin(πr/2) cos(πr/2)`, `r = x − n`
-     *        exact and `n` the nearest integer (`|πr/2| ≤ π/4`, where the cosine is positive).
+     * \brief The sum `Σ_{i < m} 1 / (a + i)` over a bracket of `a` (positive, or a negative point that is not an
+     *        integer): each factor keeps its sign under directed rounding, and `1 / v` decreases on each side of 0.
+     * \param[in] a The bracket. \param[in] shift `m`. \param[in] wide The working precision.
+     * \return Its bracket.
+     */
+    [[nodiscard]] constexpr bracket reciprocal_sum(const bracket& a,
+                                                   std::uint64_t  shift,
+                                                   std::size_t    wide)
+    {
+      const bigfloat one  {integer {1}};
+      bigfloat       low  {};
+      bigfloat       high {};
+      for (std::uint64_t i {0}; i < shift; ++i) {
+        const bigfloat step {exactly(integer {i})};
+        low  = add(low, div(one, add(a.upper, step, wide, rounding_mode::toward_positive), wide,
+                            rounding_mode::toward_negative), wide, rounding_mode::toward_negative);
+        high = add(high, div(one, add(a.lower, step, wide, rounding_mode::toward_negative), wide,
+                             rounding_mode::toward_positive), wide, rounding_mode::toward_positive);
+      }
+      return bracket {.lower = low, .upper = high};
+    }
+
+    //! \brief A bound of `ln v` for `v > 0`: exactly 0 at 1. \param[in] v The value. \param[in] wide The working
+    //! precision. \param[in] upper Which bound. \return It.
+    [[nodiscard]] constexpr bigfloat log_end(const bigfloat& v,
+                                             std::size_t     wide,
+                                             bool            upper)
+    {
+      if (v == bigfloat {integer {1}}) {
+        return bigfloat {};
+      }
+      const elementary_call call {log_call(v)};
+      const bracket         out  {log_bracket(bracket {.lower = call.first, .upper = call.first},
+                                              bracket {.lower = call.second, .upper = call.second}, call.third, wide)};
+      if (upper) {
+        return out.upper;
+      }
+      return out.lower;
+    }
+
+    //! \brief A bracket of `ln v` over a bracket of positive values, ln being increasing. \param[in] v The bracket.
+    //! \param[in] wide The working precision. \return It.
+    [[nodiscard]] constexpr bracket log_positive(const bracket& v,
+                                                 std::size_t    wide)
+    {
+      return bracket {.lower = log_end(v.lower, wide, false), .upper = log_end(v.upper, wide, true)};
+    }
+
+    //! \brief A bracket of `√(2π)`. \param[in] wide The working precision. \return It.
+    [[nodiscard]] constexpr bracket sqrt_two_pi_bracket(std::size_t wide)
+    {
+      const bracket pi {pi_bracket(wide)};
+      return bracket {.lower = sqrt(times_power_of_two(pi.lower, 1), wide, rounding_mode::toward_negative),
+                      .upper = sqrt(times_power_of_two(pi.upper, 1), wide, rounding_mode::toward_positive)};
+    }
+
+    //! \brief `x = n + r`, `n` the nearest integer and `r` exact, with brackets of `sin(πr/2)` and `cos(πr/2)`
+    //! (`|πr/2| ≤ π/4`, where the cosine is positive), for the reflections.
+    struct half_angle
+    {
+      bigfloat r;              //!< `x − n`.
+      bool     odd {false};    //!< Whether `n` is odd.
+      bracket  sine;           //!< `sin(πr/2)`.
+      bracket  cosine;         //!< `cos(πr/2)`.
+    };
+
+    //! \brief The half angle of `x`. \param[in] x The argument, not an integer. \param[in] wide The working
+    //! precision. \return It.
+    [[nodiscard]] constexpr half_angle half_angle_of(const bigfloat& x,
+                                                     std::size_t     wide)
+    {
+      const integer  n     {x.to_integer()};
+      const bigfloat r     {sub(x, exactly(n), x.mantissa().bit_length() + 2)};
+      const bracket  angle {multiple_of(times_power_of_two(r, -1), pi_bracket(wide), wide)};
+      const auto [sine, cosine] {sine_cosine_over(angle, wide)};
+      return half_angle {.r      = r,
+                         .odd    = !div_rem(n, integer {2}, rounding::floor).remainder.is_zero(),
+                         .sine   = sine,
+                         .cosine = cosine};
+    }
+
+    //! \brief `|sin(πx)| = 2 |sin(πr/2)| cos(πr/2)`, and its sign, `(−1)^n` times r's. \param[in] h The half angle.
+    //! \param[in] wide The working precision. \return Them.
+    [[nodiscard]] constexpr signed_bracket sine_of(const half_angle& h,
+                                                   std::size_t       wide)
+    {
+      bracket half {.lower = h.sine.lower, .upper = h.sine.upper};
+      if (h.r.is_negative()) {
+        half = negated(h.sine);
+      }
+      return signed_bracket {
+        .magnitude = bracket {.lower = times_power_of_two(mul(half.lower, h.cosine.lower, wide,
+                                                              rounding_mode::toward_negative), 1),
+                              .upper = times_power_of_two(mul(half.upper, h.cosine.upper, wide,
+                                                              rounding_mode::toward_positive), 1)},
+        .negative  = h.odd != h.r.is_negative()};
+    }
+
+    /*!
+     * \brief A bracket of `Γ(a) = √(2π) · exp(ln(Γ(z) / √(2π))) / (a (a + 1) ⋯ (a + m − 1))` over a bracket of `a`
+     *        (positive, or a negative point that is not an integer).
+     * \param[in] a The argument's bracket. \param[in] working The working precision.
+     * \return It.
+     * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
+     */
+    [[nodiscard]] constexpr bracket gamma_shifted(const bracket& a,
+                                                  std::size_t    working)
+    {
+      const stirling_setting setting {stirling_setup(a, working, true)};
+      const bracket          scaled  {exp_over(log_gamma_scaled(setting), setting.wide)};
+      const bracket          root    {sqrt_two_pi_bracket(setting.wide)};
+      const signed_bracket   product {shift_product(a, setting.shift, setting.wide)};
+      bracket                out     {.lower = div(mul(scaled.lower, root.lower, setting.wide,
+                                                       rounding_mode::toward_negative), product.magnitude.upper,
+                                                   setting.wide, rounding_mode::toward_negative),
+                                      .upper = div(mul(scaled.upper, root.upper, setting.wide,
+                                                       rounding_mode::toward_positive), product.magnitude.lower,
+                                                   setting.wide, rounding_mode::toward_positive)};
+      if (product.negative) {
+        return negated(out);
+      }
+      return out;
+    }
+
+    //! \brief Whether `x` takes the shift (above `−2 (N + 1)`), not the reflection. \param[in] x The argument.
+    //! \param[in] working The working precision. \return Whether.
+    [[nodiscard]] constexpr bool shifted_range(const bigfloat& x,
+                                               std::size_t     working)
+    {
+      return !x.is_negative() || exactly(-integer {stirling_least(working)}) < x;
+    }
+
+    //! \brief The bracket of `1 − x`. \param[in] x The value. \param[in] wide The working precision. \return It.
+    [[nodiscard]] constexpr bracket complement(const bigfloat& x,
+                                               std::size_t     wide)
+    {
+      const bigfloat one {integer {1}};
+      return bracket {.lower = sub(one, x, wide, rounding_mode::toward_negative),
+                      .upper = sub(one, x, wide, rounding_mode::toward_positive)};
+    }
+
+    /*!
+     * \brief A bracket of `Γ(x)` for a finite `x` that is not a pole: the shift above `−2 (N + 1)`, the reflection
+     *        `Γ(x) = π / (sin(πx) Γ(1 − x))` below.
      * \param[in] x The argument. \param[in] working The working precision.
      * \return It.
      * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
@@ -395,47 +580,143 @@ namespace algebraical::real {
     [[nodiscard]] constexpr bracket gamma_bracket(const bigfloat& x,
                                                   std::size_t     working)
     {
-      const std::uint64_t least {stirling_least(working)};
-      if (!x.is_negative() || exactly(-integer {least}) < x) {
+      if (shifted_range(x, working)) {
         return gamma_shifted(bracket {.lower = x, .upper = x}, working);
       }
-      const std::size_t wide  {working + 16};
-      const bigfloat    one   {integer {1}};
-      const integer     n     {x.to_integer()};
-      const bigfloat    r     {sub(x, exactly(n), x.mantissa().bit_length() + 2)};
-      const bracket     angle {multiple_of(times_power_of_two(r, -1), pi_bracket(wide), wide)};
-      const auto [sine, cosine] {sine_cosine_over(angle, wide)};
-      bracket           sin_l {.lower = sine.lower, .upper = sine.upper};
-      if (r.is_negative()) {
-        sin_l = negated(sine);
-      }
-      // |sin(πr)| = 2 |sin(πr/2)| cos(πr/2).
-      const bigfloat magnitude_l {times_power_of_two(mul(sin_l.lower, cosine.lower, wide, rounding_mode::toward_negative), 1)};
-      const bigfloat magnitude_h {times_power_of_two(mul(sin_l.upper, cosine.upper, wide, rounding_mode::toward_positive), 1)};
-      const bracket  reflected   {gamma_shifted(bracket {.lower = sub(one, x, wide, rounding_mode::toward_negative),
-                                                         .upper = sub(one, x, wide, rounding_mode::toward_positive)},
-                                                working)};
-      const bracket  pi          {pi_bracket(wide)};
-      bracket        out         {.lower = div(pi.lower, mul(magnitude_h, reflected.upper, wide,
-                                                             rounding_mode::toward_positive), wide,
-                                               rounding_mode::toward_negative),
-                                  .upper = div(pi.upper, mul(magnitude_l, reflected.lower, wide,
-                                                             rounding_mode::toward_negative), wide,
-                                               rounding_mode::toward_positive)};
-      // The sign of sin(πx): (−1)^n times r's.
-      const bool odd {!div_rem(n, integer {2}, rounding::floor).remainder.is_zero()};
-      if (odd != r.is_negative()) {
+      const std::size_t    wide      {working + 16};
+      const signed_bracket sine      {sine_of(half_angle_of(x, wide), wide)};
+      const bracket        reflected {gamma_shifted(complement(x, wide), working)};
+      const bracket        pi        {pi_bracket(wide)};
+      bracket              out       {.lower = div(pi.lower, mul(sine.magnitude.upper, reflected.upper, wide,
+                                                                 rounding_mode::toward_positive), wide,
+                                                   rounding_mode::toward_negative),
+                                      .upper = div(pi.upper, mul(sine.magnitude.lower, reflected.lower, wide,
+                                                                 rounding_mode::toward_negative), wide,
+                                                   rounding_mode::toward_positive)};
+      if (sine.negative) {
         return negated(out);
       }
       return out;
     }
 
+    /*!
+     * \brief A bracket of `ln |Γ(a)| = ln(Γ(z) / √(2π)) + ln(√(2π) / |a (a + 1) ⋯ (a + m − 1)|)` over a bracket of `a`
+     *        (positive, or a negative point that is not an integer), with one logarithm besides `ln z`; no exponential,
+     *        so no range to leave.
+     * \param[in] a The argument's bracket. \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket log_gamma_shifted(const bracket& a,
+                                                      std::size_t    working)
+    {
+      const stirling_setting setting {stirling_setup(a, working, false)};
+      const std::size_t      wide    {setting.wide};
+      const bracket          scaled  {log_gamma_scaled(setting)};
+      const bracket          root    {sqrt_two_pi_bracket(wide)};
+      const bracket          product {shift_product(a, setting.shift, wide).magnitude};
+      const bracket          ratio   {log_positive(bracket {.lower = div(root.lower, product.upper, wide,
+                                                                         rounding_mode::toward_negative),
+                                                            .upper = div(root.upper, product.lower, wide,
+                                                                         rounding_mode::toward_positive)}, wide)};
+      return bracket {.lower = add(scaled.lower, ratio.lower, wide, rounding_mode::toward_negative),
+                      .upper = add(scaled.upper, ratio.upper, wide, rounding_mode::toward_positive)};
+    }
+
+    /*!
+     * \brief A bracket of `ln |Γ(x)|` for a finite `x` that is not a pole: the shift above `−2 (N + 1)`, the
+     *        reflection `ln(π / |sin(πx)|) − ln Γ(1 − x)` below.
+     * \param[in] x The argument. \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket log_gamma_bracket(const bigfloat& x,
+                                                      std::size_t     working)
+    {
+      if (shifted_range(x, working)) {
+        return log_gamma_shifted(bracket {.lower = x, .upper = x}, working);
+      }
+      const std::size_t wide      {working + 16};
+      const bracket     sine      {sine_of(half_angle_of(x, wide), wide).magnitude};
+      const bracket     ratio     {log_positive(quotient(pi_bracket(wide), sine, wide), wide)};
+      const bracket     reflected {log_gamma_shifted(complement(x, wide), working)};
+      return bracket {.lower = sub(ratio.lower, reflected.upper, wide, rounding_mode::toward_negative),
+                      .upper = sub(ratio.upper, reflected.lower, wide, rounding_mode::toward_positive)};
+    }
+
+    /*!
+     * \brief A bracket of `ψ(a) = ψ(z) − Σ_{i < m} 1 / (a + i)` over a bracket of `a` (positive, or a negative point
+     *        that is not an integer), `ψ(z) = ln z − 1 / (2z) − Σ B_2k / (2k z^(2k))` increasing, each bound at its
+     *        end of `z`.
+     * \param[in] a The argument's bracket. \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket digamma_shifted(const bracket& a,
+                                                    std::size_t    working)
+    {
+      const stirling_setting setting  {stirling_setup(a, working, false)};
+      const std::size_t      wide     {setting.wide};
+      const bigfloat         one      {integer {1}};
+      const bracket          log_z    {log_over(bracket {.lower = setting.z_l, .upper = setting.z_h}, wide)};
+      const bracket          series_l {stirling_series(setting.z_l, setting.tangent, wide, true)};
+      const bracket          series_h {stirling_series(setting.z_h, setting.tangent, wide, true)};
+      const bracket          sum      {reciprocal_sum(a, setting.shift, wide)};
+      const bigfloat         half_l   {div(one, times_power_of_two(setting.z_l, 1), wide, rounding_mode::toward_positive)};
+      const bigfloat         half_h   {div(one, times_power_of_two(setting.z_h, 1), wide, rounding_mode::toward_negative)};
+      const bigfloat         low      {sub(sub(log_z.lower, half_l, wide, rounding_mode::toward_negative), series_l.upper,
+                                           wide, rounding_mode::toward_negative)};
+      const bigfloat         high     {sub(sub(log_z.upper, half_h, wide, rounding_mode::toward_positive), series_h.lower,
+                                           wide, rounding_mode::toward_positive)};
+      return bracket {.lower = sub(low, sum.upper, wide, rounding_mode::toward_negative),
+                      .upper = sub(high, sum.lower, wide, rounding_mode::toward_positive)};
+    }
+
+    /*!
+     * \brief A bracket of `ψ(x)` for a finite `x` that is not a pole: the shift above `−2 (N + 1)`, the reflection
+     *        `ψ(x) = ψ(1 − x) − π cot(πx)` below, `cot(πx) = cot(πr) = cos(πr) / sin(πr)` with `sin(πr) = 2sc` and
+     *        `cos(πr) = 1 − 2s²` from `s = sin(πr/2)`, `c = cos(πr/2)`; `cot(πr)` has r's sign.
+     * \param[in] x The argument. \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket digamma_bracket(const bigfloat& x,
+                                                    std::size_t     working)
+    {
+      if (shifted_range(x, working)) {
+        return digamma_shifted(bracket {.lower = x, .upper = x}, working);
+      }
+      const std::size_t    wide     {working + 16};
+      const bigfloat       one      {integer {1}};
+      const half_angle     half     {half_angle_of(x, wide)};
+      const signed_bracket sine     {sine_of(half, wide)};
+      bracket              s        {.lower = half.sine.lower, .upper = half.sine.upper};
+      if (half.r.is_negative()) {
+        s = negated(half.sine);
+      }
+      const bracket        cosine   {.lower = sub(one, times_power_of_two(mul(s.upper, s.upper, wide,
+                                                                              rounding_mode::toward_positive), 1),
+                                                  wide, rounding_mode::toward_negative),
+                                     .upper = sub(one, times_power_of_two(mul(s.lower, s.lower, wide,
+                                                                              rounding_mode::toward_negative), 1),
+                                                  wide, rounding_mode::toward_positive)};
+      const bracket        cotangent {quotient(cosine, sine.magnitude, wide)};
+      const bracket        pi        {pi_bracket(wide)};
+      const bracket        product   {.lower = mul(pi.lower, cotangent.lower, wide, rounding_mode::toward_negative),
+                                      .upper = mul(pi.upper, cotangent.upper, wide, rounding_mode::toward_positive)};
+      const bracket        reflected {digamma_shifted(complement(x, wide), working)};
+      if (half.r.is_negative()) { // − π cot(πx) = + π |cot(πr)|
+        return bracket {.lower = add(reflected.lower, product.lower, wide, rounding_mode::toward_negative),
+                        .upper = add(reflected.upper, product.upper, wide, rounding_mode::toward_positive)};
+      }
+      return bracket {.lower = sub(reflected.lower, product.upper, wide, rounding_mode::toward_negative),
+                      .upper = sub(reflected.upper, product.lower, wide, rounding_mode::toward_positive)};
+    }
+
     //! \brief The functions that `special_ziv` rounds.
     enum class special : std::uint8_t
     {
-      gamma, //!< `Γ(x)`.
-      erf,   //!< `erf(x)`.
-      erfc   //!< `erfc(x)`.
+      gamma,   //!< `Γ(x)`.
+      lgamma,  //!< `ln |Γ(x)|`.
+      digamma, //!< `ψ(x)`.
+      erf,     //!< `erf(x)`.
+      erfc     //!< `erfc(x)`.
     };
 
     //! \brief The call's bracket at a working precision. \param[in] function The function. \param[in] x The argument.
@@ -446,6 +727,12 @@ namespace algebraical::real {
     {
       if (function == special::gamma) {
         return gamma_bracket(x, working);
+      }
+      if (function == special::lgamma) {
+        return log_gamma_bracket(x, working);
+      }
+      if (function == special::digamma) {
+        return digamma_bracket(x, working);
       }
       if (function == special::erf) {
         if (x.is_negative()) {
@@ -602,6 +889,51 @@ namespace algebraical::real {
   }
 
   /*!
+   * \brief The logarithm of the gamma function's magnitude, `ln |Γ(x)|`, correctly rounded: NaN for NaN, +∞ for ±∞
+   *        and at the poles (0 and the negative integers), +0 at 1 and 2. It has no range to leave: `x ln x` is held
+   *        whatever `x`.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `ln |Γ(x)|`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat lgamma(const bigfloat& x,
+                                          std::size_t     precision,
+                                          rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_infinite() || x.is_zero() || (x.is_negative() && x.exponent() >= 0)) {
+      return bigfloat::infinity(false, precision);
+    }
+    static_cast<void>(detail::checked_precision(precision));
+    if (x == bigfloat {integer {1}} || x == bigfloat {integer {2}}) {
+      return bigfloat::zero(false, precision);
+    }
+    return detail::special_ziv(detail::special::lgamma, x, precision, mode);
+  }
+
+  /*!
+   * \brief The digamma function `ψ(x) = Γ'(x) / Γ(x)`, correctly rounded: NaN for NaN, −∞ and the negative integers,
+   *        +∞ for +∞, ∓∞ for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `ψ(x)`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat digamma(const bigfloat& x,
+                                           std::size_t     precision,
+                                           rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || (x.is_infinite() && x.is_negative()) || (x.is_negative() && !x.is_zero() && x.exponent() >= 0)) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_infinite() || x.is_zero()) {
+      return bigfloat::infinity(!x.is_infinite() && !x.is_negative(), precision);
+    }
+    return detail::special_ziv(detail::special::digamma, x, precision, mode);
+  }
+
+  /*!
    * \brief The error function of a ball, `|erf a − erf m| ≤ r · 2/√π · e^(−μ²)`, `μ` the smallest `|a|` (5/4 taken
    *        for 2/√π).
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
@@ -627,14 +959,6 @@ namespace algebraical::real {
       }
       const bigfloat square {mul(least, least, radius_precision, rounding_mode::toward_negative)};
       return up_mul(ratio, exp(-square, radius_precision, rounding_mode::toward_positive));
-    }
-
-    //! \brief The least `x` past which Γ increases, `x₀ ≈ 1.46163`, lies in `(187/128, 47/32)`; `Γ(x₀) > 113/128`.
-    //! \param[in] numerator,power The bound `numerator / 2^power`. \return It.
-    [[nodiscard]] constexpr bigfloat dyadic_bound(std::int64_t numerator,
-                                                  std::int64_t power)
-    {
-      return bigfloat::from_parts(integer {numerator}, -power);
     }
   } // namespace detail
 
@@ -671,11 +995,73 @@ namespace algebraical::real {
     return ball::propagated(x, value, precision, detail::error_derivative(x));
   }
 
+  namespace detail {
+    //! \brief The ball of a value between two bounds: the value, and the larger distance to them as the radius.
+    //! \param[in] value The midpoint. \param[in] least,most The bounds. \return It.
+    [[nodiscard]] constexpr ball ball_between(const bigfloat& value,
+                                              const bigfloat& least,
+                                              const bigfloat& most)
+    {
+      bigfloat       radius {sub(most, value, radius_precision, rounding_mode::toward_positive)};
+      const bigfloat below  {sub(value, least, radius_precision, rounding_mode::toward_positive)};
+      if (radius < below) {
+        radius = below;
+      }
+      return ball {value, radius};
+    }
+
+    /*!
+     * \brief A ball of a function convex over `[low, high]` (Γ above 0, `ln |Γ|` between two poles), for a ball `[μ ±
+     *        r]` within: its largest value is at an end, and its least is at least `2 f(μ) − max(f(μ − r), f(μ + r))`
+     *        (convexity at μ, between the least's point and its reflection about μ, which lies in the ball too); each
+     *        rounded outward.
+     * \param[in] x The ball. \param[in] low,high Its bounds. \param[in] precision The midpoint's precision.
+     *            \param[in] logarithm Whether `ln |Γ|` (else Γ).
+     * \return It.
+     */
+    [[nodiscard]] constexpr ball convex_ball(const ball&     x,
+                                             const bigfloat& low,
+                                             const bigfloat& high,
+                                             std::size_t     precision,
+                                             bool            logarithm)
+    {
+      const std::size_t inner {precision + 16};
+      const auto        f     {[logarithm](const bigfloat& t, std::size_t p, rounding_mode mode) {
+                                 if (logarithm) {
+                                   return lgamma(t, p, mode);
+                                 }
+                                 return gamma(t, p, mode);
+                               }};
+      bigfloat          most  {f(low, inner, rounding_mode::toward_positive)};
+      const bigfloat    other {f(high, inner, rounding_mode::toward_positive)};
+      if (most < other) {
+        most = other;
+      }
+      const bigfloat    least {sub(times_power_of_two(f(x.midpoint(), inner, rounding_mode::toward_negative), 1), most,
+                                   inner, rounding_mode::toward_negative)};
+      return ball_between(f(x.midpoint(), precision, rounding_mode::nearest_even), least, most);
+    }
+
+    //! \brief Whether `[low, high]` meets a pole of Γ (0 or a negative integer): the largest pole at most `high`,
+    //! `min(⌊high⌋, 0)`, at least `low`. \param[in] low,high The bounds. \return Whether.
+    [[nodiscard]] constexpr bool meets_pole(const bigfloat& low,
+                                            const bigfloat& high)
+    {
+      if (bigfloat {} < low) {
+        return false;
+      }
+      integer pole {high.to_integer(rounding_mode::toward_negative)};
+      if (integer {} < pole) {
+        pole = integer {};
+      }
+      return !(exactly(pole) < low);
+    }
+  } // namespace detail
+
   /*!
-   * \brief The gamma function of a ball. Above 0, Γ is decreasing then increasing (its minimum, above 113/128, lies
-   *        between 187/128 and 47/32): the ball holds Γ at its ends rounded outward, and that minimum when it holds
-   *        the turning point. Below 0, the reflection `π / (sin(πa) Γ(1 − a))` in balls, indeterminate when the
-   *        ball meets a pole (a negative integer); a ball that holds 0 is indeterminate.
+   * \brief The gamma function of a ball: above 0, where it is convex, by \ref detail::convex_ball; below 0
+   *        the reflection `π / (sin(πa) Γ(1 − a))` in balls, indeterminate when the ball meets a pole (a negative
+   *        integer); a ball that holds 0 is indeterminate.
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
@@ -693,35 +1079,68 @@ namespace algebraical::real {
     }
     const std::size_t inner {precision + 16};
     const bigfloat    low   {x.lower(inner)};
-    if (!(bigfloat {} < low)) {
-      if (!(x.upper(inner) < bigfloat {})) { // the pole 0
-        return ball::indeterminate(precision);
-      }
-      const ball one {bigfloat {integer {1}}};
-      return div(ball::pi(inner), mul(sin(mul(ball::pi(inner), x, inner), inner), gamma(sub(one, x, inner), inner),
-                                      inner), precision);
+    if (bigfloat {} < low) {
+      return detail::convex_ball(x, low, x.upper(inner), precision, false);
     }
-    const bigfloat high  {x.upper(inner)};
-    const bigfloat value {gamma(x.midpoint(), precision)};
-    bigfloat       least {gamma(low, inner, rounding_mode::toward_negative)};
-    bigfloat       most  {gamma(high, inner, rounding_mode::toward_positive)};
-    if (!(detail::dyadic_bound(187, 7) < high)) { // decreasing
-      least = gamma(high, inner, rounding_mode::toward_negative);
-      most  = gamma(low, inner, rounding_mode::toward_positive);
+    if (!(x.upper(inner) < bigfloat {})) { // the pole 0
+      return ball::indeterminate(precision);
     }
-    else if (low < detail::dyadic_bound(47, 5)) { // the turning point inside, or near
-      const bigfloat other {gamma(low, inner, rounding_mode::toward_positive)};
-      least = detail::dyadic_bound(113, 7);
-      if (most < other) {
-        most = other;
-      }
+    const ball one {bigfloat {integer {1}}};
+    return div(ball::pi(inner), mul(sin(mul(ball::pi(inner), x, inner), inner), gamma(sub(one, x, inner), inner),
+                                    inner), precision);
+  }
+
+  /*!
+   * \brief `ln |Γ|` of a ball that meets no pole: convex between the poles (`ψ' > 0`), so \ref detail::convex_ball
+   *        bounds it. Indeterminate when the ball meets a pole.
+   * \param[in] x The ball. \param[in] precision The midpoint's precision.
+   * \return It.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr ball lgamma(const ball& x,
+                                      std::size_t precision)
+  {
+    if (!x.is_finite()) {
+      return ball::indeterminate(precision);
     }
-    bigfloat       radius {sub(most, value, radius_precision, rounding_mode::toward_positive)};
-    const bigfloat below  {sub(value, least, radius_precision, rounding_mode::toward_positive)};
-    if (radius < below) {
-      radius = below;
+    if (x.is_exact()) {
+      const bigfloat value {lgamma(x.midpoint(), precision)};
+      return ball::propagated(x, value, precision, bigfloat {});
     }
-    return ball {value, radius};
+    const std::size_t inner {precision + 16};
+    const bigfloat    low   {x.lower(inner)};
+    const bigfloat    high  {x.upper(inner)};
+    if (detail::meets_pole(low, high)) {
+      return ball::indeterminate(precision);
+    }
+    return detail::convex_ball(x, low, high, precision, true);
+  }
+
+  /*!
+   * \brief The digamma function of a ball: ψ increases between its poles, so the ball holds ψ at its ends rounded
+   *        outward; indeterminate when it meets a pole (0 or a negative integer).
+   * \param[in] x The ball. \param[in] precision The midpoint's precision.
+   * \return It.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr ball digamma(const ball& x,
+                                       std::size_t precision)
+  {
+    if (!x.is_finite()) {
+      return ball::indeterminate(precision);
+    }
+    if (x.is_exact()) {
+      const bigfloat value {digamma(x.midpoint(), precision)};
+      return ball::propagated(x, value, precision, bigfloat {});
+    }
+    const std::size_t inner {precision + 16};
+    const bigfloat    low   {x.lower(inner)};
+    const bigfloat    high  {x.upper(inner)};
+    if (detail::meets_pole(low, high)) {
+      return ball::indeterminate(precision);
+    }
+    return detail::ball_between(digamma(x.midpoint(), precision), digamma(low, inner, rounding_mode::toward_negative),
+                                digamma(high, inner, rounding_mode::toward_positive));
   }
 } // namespace algebraical::real
 
