@@ -175,6 +175,16 @@ TEST(poly_real_roots_balls)
   const auto  close    {real_roots(mignotte, opaque(10))};
   EXPECT_EQ(close.size(), std::size_t {3});
   EXPECT(close[0].value.precision() > 10 && close[1].value.precision() > 10 && close[2].value.precision() == 10);
+  // Abbott's refinement: 1/3 between the roots 1/4 and 1/2 of its own factor (no secant through two zeros), a
+  // dyadic root landing on a grid point (3/8), and irrational roots at 1000 bits.
+  const ipoly five    {ipoly {-1, 2} *ipoly {-1, 3} *ipoly {-1, 4} *ipoly {-3, 1}};
+  const auto  thirds  {real_roots(five, p)};
+  EXPECT(thirds.size() == 4 && holds(thirds[1].value, rational(1, 3)) && !thirds[1].value.is_exact());
+  const auto eighths  {real_roots(ipoly {-3, 8}, p)};
+  EXPECT(eighths.size() == 1 && eighths[0].value.is_exact() && holds(eighths[0].value, rational(3, 8)));
+  const auto     deep {real_roots(ipoly {1, 0, -10, 0, 1}, opaque(1000))};
+  const bigfloat sum  {sqrt(bigfloat {integer {2}, 1100}, 1100) + sqrt(bigfloat {integer {3}, 1100}, 1100)};
+  EXPECT(deep.size() == 4 && deep[3].value.contains(sum) && deep[3].value.radius() < bigfloat::from_parts(integer {1}, -990, 53));
   // Negative irrational roots and repeated ones over Q: (x + 1/3)^2 (x^2 − 3).
   const qpoly q  {qpoly {rational(1, 3), rational {1}} *qpoly {rational(1, 3), rational {1}} *
                   qpoly {rational {-3}, rational {0}, rational {1}}};

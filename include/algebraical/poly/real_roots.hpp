@@ -60,6 +60,7 @@ namespace algebraical {
       bool          exact;     //!< Whether the root is `c·2^e`.
       int           left_sign; //!< The factor's sign between the lower end and the root (not read when exact).
       std::size_t   factor;    //!< The index of the factor in the square-free decomposition.
+      std::size_t   grid;      //!< `j` of the refinement's grid of `2^j` cells, squared on a good guess.
     };
 
     //! \brief `m · 2^e` as a rational. \param[in] m The numerator. \param[in] e The exponent. \return It.
@@ -88,13 +89,14 @@ namespace algebraical {
     }
 
     /*!
-     * \brief The sign of `f(c·2^e)`, exactly: Horner's rule on `2^(d·n) f(c / 2^d)` for a negative exponent.
+     * \brief The value `f(c·2^e)`, exactly, scaled by `2^(d·n)` for a negative exponent `e = −d` (so that values at
+     *        one exponent compare): Horner's rule on `2^(d·n) f(c / 2^d)`.
      * \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point `c·2^e`.
-     * \return −1, 0 or 1.
+     * \return The value, scaled.
      */
-    [[nodiscard]] constexpr int sign_at(const integer_coefficients& f,
-                                        const integer&              c,
-                                        std::int64_t                e)
+    [[nodiscard]] constexpr integer value_at(const integer_coefficients& f,
+                                             const integer&              c,
+                                             std::int64_t                e)
     {
       const std::size_t n     {f.size() - 1};
       integer           value {f[n]};
@@ -103,13 +105,22 @@ namespace algebraical {
         for (std::size_t i {n}; i > 0; --i) {
           value = value * x + f[i - 1];
         }
-        return value.sign();
+        return value;
       }
       const auto d {static_cast<std::size_t>(-e)};
       for (std::size_t i {n}; i > 0; --i) {
         value = value * c + (f[i - 1] << (d * (n - i + 1)));
       }
-      return value.sign();
+      return value;
+    }
+
+    //! \brief The sign of `f(c·2^e)`. \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point
+    //!        `c·2^e`. \return −1, 0 or 1.
+    [[nodiscard]] constexpr int sign_at(const integer_coefficients& f,
+                                        const integer&              c,
+                                        std::int64_t                e)
+    {
+      return value_at(f, c, e).sign();
     }
 
     /*!
@@ -188,7 +199,7 @@ namespace algebraical {
           if (negative) {
             c = -(c + integer {1});
           }
-          out.push_back({.c = std::move(c), .e = scale - current.k, .exact = false, .left_sign = 0, .factor = factor});
+          out.push_back({.c = std::move(c), .e = scale - current.k, .exact = false, .left_sign = 0, .factor = factor, .grid = 2});
         }
         else if (count > 1) {
           const std::size_t    n    {current.q.size() - 1};
@@ -205,7 +216,7 @@ namespace algebraical {
               middle = -middle;
             }
             out.push_back({.c      = std::move(middle), .e = scale - current.k - 1, .exact = true, .left_sign = 0,
-                           .factor = factor});
+                           .factor = factor, .grid = 2});
             right.erase(right.begin());
           }
           pending.push_back({.q = std::move(right), .c = twice + integer {1}, .k = current.k + 1});
@@ -225,7 +236,7 @@ namespace algebraical {
                                        std::vector<isolated_root>& out)
     {
       if (f.front().is_zero()) {
-        out.push_back({.c = integer {}, .e = 0, .exact = true, .left_sign = 0, .factor = factor});
+        out.push_back({.c = integer {}, .e = 0, .exact = true, .left_sign = 0, .factor = factor, .grid = 2});
         f.erase(f.begin());
       }
       const std::size_t n {f.size() - 1};
@@ -280,6 +291,80 @@ namespace algebraical {
       const rational low   {lower_end(a)};
       const rational other {lower_end(b)};
       return low < other || (low == other && a.exact);
+    }
+
+    /*!
+     * \brief One step of Abbott's quadratic interval refinement: the secant through the ends guesses the cell of a
+     *        grid of `N = 2^j` cells that holds the root; when the signs at the cell's ends confirm it, the interval
+     *        shrinks to it and `N` is squared, otherwise `N` is square-rooted and the interval bisected.
+     * \param[in] f The root's factor. \param[in,out] r The root, not exact.
+     */
+    constexpr void refine(const integer_coefficients& f,
+                          isolated_root&              r)
+    {
+      const integer low         {value_at(f, r.c, r.e)};
+      const integer high        {value_at(f, r.c + integer {1}, r.e)};
+      integer       numerator   {low << r.grid};
+      integer       denominator {low - high};
+      if (denominator.is_negative()) {
+        numerator   = -numerator;
+        denominator = -denominator;
+      }
+      // Both ends roots of the factor (around this root, between two others): no secant.
+      if (!denominator.is_zero()) {
+        const integer      cells {integer {1} << r.grid};
+        const integer      base  {r.c << r.grid};
+        const std::int64_t e     {r.e - static_cast<std::int64_t>(r.grid)};
+        // The nearest grid point to the secant's root, kept inside so that both its neighbours are grid points.
+        integer k                {((numerator << 1U) + denominator) / (denominator << 1U)};
+        if (k.is_zero()) {
+          k = integer {1};
+        }
+        else if (k == cells) {
+          k -= integer {1};
+        }
+        // The factor's sign at grid point i: the ends' are known, and an end may be another root.
+        const auto sign = [&](const integer& i) {
+                            if (i.is_zero()) {
+                              return r.left_sign;
+                            }
+                            if (i == cells) {
+                              return -r.left_sign;
+                            }
+                            return sign_at(f, base + i, e);
+                          };
+        const int at  {sign(k)};
+        // The root lies above k when the sign there is the lower end's: then in (k, k + 1) unless k + 1 has it too.
+        integer other {k};
+        if (at == r.left_sign) {
+          other += integer {1};
+        }
+        else {
+          other -= integer {1};
+        }
+        const int     beyond {sign(other)};
+        if (at == 0 || beyond == 0 || beyond != at) {
+          r.e    = e;
+          r.grid = std::min(2 * r.grid, std::size_t {1} << 20U);
+          if (at == 0) {
+            r.c     = base + k;
+            r.exact = true;
+          }
+          else if (beyond == 0) {
+            r.c     = base + other;
+            r.exact = true;
+          }
+          else if (other < k) {
+            r.c = base + other;
+          }
+          else {
+            r.c = base + k;
+          }
+          return;
+        }
+      }
+      r.grid = std::max(r.grid / 2, std::size_t {1});
+      bisect(f, r);
     }
 
     /*!
@@ -360,8 +445,9 @@ namespace algebraical {
     }
 
     /*!
-     * \brief A ball of `p` bits around an isolated root: its interval bisected until it excludes 0 and its half-width
-     *        is at most `2^(−p − 2)` of the root's magnitude, the midpoint then rounded to `p` bits.
+     * \brief A ball of `p` bits around an isolated root: its interval refined (Abbott's quadratic refinement) until it
+     *        excludes 0 and its half-width is at most `2^(−p − 2)` of the root's magnitude, the midpoint then rounded
+     *        to `p` bits.
      * \param[in] f The root's factor. \param[in,out] r The root, refined. \param[in] precision `p`.
      * \return The ball.
      */
@@ -382,7 +468,7 @@ namespace algebraical {
                                                                                  real::radius_precision)};
           return add(middle, half, precision);
         }
-        bisect(f, r);
+        refine(f, r);
       }
       return real::ball {dyadic(r.c, r.e), precision};
     }

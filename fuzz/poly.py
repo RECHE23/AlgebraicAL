@@ -483,7 +483,7 @@ def make_case(rng):
         a = real_roots_poly(rng, ring)
         return f"realroots {name} {write(ring, a)}", RealRoots(ring, a)
     if op == "realballs":
-        a, bits = real_roots_poly(rng, ring), rng.choice([2, 10, 53, 100, 300])
+        a, bits = real_roots_poly(rng, ring), rng.choice([2, 10, 53, 100, 300, 1000, 3000])
         return f"realballs {name} {write(ring, a)} {bits}", RealRoots(ring, a, bits)
     if op == "roots":
         a = factor_poly(rng, ring)
