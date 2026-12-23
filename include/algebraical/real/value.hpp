@@ -875,13 +875,14 @@ namespace algebraical::real {
                               const bigfloat& b,
                               rounding_mode   mode)
     {
-      // Below `cut`, three bits under the result's last place (the sum loses at most one leading bit to
-      // cancellation, b being that far below a), b's bits only matter as a sticky bit.
+      // Below `cut`, three bits under the result's last place, b's bits only matter as a sticky bit, provided that
+      // b's leading bit lies two places below a's: then |a ± b| > |a| / 2, so that the sum loses at most one leading
+      // bit to cancellation. Otherwise (b's leading bit next to a's, with a long mantissa) the sum is exact.
       const std::int64_t below {detail::top(a.scaled()) - detail::signed_bits(precision_) - 3};
       const std::int64_t cut   {std::min(a.exponent_, below)};
       std::int64_t       low   {cut - 1};
       integer            mb    {1};
-      if (b.exponent_ >= cut) {
+      if (b.exponent_ >= cut || detail::top(b.scaled()) + 2 > detail::top(a.scaled())) {
         low = std::min(a.exponent_, b.exponent_);
         mb  = b.magnitude_ << static_cast<std::size_t>(b.exponent_ - low);
       }

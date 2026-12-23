@@ -179,6 +179,14 @@ TEST(real_value_arithmetic)
   EXPECT(add(a, tiny, 10, rounding_mode::toward_positive) == bigfloat::from_parts(integer {897}, -7, 10));
   EXPECT(add(a, -tiny, 10, rounding_mode::toward_negative) == bigfloat::from_parts(integer {895}, -7, 10));
   EXPECT(add(tiny, a, 10) == a);
+  // A deep cancellation: 1 − (1 − 437 · 2^−243), b longer than the precision and next to a, is exact, b's low bits
+  // the whole result (they were once taken for a sticky bit).
+  const bigfloat one  {integer {1}};
+  const bigfloat near {sub(one, bigfloat::from_parts(integer {437}, -243, 9), 243)};
+  for (const rounding_mode mode : modes) {
+    EXPECT(sub(one, near, 224, mode) == bigfloat::from_parts(integer {437}, -243, 9));
+    EXPECT(add(-near, one, 9, mode) == bigfloat::from_parts(integer {437}, -243, 9));
+  }
 }
 
 TEST(real_value_specials)
