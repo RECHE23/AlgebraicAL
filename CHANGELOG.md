@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.9 — 2026-12-23
+
 ### Added
 
 - **The elementary functions of `bigfloat`** (`real/functions.hpp`): `pi`, `log_two`, `exp` and `log`, correctly
