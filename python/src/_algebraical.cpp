@@ -1226,6 +1226,15 @@ namespace {
   {
     return translated([&] {
                         const rounding_mode r {mode_of(mode)};
+                        // The operands read while the GIL is held: a long computation releases it.
+                        bigfloat a {};
+                        bigfloat b {};
+                        if (x != Py_None) {
+                          a = real_of(x);
+                        }
+                        if (y != Py_None) {
+                          b = real_of(y);
+                        }
                         return real_tuple(computed(precision > heavy_precision, [&] {
                                                      if (name == "pi") {
                                                        return algebraical::real::pi(precision, r);
@@ -1233,18 +1242,17 @@ namespace {
                                                      if (name == "log_two") {
                                                        return algebraical::real::log_two(precision, r);
                                                      }
-                                                     const bigfloat a {real_of(x)};
                                                      if (name == "add") {
-                                                       return add(a, real_of(y), precision, r);
+                                                       return add(a, b, precision, r);
                                                      }
                                                      if (name == "sub") {
-                                                       return sub(a, real_of(y), precision, r);
+                                                       return sub(a, b, precision, r);
                                                      }
                                                      if (name == "mul") {
-                                                       return mul(a, real_of(y), precision, r);
+                                                       return mul(a, b, precision, r);
                                                      }
                                                      if (name == "div") {
-                                                       return div(a, real_of(y), precision, r);
+                                                       return div(a, b, precision, r);
                                                      }
                                                      return real_function(name, a, precision, r);
                                                    }));
@@ -1374,6 +1382,15 @@ namespace {
                     PyObject*          y)
   {
     return translated([&] {
+                        // The operands read while the GIL is held: a long computation releases it.
+                        ball a {};
+                        ball b {};
+                        if (x != Py_None) {
+                          a = ball_of(x);
+                        }
+                        if (y != Py_None) {
+                          b = ball_of(y);
+                        }
                         return ball_tuple(computed(precision > heavy_precision, [&] {
                                                      if (name == "pi") {
                                                        return ball::pi(precision);
@@ -1381,18 +1398,17 @@ namespace {
                                                      if (name == "log_two") {
                                                        return ball::log_two(precision);
                                                      }
-                                                     const ball a {ball_of(x)};
                                                      if (name == "add") {
-                                                       return add(a, ball_of(y), precision);
+                                                       return add(a, b, precision);
                                                      }
                                                      if (name == "sub") {
-                                                       return sub(a, ball_of(y), precision);
+                                                       return sub(a, b, precision);
                                                      }
                                                      if (name == "mul") {
-                                                       return mul(a, ball_of(y), precision);
+                                                       return mul(a, b, precision);
                                                      }
                                                      if (name == "div") {
-                                                       return div(a, ball_of(y), precision);
+                                                       return div(a, b, precision);
                                                      }
                                                      return ball_function(name, a, precision);
                                                    }));
@@ -1464,6 +1480,113 @@ namespace {
                                        });
                       });
   }
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // Real algebraic numbers. One crosses as (minimal polynomial's coefficients, (p, q) lower end, (r, s) upper end), the
+  // ends equal for a rational; the Python module algebraical.algebraic wraps it in RealAlgebraic.
+  // ------------------------------------------------------------------------------------------------------------------
+
+  using algebraical::real_algebraic;
+
+  real_algebraic algebraic_of(PyObject* value)
+  {
+    constexpr Py_ssize_t fields {3};
+    if (PyTuple_Check(value) == 0 || PyTuple_Size(value) != fields) {
+      throw sb::cast_error {"algebraic: expected (coefficients, lower, upper), got " + sb::py_type_name(value)};
+    }
+    const auto ratio = [](PyObject* pair) {
+                         if (PyTuple_Check(pair) == 0 || PyTuple_Size(pair) != 2) {
+                           throw sb::cast_error {"algebraic: expected (p, q), got " + sb::py_type_name(pair)};
+                         }
+                         return from_terms(sb::caster<integer>::from_python(PyTuple_GetItem(pair, 0)),
+                                           sb::caster<integer>::from_python(PyTuple_GetItem(pair, 1)));
+                       };
+    return real_algebraic::from_interval(integer_ring::read(PyTuple_GetItem(value, 0), integer {}),
+                                         ratio(PyTuple_GetItem(value, 1)), ratio(PyTuple_GetItem(value, 2)));
+  }
+
+  PyObject* algebraic_tuple(const real_algebraic& x)
+  {
+    return tuple_of(owned {coefficients_of<integer_ring>(x.minimal_polynomial())}, owned {terms_of(x.lower())},
+                    owned {terms_of(x.upper())});
+  }
+
+  // The distinct real roots of an integer (ring 0) or rational (ring 1) polynomial, increasing.
+  PyObject* algebraic_roots(int       ring,
+                            PyObject* a)
+  {
+    return translated([&] {
+                        if (ring == 0) {
+                          const auto x {integer_ring::read(a, integer {})};
+                          return list_of(computed(true, [&] { return real_algebraic::roots(x); }), algebraic_tuple);
+                        }
+                        const auto x {rational_ring::read(a, integer {})};
+                        return list_of(computed(true, [&] { return real_algebraic::roots(x); }), algebraic_tuple);
+                      });
+  }
+
+  // add, sub, mul, div (x and y), neg, inv (x alone).
+  PyObject* algebraic_op(const std::string& name,
+                         PyObject*          x,
+                         PyObject*          y)
+  {
+    return translated([&] {
+                        // Both read while the GIL is held: the computation releases it.
+                        const real_algebraic a {algebraic_of(x)};
+                        real_algebraic       b {};
+                        if (y != Py_None) {
+                          b = algebraic_of(y);
+                        }
+                        return algebraic_tuple(computed(true, [&] {
+                                                          if (name == "neg") {
+                                                            return -a;
+                                                          }
+                                                          if (name == "inv") {
+                                                            return a.reciprocal();
+                                                          }
+                                                          if (name == "add") {
+                                                            return a + b;
+                                                          }
+                                                          if (name == "sub") {
+                                                            return a - b;
+                                                          }
+                                                          if (name == "mul") {
+                                                            return a * b;
+                                                          }
+                                                          if (name == "div") {
+                                                            return a / b;
+                                                          }
+                                                          throw std::invalid_argument {"algebraic: unknown operation " +
+                                                                                       name};
+                                                        }));
+                      });
+  }
+
+  int algebraic_compare(PyObject* x,
+                        PyObject* y)
+  {
+    return translated([&] {
+                        const auto order {algebraic_of(x) <=> algebraic_of(y)};
+                        return static_cast<int>(order > 0) - static_cast<int>(order < 0);
+                      });
+  }
+
+  PyObject* algebraic_ball(PyObject*   x,
+                           std::size_t precision)
+  {
+    return translated([&] { return ball_tuple(algebraic_of(x).to_ball(precision)); });
+  }
+
+  std::string algebraic_text(PyObject*   x,
+                             std::size_t digits)
+  {
+    return translated([&] { return algebraic_of(x).to_string(digits); });
+  }
+
+  double algebraic_double(PyObject* x)
+  {
+    return translated([&] { return algebraic_of(x).to_double(); });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -1514,6 +1637,14 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                       sb::arg("ring"), sb::arg("modulus"), sb::arg("a"), sb::arg("full"));
   m.def<&poly_roots>("poly_roots", "poly_roots(ring, modulus, a) -> list[(root, int)]", sb::arg("ring"),
                      sb::arg("modulus"), sb::arg("a"));
+  m.def<&algebraic_roots>("algebraic_roots", "algebraic_roots(ring, a) -> list", sb::arg("ring"), sb::arg("a"));
+  m.def<&algebraic_op>("algebraic_op", "algebraic_op(name, x, y) -> algebraic", sb::arg("name"), sb::arg("x"),
+                       sb::arg("y"));
+  m.def<&algebraic_compare>("algebraic_compare", "algebraic_compare(x, y) -> int", sb::arg("x"), sb::arg("y"));
+  m.def<&algebraic_ball>("algebraic_ball", "algebraic_ball(x, precision) -> ball", sb::arg("x"),
+                         sb::arg("precision"));
+  m.def<&algebraic_text>("algebraic_text", "algebraic_text(x, digits) -> str", sb::arg("x"), sb::arg("digits"));
+  m.def<&algebraic_double>("algebraic_double", "algebraic_double(x) -> float", sb::arg("x"));
   m.def<&poly_real_roots>("poly_real_roots", "poly_real_roots(ring, a, precision) -> list", sb::arg("ring"),
                           sb::arg("a"), sb::arg("precision"));
   m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),

@@ -28,7 +28,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
-| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls in |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real algebraic numbers in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, midpoint-radius balls; done |
 
@@ -196,6 +196,9 @@ In `algebraical`:
 - **Real roots:** `real_root_intervals` isolates the real roots of a polynomial over Z or Q in disjoint intervals
   with dyadic ends (Descartes's rule of signs on bisected intervals, each square-free part apart), and `real_roots`
   encloses each in a `real::ball` of a chosen precision, with more bits where roots lie closer than it resolves.
+- **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
+  held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
+  operations (by resultants), and conversions to a ball, a `double` and text.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;
@@ -310,6 +313,16 @@ pi(100)                                       # BigFloat('3.14159265358979323846
 exp(BigFloat(1), 60, "toward_negative")       # e rounded down to 60 bits
 third = Ball(Fraction(1, 3), precision=64)
 (third + third + third).contains(1)           # True: 1 lies in the ball
+```
+
+`algebraical.algebraic` holds `RealAlgebraic`, exact real algebraic numbers:
+
+```python
+from algebraical.algebraic import RealAlgebraic
+
+two, three = RealAlgebraic.roots([-2, 0, 1])[1], RealAlgebraic.roots([-3, 0, 1])[1]   # √2, √3
+(two + three).minimal_polynomial              # [1, 0, -10, 0, 1]
+(two + three) * (three - two) == 1            # True
 ```
 
 `factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the

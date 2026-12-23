@@ -286,6 +286,20 @@ bits until they part, as Arb's root isolation raises its working precision, so t
 fuzzer checks the intervals and balls against SymPy's count and multiplicities and Sturm's count on each, on
 products of nearby linear factors and on Mignotte's polynomials, whose two roots lie a hair apart.
 
+A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
+irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
+an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial
+come from its factorisation, a linear factor's root rational and the others' isolated. Two numbers compare by refining
+their intervals until they part; two roots of one polynomial are one when their intervals meet, for intervals of the
+dyadic grid are nested or disjoint, and each holds one root of the polynomial alone. The sum and the product of two irrationals are roots of `res_y(f(y), g(x − y))` and
+`res_y(f(y), y^n g(x / y))`, each interpolated from its `m·n + 1` values at `x = 0, 1, …` (resultants of integer
+polynomials), then factored; the result is the one root of a factor that the sum or product of the operands'
+intervals meets, the intervals refined until one candidate is left. A rational operand needs no resultant: `x + r`
+is a root of `f(x − r)`, `r·x` of `f(x / r)` and `1 / x` of `x^n f(1 / x)`, irreducible with `f`. The fuzzer checks
+sums, differences, products, quotients and comparisons against SymPy's roots evaluated to 120 digits: the minimal
+polynomial irreducible, primitive, with one root in the result's ball, which holds the value. One function, not a
+template, selects the root for every operation (an enumeration names it), so that its branches are covered once.
+
 ### `matrix`
 
 `matrix<R>` is dense, its entries row by row in one vector beside the ring's context, as for `polynomial<R>`: even an
@@ -459,11 +473,12 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: real algebraic numbers (a root as its minimal polynomial and an isolating interval: comparison,
-   arithmetic by resultants), then the continued fraction variant of the isolation (the dense type, Kronecker's substitution, division and pseudo-division, the
+2. `poly`: the continued fraction variant of the isolation, roots and powers of real algebraic numbers, then
+   complex roots (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
-   isolation (Descartes, VCA) with Abbott's quadratic refinement are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
+   isolation (Descartes, VCA) with Abbott's quadratic refinement, and real algebraic numbers with exact comparison
+   and arithmetic by resultants are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic

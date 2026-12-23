@@ -116,6 +116,11 @@ class TestBigFloat(unittest.TestCase):
         self.assertTrue(real.log(-1).is_nan() and real.asin(2).is_nan() and real.log(0) == BigFloat("-inf"))
         with self.assertRaises(OverflowError):
             real.exp(BigFloat(2 ** 62))
+        # Past 4096 bits the computation runs without the GIL, its operands read before.
+        self.assertEqual(real.rounded(real.add(BigFloat(1), BigFloat(Fraction(1, 3), 5000), 5000), 10),
+                         BigFloat(Fraction(4, 3), 10))
+        self.assertTrue(real.exp(Ball(1, precision=5000)).contains(real.exp(1, 5100)))
+        self.assertTrue((Ball(1, precision=5000) / Ball(3, precision=5000)).contains(Fraction(1, 3)))
 
 
 class TestBall(unittest.TestCase):

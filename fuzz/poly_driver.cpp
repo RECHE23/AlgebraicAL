@@ -23,6 +23,10 @@
 //                                               ` ; `, increasing; `none` when there is none (Z and Q)
 //   realballs R a P                             each root's ball of P bits as midpoint,radius^multiplicity (both
 //                                               rationals), increasing; `none` when there is none (Z and Q)
+//   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
+//                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
+//                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
+//                                               midpoint,radius), or cmp (−1, 0 or 1)
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -247,8 +251,44 @@ namespace {
     throw std::invalid_argument {"unknown operation"};
   }
 
+  // The alg operation: two real algebraic numbers and their sum, difference, product, quotient or order.
+  std::string algebraic(const std::vector<std::string>& f)
+  {
+    using algebraical::real_algebraic;
+    const integers       ring {};
+    const real_algebraic x    {real_algebraic::roots(parse(ring, f.at(2))).at(std::stoul(f.at(3)))};
+    const real_algebraic y    {real_algebraic::roots(parse(ring, f.at(4))).at(std::stoul(f.at(5)))};
+    const std::string&   op   {f.at(1)};
+    if (op == "cmp") {
+      const auto order {x <=> y};
+      return order < 0 ? "-1" : (order > 0 ? "1" : "0");
+    }
+    real_algebraic out {};
+    if (op == "add") {
+      out = x + y;
+    }
+    else if (op == "sub") {
+      out = x - y;
+    }
+    else if (op == "mul") {
+      out = x * y;
+    }
+    else if (op == "div") {
+      out = x / y;
+    }
+    else {
+      throw std::invalid_argument {"unknown operation"};
+    }
+    const algebraical::real::ball b {out.to_ball(200)};
+    return print<integers>(out.minimal_polynomial()) + " ; " + b.midpoint().to_rational().to_string() + "," +
+           b.radius().to_rational().to_string();
+  }
+
   std::string answer(const std::vector<std::string>& f)
   {
+    if (f.at(0) == "alg") {
+      return algebraic(f);
+    }
     const std::string& ring {f.at(1)};
     if (ring == "Z") {
       return answer(integers {}, f);

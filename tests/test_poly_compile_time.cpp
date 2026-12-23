@@ -64,6 +64,16 @@ namespace {
            !balls[1].value.contains(algebraical::real::bigfloat {0.7071});
   }
 
+  // √2 from its minimal polynomial and an interval (roots() factors, past Clang's limit of constant evaluation):
+  // ordered against rationals, negated, and shifted by 1/2 to a root of 4x^2 − 4x − 7.
+  constexpr bool algebraic_numbers()
+  {
+    using algebraical::real_algebraic;
+    const real_algebraic two {real_algebraic::from_interval(ipoly {-2, 0, 1}, rational {1}, rational {2})};
+    return rational(7, 5) < two && two < rational(3, 2) && (-two).sign() == -1 &&
+           (two + real_algebraic {rational(1, 2)}).minimal_polynomial() == ipoly {-7, -4, 4};
+  }
+
   // A square-free decomposition over Q and irreducibility modulo 2.
   constexpr bool square_free()
   {
@@ -93,6 +103,7 @@ namespace {
   static_assert(square_free());
   static_assert(root_finding());
   static_assert(real_root_isolation());
+  static_assert(algebraic_numbers());
   static_assert(zassenhaus());
 } // namespace
 
@@ -104,5 +115,6 @@ TEST(poly_compile_time)
   EXPECT(square_free());
   EXPECT(root_finding());
   EXPECT(real_root_isolation());
+  EXPECT(algebraic_numbers());
   EXPECT(zassenhaus());
 }

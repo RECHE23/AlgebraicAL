@@ -9,14 +9,25 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Added
 
+- **Real algebraic numbers** (`poly/algebraic.hpp`): `real_algebraic`, a rational or an irrational root of an
+  irreducible integer polynomial held by an isolating interval. `real_algebraic::roots` gives the distinct real roots
+  of a polynomial over Z or Q; comparison is exact; the sum and the product of two irrationals come from resultants
+  (interpolated, then factored), with a rational operand from a substitution; `reciprocal`, quotients, negation;
+  `to_ball`, `to_double`, `to_string`; `from_interval` rebuilds one from its minimal polynomial and interval. Python:
+  `algebraical.algebraic.RealAlgebraic`, with the operators, the comparisons and a hash consistent with `Fraction`'s.
+  Fuzzed against SymPy's roots evaluated to 120 digits.
 - **The real roots of a polynomial over Z or Q** (`poly/real_roots.hpp`): `real_root_intervals` isolates them in
   increasing, disjoint intervals with dyadic ends, each with its multiplicity, by Descartes's rule of signs on bisected
   intervals (Vincent, Collins and Akritas) on each part of the square-free decomposition; `real_roots` encloses each
   in a `real::ball` of a chosen precision by Abbott's quadratic interval refinement, two balls that meet taking more
-  bits until they part. Python:
-  `poly.real_roots(a)` gives the intervals as `Fraction` pairs, `poly.real_roots(a, precision)` the balls as
-  `algebraical.real.Ball`. Tested on Wilkinson's and Mignotte's polynomials and during compilation; fuzzed against
+  bits until they part. Python: `poly.real_roots(a)` gives the intervals as `Fraction` pairs,
+  `poly.real_roots(a, precision)` the balls as `algebraical.real.Ball`. Tested on Wilkinson's and Mignotte's polynomials and during compilation; fuzzed against
   SymPy's counts and Sturm's sequences.
+
+### Fixed
+
+- **Python: `algebraical.real` past 4096 bits read its operands without holding the GIL** (the computation releases
+  it), which could crash the interpreter; the operands are now read before.
 
 ## 2026.12.9 — 2026-12-23
 

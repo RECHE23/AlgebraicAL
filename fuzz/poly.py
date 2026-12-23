@@ -297,6 +297,80 @@ class RealRoots:
         return True
 
 
+class Algebraic:
+    """A check of an operation on real algebraic numbers against SymPy: α and β are SymPy's real roots (CRootOf),
+    evaluated to 120 digits. A sum, difference, product or quotient must come with a primitive, irreducible minimal
+    polynomial (positive leading coefficient) that has exactly one root in the returned ball (Sturm's count), and the
+    ball must hold α O β to within 10^-100 of its magnitude; an order must agree with the values (equal only when the
+    operands are one root); a quotient by zero raises."""
+
+    def __init__(self, op, a, i, b, j):
+        self.op, self.a, self.i, self.b, self.j = op, a, i, b, j
+
+    def __str__(self):
+        return f"root {self.i} of {self.a} {self.op} root {self.j} of {self.b}"
+
+    @staticmethod
+    def root(p, k):
+        x = sympy.Symbol("x")
+        return sympy.Poly(list(reversed(p)), x).sqf_part().real_roots()[k]
+
+    def matches(self, got):
+        alpha, beta = self.root(self.a, self.i), self.root(self.b, self.j)
+        va, vb = alpha.evalf(120), beta.evalf(120)
+        if self.op == "cmp":
+            if (self.a, self.i) == (self.b, self.j) or sympy.simplify(alpha - beta) == 0:
+                return got == "0"
+            return got == ("-1" if va < vb else "1")
+        if self.op == "div" and vb == 0:
+            return got == "error: domain"
+        expected = {"add": va + vb, "sub": va - vb, "mul": va * vb, "div": va / vb if vb != 0 else 0}[self.op]
+        if " ; " not in got:
+            return False
+        poly_text, ball_text = got.split(" ; ")
+        coefficients = [int(c) for c in poly_text.split(",")]
+        mid, rad = (Fraction(t) for t in ball_text.split(","))
+        x = sympy.Symbol("x")
+        f = sympy.Poly(list(reversed(coefficients)), x)
+        _, factors = f.factor_list()
+        if coefficients[-1] <= 0 or math.gcd(*coefficients) != 1 or len(factors) != 1 or factors[0][1] != 1:
+            return False
+        if f.count_roots(mid - rad, mid + rad) != 1:
+            return False
+        slack = abs(sympy.Float(expected, 120)) * sympy.Float(10, 120) ** -100 + sympy.Float(10, 120) ** -110
+        return abs(sympy.Rational(mid.numerator, mid.denominator) - expected) <= \
+            sympy.Rational(rad.numerator, rad.denominator) + slack
+
+
+def algebraic_poly(rng):
+    """A polynomial with a real root: x^k − c, a product of small linear and quadratic factors, or a random cubic
+    times x^2 − c; degree at most 4."""
+    choice = rng.randrange(3)
+    if choice == 0:
+        k = rng.choice([2, 2, 3, 4])
+        return [-rng.choice([2, 3, 5, 6, 7, 10, 12])] + [0] * (k - 1) + [rng.choice([1, 1, 2, 3])]
+    if choice == 1:
+        out = [rng.randrange(-5, 6), rng.choice([1, 2, 3])]
+        if rng.randrange(2):
+            out = mul(Ring("Z"), out, [-rng.choice([2, 3, 5]), 0, 1])
+        return out
+    return mul(Ring("Z"), [rng.randrange(-3, 4) or 1, rng.randrange(-3, 4)], [-rng.choice([2, 3, 7]), 0, 1])
+
+
+def algebraic_case(rng):
+    op = rng.choice(["add", "sub", "mul", "div", "cmp"])
+    a = algebraic_poly(rng)
+    b = a if rng.randrange(5) == 0 else algebraic_poly(rng)
+    x = sympy.Symbol("x")
+    count_a = len(sympy.Poly(list(reversed(a)), x).sqf_part().real_roots())
+    count_b = len(sympy.Poly(list(reversed(b)), x).sqf_part().real_roots())
+    i, j = rng.randrange(count_a), rng.randrange(count_b)
+    if b is a and rng.randrange(2):
+        j = i
+    line = f"alg {op} {','.join(map(str, a))} {i} {','.join(map(str, b))} {j}"
+    return line, Algebraic(op, a, i, b, j)
+
+
 def floor_log2(x):
     """⌊log2 x⌋ of a positive Fraction."""
     e = x.numerator.bit_length() - x.denominator.bit_length()
@@ -468,6 +542,8 @@ def parse(ring, part):
 
 
 def make_case(rng):
+    if rng.randrange(20) == 0:
+        return algebraic_case(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs"])
@@ -591,7 +667,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots)) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, Algebraic)) else got == expected):
                 print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")
