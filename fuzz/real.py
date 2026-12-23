@@ -8,7 +8,10 @@ precisions of 1 to 300 bits, exponents far apart (the sum's sticky bit), exact c
 (values one bit past the precision, half-integers), the special values, rationals with odd and power-of-two
 denominators, decimal text with and without point and exponent (exponents far out read through Ziv's loop, checked by
 their round trip), doubles of every kind (subnormal, near the overflow, ties between two doubles), and exponents near
-±2^61 for the range errors.
+±2^61 for the range errors. The elementary functions are checked against mpmath past the precision, bracketed, and
+rounded by each mode; the balls by containment (exact values of the four operations at the operands' corners and
+midpoints, mpmath's bounds of the functions at the ends, the midpoint and an interior point of the argument's ball),
+the radius of an exact operand, and indeterminate answers only where a pole or a domain's edge allows them.
 
 The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
 then exits with status 1:
@@ -24,9 +27,10 @@ import sys
 from fractions import Fraction
 
 try:
+    import mpmath
     from mpmath import libmp
 except ImportError:  # mpmath is optional: the exact reference stands alone
-    libmp = None
+    mpmath = libmp = None
 
 MODES = ["ne", "na", "tz", "tp", "tn", "az"]
 LIMIT = 2 ** 61
@@ -522,7 +526,142 @@ def transcendental_case(rng, p, mode):
     return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
 
 
+BALL_UNARY = ("sqrt", "exp", "log", "sin", "cos", "tan", "atan", "asin", "acos", "sinh", "cosh", "tanh", "asinh",
+              "acosh", "atanh")
+BALL_BINARY = ("add", "sub", "mul", "div")
+
+
+def dyadic(q):
+    """A dyadic Fraction as (sign, mantissa, exponent) for mpmath."""
+    den = q.denominator
+    assert den & (den - 1) == 0
+    return libmp.from_man_exp(q.numerator, -(den.bit_length() - 1))
+
+
+def ball_operand(rng, f=None):
+    """A midpoint and a radius of at most 32 bits: 0, far below the midpoint, or near its size."""
+    bits = rng.choice([1, 8, 53, 100])
+    neg = rng.random() < (0.1 if f in ("log", "sqrt", "acosh") else 0.5)
+    shift = rng.randint(-6, 6)
+    if f in ("asin", "acos", "atanh"):
+        shift = rng.randint(-6, 0)
+    elif f == "acosh":
+        shift = rng.randint(1, 6)
+    mid = zero(False) if rng.random() < 0.04 else fin(neg, mantissa(rng, bits), -bits + shift)
+    roll = rng.random()
+    if roll < 0.3:
+        return mid, zero(False)
+    lead = mid[2].bit_length() + mid[3] - 1 if mid[0] == "fin" else 0
+    below = rng.randint(1, 120) if roll < 0.85 else rng.randint(-2, 3)
+    return mid, fin(False, mantissa(rng, rng.choice([1, 8, 32])), lead - below - 32)
+
+
+def ball_case(rng):
+    p = precision(rng)
+    if rng.random() < 0.3:
+        f = rng.choice(BALL_BINARY)
+        x, y = ball_operand(rng), ball_operand(rng)
+        return f"ball {f} {p} {text(x[0])} {text(x[1])} {text(y[0])} {text(y[1])}", ("ball", f, p, x, y)
+    f = rng.choice(BALL_UNARY)
+    x = ball_operand(rng, f)
+    return f"ball {f} {p} {text(x[0])} {text(x[1])}", ("ball", f, p, x, None)
+
+
+def exact_value(v):
+    return Fraction(0) if v[0] == "zero" else value(v)
+
+
+def ball_indeterminate_allowed(f, p, x, y):
+    """Whether the ball's operands meet a point outside the function's domain or a pole (with the radius's 32-bit
+    rounding as slack), so that an indeterminate ball is the right answer."""
+    m, r = exact_value(x[0]), exact_value(x[1])
+    slack = Fraction(1, 2 ** 28)
+    if f == "div":
+        return abs(exact_value(y[0])) <= exact_value(y[1])
+    if f == "sqrt":
+        return m + r < 0
+    if f == "log":
+        return m - r <= 0
+    if f in ("asin", "acos"):
+        return abs(m) > 1 if r == 0 else abs(m) + r >= 1 - slack
+    if f == "atanh":
+        return abs(m) >= 1 if r == 0 else abs(m) + r >= 1 - slack
+    if f == "acosh":
+        return m < 1 or (r != 0 and m - r <= 1 + slack)
+    if f == "tan":
+        if mpmath is None:
+            return True
+        mpmath.mp.prec = p + 200
+        t = mpmath.mpf(m.numerator) / m.denominator
+        pole = (mpmath.nint(t / mpmath.pi - mpmath.mpf(1) / 2) + mpmath.mpf(1) / 2) * mpmath.pi
+        return abs(t - pole) <= mpmath.mpf(r.numerator) / r.denominator + mpmath.mpf(2) ** (-p + 12) * (1 + abs(t))
+    return False
+
+
+def in_domain(f, t):
+    return not ((f in ("asin", "acos") and abs(t) > 1) or (f == "atanh" and abs(t) >= 1) or (f == "acosh" and t < 1)
+                or (f == "log" and t <= 0) or (f == "sqrt" and t < 0))
+
+
+def check_ball(expected, got):
+    """The ball must hold f at the operands' corners, midpoints and some interior points (exact for the four
+    operations, mpmath's bounds at 80 bits past the precision for the functions); exact operands give a radius of
+    at most two units of the midpoint's last place (tan excepted); indeterminate only where allowed."""
+    _, f, p, x, y = expected
+    if got == "indeterminate":
+        return ball_indeterminate_allowed(f, p, x, y)
+    if got.startswith("error"):
+        return False
+    mid_text, rad_text = got.split()
+    mid, rad = parse_value(mid_text), parse_value(rad_text)
+    M, R = exact_value(mid), exact_value(rad)
+    if R < 0:
+        return False
+    m, r = exact_value(x[0]), exact_value(x[1])
+    rng = random.Random(hash(got) & 0xFFFF)
+    def points(c, s):
+        return [c - s, c, c + s] + ([c + s * Fraction(rng.randint(-2 ** 20, 2 ** 20), 2 ** 20)] if s else [])
+    exact_operands = r == 0
+    if f in BALL_BINARY:
+        n, s = exact_value(y[0]), exact_value(y[1])
+        exact_operands = exact_operands and s == 0
+        for a in points(m, r):
+            for b in points(n, s):
+                if f == "div" and b == 0:
+                    return False
+                v = {"add": a + b, "sub": a - b, "mul": a * b}[f] if f != "div" else a / b
+                if abs(v - M) > R:
+                    return False
+    else:
+        if libmp is None:
+            return True
+        for t in points(m, r):
+            if not in_domain(f, t):
+                if f == "sqrt":
+                    continue
+                return False
+            work = p + 80 + max(0, -floor_log2(abs(t)) if t else 0)
+            for rnd in ("f", "c"):
+                v = getattr(libmp, "mpf_" + f)(dyadic(t), work, rnd)
+                sign, man, exp, _ = v
+                bound = Fraction(-man if sign else man) * (Fraction(2) ** exp) if man else Fraction(0)
+                if (rnd == "f" and bound < M - R) or (rnd == "c" and bound > M + R):
+                    return False
+    if exact_operands and f != "tan" and M != 0:
+        return R <= Fraction(2) ** (floor_log2(abs(M)) - p + 2)
+    return True
+
+
+def parse_value(t):
+    if t in ("0", "-0"):
+        return zero(t == "-0")
+    m, _, e = t.partition(":")
+    return fin(m.startswith("-"), abs(int(m)), int(e))
+
+
 def make_case(rng):
+    if rng.random() < 0.15:
+        return ball_case(rng)
     if rng.random() < 0.25:
         return transcendental_case(rng, precision(rng), rng.choice(MODES))
     op = rng.choice(["add", "add", "sub", "mul", "mul", "div", "div", "sqrt", "sqrt", "round", "rat", "dec", "dec",
@@ -636,6 +775,8 @@ def check(expected, got):
     if expected[0] == "transcendental":
         reference = ref_transcendental(expected[1], expected[2], expected[3], expected[4])
         return reference is None or reference == got
+    if expected[0] == "ball":
+        return check_ball(expected, got)
     if expected[0] == "double":
         return expected[1] == got if expected[1] is not None else got[3:] != "0000000000000" and got[:3] in ("7ff", "fff")
     if expected[0] == "either":

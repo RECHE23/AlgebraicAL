@@ -414,8 +414,22 @@ toward zero by far less than a unit. At 10 000 bits, against mpmath: `asin` 14 m
 Writing these found a fault in `bigfloat`'s sum: an operand whose last bit lay below the cut was truncated to a sticky
 bit even when its leading bit sat next to the other's, so that `1 − x` for a long `x` near 1 lost the bits that made up
 the whole result. The truncation now requires the smaller operand's leading bit two places down (then
-`|a ± b| > |a| / 2`), and the fuzzer draws such operands, longer and lower, nearly cancelling. Next: midpoint-radius
-balls.
+`|a ± b| > |a| / 2`), and the fuzzer draws such operands, longer and lower, nearly cancelling.
+
+Balls (`ball`) carry a proven error bound through a computation, Arb's way: a midpoint of the requested precision and
+a radius of 32 bits, every operation of the radius rounded upward. The four operations take the midpoint from the two
+directed roundings of the exact result (their distance, 0 when it is exact, joins the radius, so exact arithmetic
+stays exact) and add the propagated radii: `|m| s + |n| r + r s` for a product,
+`(|m| s + |n| r) / (|n| (|n| − s))` for a quotient. A function takes its correctly rounded value at the midpoint, half
+a unit of its last place, and the radius times a bound of `|f'|` over the ball, computed at 32 bits from the ball's
+smallest or largest magnitude (`e^(m + r)`, `1 / (m − r)`, `1 / (1 + μ²)`, `1 / √(1 − M²)`, `cosh M`, …); `tan` is the
+quotient of the sine's and cosine's balls. A ball that meets a pole or leaves a domain (a divisor holding 0, a
+logarithm reaching 0, an arcsine reaching ±1) gives the indeterminate ball, NaN ± ∞; the square root of a ball
+reaching below 0 encloses `[0, √(m + r)]`. `contains` and `overlaps` compare `|x − y| + b` with a bound at 64 bits,
+rounded outward then inward, and in rationals only when that cannot decide. The fuzzer checks every result against
+exact values (the operations, at the corners and the midpoints of the operands' balls) and mpmath's bounds (the
+functions, at the ends, the midpoint and an interior point), the radius of an exact operand within two units of the
+last place, and an indeterminate answer only where a domain or a pole allows it.
 
 ### Later layers, in order
 
@@ -430,9 +444,10 @@ balls.
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: midpoint-radius balls that carry a proven error bound (binary floats with a precision chosen per value,
-   the IEEE rounding modes, the four operations, the square root, the conversions, π, ln 2, `exp`, `log`, the
-   trigonometric and hyperbolic functions and their inverses, correctly rounded, are in).
+4. `real`: the Python binding of `bigfloat` and `ball`, then special functions (Γ, erf) (binary floats with a
+   precision chosen per value, the IEEE rounding modes, the four operations, the square root, the conversions, π,
+   ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, correctly rounded, and
+   midpoint-radius balls are in).
 
 ## The constexpr contract
 

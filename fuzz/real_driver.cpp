@@ -11,6 +11,10 @@
 //   sqrt P R x | round P R x                                  √x | x rounded to P bits
 //   exp P R x | log P R x                                     e^x | ln x, correctly rounded
 //   sin P R x | cos P R x | tan P R x | atan P R x            the trigonometric functions, correctly rounded
+//   asin P R x | acos P R x | sinh P R x | … | atanh P R x    the inverse and hyperbolic functions, likewise
+//   ball F P m r [n s]                                        F (add, sub, mul, div, sqrt, exp, …, atanh) of the
+//                                                             balls [m ± r] and [n ± s]: `mid rad`, or
+//                                                             `indeterminate`
 //   pi P R | ln2 P R                                          the constants, correctly rounded
 //   rat P R n d                                               the rational n/d (integers, d positive)
 //   dec P R text                                              decimal text read
@@ -78,6 +82,56 @@ namespace {
     const std::int64_t e {std::stoll(text.substr(colon + 1))};
     const std::size_t  p {precision != 0 ? precision : std::max<std::size_t>(1, m.bit_length())};
     return bigfloat::from_parts(m, e, p);
+  }
+
+  algebraical::real::ball ball_function(const std::string&             fn,
+                                        const algebraical::real::ball& x,
+                                        std::size_t                    p)
+  {
+    namespace real = algebraical::real;
+    if (fn == "sqrt") {
+      return sqrt(x, p);
+    }
+    if (fn == "exp") {
+      return real::exp(x, p);
+    }
+    if (fn == "log") {
+      return real::log(x, p);
+    }
+    if (fn == "sin") {
+      return real::sin(x, p);
+    }
+    if (fn == "cos") {
+      return real::cos(x, p);
+    }
+    if (fn == "tan") {
+      return real::tan(x, p);
+    }
+    if (fn == "atan") {
+      return real::atan(x, p);
+    }
+    if (fn == "asin") {
+      return real::asin(x, p);
+    }
+    if (fn == "acos") {
+      return real::acos(x, p);
+    }
+    if (fn == "sinh") {
+      return real::sinh(x, p);
+    }
+    if (fn == "cosh") {
+      return real::cosh(x, p);
+    }
+    if (fn == "tanh") {
+      return real::tanh(x, p);
+    }
+    if (fn == "asinh") {
+      return real::asinh(x, p);
+    }
+    if (fn == "acosh") {
+      return real::acosh(x, p);
+    }
+    return real::atanh(x, p);
   }
 
   std::string text_of(const bigfloat& x)
@@ -168,6 +222,35 @@ namespace {
         return text_of(algebraical::real::asinh(x, p, r));
       }
       return text_of(op == "acosh" ? algebraical::real::acosh(x, p, r) : algebraical::real::atanh(x, p, r));
+    }
+    if (op == "ball") { // ball F P M R [M2 R2]: the ball's midpoint and radius, or "indeterminate"
+      using algebraical::real::ball;
+      const std::string& fn  {f.at(1)};
+      const std::size_t  p   {std::stoul(f.at(2))};
+      const ball         x   {value_of(f.at(3)), value_of(f.at(4))};
+      ball               out {};
+      if (fn == "add" || fn == "sub" || fn == "mul" || fn == "div") {
+        const ball y {value_of(f.at(5)), value_of(f.at(6))};
+        if (fn == "add") {
+          out = add(x, y, p);
+        }
+        else if (fn == "sub") {
+          out = sub(x, y, p);
+        }
+        else if (fn == "mul") {
+          out = mul(x, y, p);
+        }
+        else {
+          out = div(x, y, p);
+        }
+      }
+      else {
+        out = ball_function(fn, x, p);
+      }
+      if (!out.is_finite()) {
+        return "indeterminate";
+      }
+      return text_of(out.midpoint()) + " " + text_of(out.radius());
     }
     if (op == "pi" || op == "ln2") {
       const std::size_t   p {std::stoul(f.at(1))};

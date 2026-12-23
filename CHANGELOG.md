@@ -27,6 +27,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   bounded each way; the logarithm takes a bracket of its argument in one pass. Tested against mpmath's values near
   ±1, tiny and huge, during compilation, and fuzzed against mpmath.
 
+- **Midpoint-radius balls** (`real/ball.hpp`): `ball`, a `bigfloat` midpoint and a 32-bit radius rounded upward.
+  `add`, `sub`, `mul`, `div` (and the operators), `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `atan`, `asin`, `acos`,
+  `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh` return a ball holding the image of every point of their
+  operands' balls: the midpoint's rounding error plus the radii propagated by a bound of the derivative. Exact
+  operands stay exact where the result fits; a ball meeting a pole or leaving a domain gives the indeterminate ball.
+  `contains`, `overlaps`, `lower`, `upper`, `ball::pi` and `ball::log_two`. Tested in every branch and during
+  compilation; the fuzzer checks the enclosures against exact values and mpmath's bounds at the operands' corners,
+  midpoints and interior points.
+
 ### Fixed
 
 - **`bigfloat` addition and subtraction could be wrong under a deep cancellation**: an operand whose last bit lay

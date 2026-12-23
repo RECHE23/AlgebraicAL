@@ -15,8 +15,8 @@ the constexpr rules and the quality bar.
 
 ## Status
 
-The layers `core`, `integer`, `rational` and `ntheory` are complete; `field`, `poly` and `matrix` have their first
-parts, and `real` its first one (the table below). All are held to the ecosystem's bar (100 % coverage on every
+The layers `core`, `integer`, `rational`, `ntheory` and `real` are complete; `field`, `poly` and `matrix` have their
+first parts (the table below). All are held to the ecosystem's bar (100 % coverage on every
 dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzing against CPython's `int`,
 `fractions.Fraction`, SymPy and mpmath). The Python binding, `scilang-algebraical`, exposes them on Python's `int` and
 `Fraction`.
@@ -30,7 +30,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
-| `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses in; balls to come |
+| `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, midpoint-radius balls; done |
 
 ## Quick start
 
@@ -249,6 +249,11 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
   rounded toward each bound, the reduction modulo π/2 with π to as many bits as the argument needs) refined by Ziv's
   loop until both bounds round alike. Up to three times slower than mpmath at 10 000 bits for now (π and `atanh`
   faster).
+- **Balls** (`real/ball.hpp`): `ball`, a `bigfloat` midpoint and a 32-bit radius rounded upward, `[m ± r]`, which
+  holds every real within `r` of `m`. The four operations, `sqrt` and the elementary functions return a ball that
+  holds the image of every point of their operands' balls (the midpoint's rounding error plus the radii propagated
+  by a bound of the derivative), so an error bound travels with a computation; a ball that meets a pole or leaves a
+  domain gives an indeterminate one. `contains` and `overlaps` are decided exactly.
 
 ```cpp
 using algebraical::real::bigfloat;
@@ -258,6 +263,10 @@ static_assert(sqrt(bigfloat {algebraical::integer {2}}, 100).to_string(32) == "1
 static_assert(div(bigfloat {algebraical::integer {1}}, bigfloat {algebraical::integer {3}}, 8,
                   rounding_mode::toward_positive).to_string() == "3.34e-1");
 static_assert(algebraical::real::pi() == bigfloat {3.141592653589793});
+
+using algebraical::real::ball;
+constexpr ball third {algebraical::rational(1, 3), 64};
+static_assert((third + third + third).contains(bigfloat {algebraical::integer {1}}));
 ```
 
 ## Using it

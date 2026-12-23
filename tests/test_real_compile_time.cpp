@@ -44,6 +44,15 @@ namespace {
            cosh(bigfloat {integer {1}}, 53) == bigfloat {cosh_one};
   }
 
+  constexpr bool enclosure()
+  {
+    using algebraical::real::ball;
+    const ball third {algebraical::rational(1, 3), 64};
+    const ball one   {third * ball(integer {3}, 64)};
+    return one.contains(bigfloat {integer {1}}) && !one.is_exact() &&
+           exp(ball {bigfloat {integer {1}}}, 53).contains(bigfloat {std::numbers::e, 53});
+  }
+
   constexpr bool logarithm()
   {
     return log(bigfloat {integer {2}}, 53) == bigfloat {std::numbers::ln2};
@@ -190,6 +199,7 @@ namespace {
   static_assert(arctangent());
   static_assert(arcsine());
   static_assert(hyperbolic());
+  static_assert(enclosure());
   static_assert(third_mantissa());
   static_assert(root_kernel());
   static_assert(root_down());
@@ -220,6 +230,7 @@ TEST(real_compile_time)
   EXPECT(arctangent());
   EXPECT(arcsine());
   EXPECT(hyperbolic());
+  EXPECT(enclosure());
   EXPECT(third_mantissa());
   EXPECT(root_kernel());
   EXPECT(root_down());
