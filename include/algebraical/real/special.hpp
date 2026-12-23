@@ -211,25 +211,50 @@ namespace algebraical::real {
                                    rounding_mode::toward_positive)};
     }
 
+    //! \brief Adds the limb `c` into `r` from limb `from` up, the carry rippling, a limb appended past the top.
+    //! \param[in,out] r The magnitude, least significant limb first. \param[in] from The position. \param[in] c The limb.
+    constexpr void add_limb(std::vector<limb>& r,
+                            std::size_t        from,
+                            limb               c)
+    {
+      for (std::size_t i {from}; c != 0 && i < r.size(); ++i) {
+        r[i] += c;
+        c     = static_cast<limb>(r[i] < c); // the carry out of this limb
+      }
+      if (c != 0) {
+        r.push_back(c);
+      }
+    }
+
     /*!
      * \brief The tangent numbers `T_1 … T_n` (1, 2, 16, 272, …: `tan x = Σ T_k x^(2k − 1) / (2k − 1)!`), by Brent and
-     *        Harvey's recurrence, in integers.
+     *        Harvey's recurrence: `T_k = (k − 1)!`, then for each `k`, `T_j ← (j − k) T_(j − 1) + (j − k + 2) T_j` for
+     *        `j ≥ k`. Each step on the limbs in place (a product by a limb, then a product added), without the
+     *        temporaries of the integers, which cost five times as much.
      * \param[in] n Their count, at least 1. \return `T_0 = 0`, then them.
      */
     [[nodiscard]] constexpr std::vector<integer> tangent_numbers(std::size_t n)
     {
-      std::vector<integer> t(n + 1);
-      t.at(1) = integer {1};
+      std::vector<std::vector<limb>> t(n + 1);
+      t.at(1) = std::vector<limb> {1};
       for (std::size_t k {2}; k <= n; ++k) {
-        t.at(k) = t.at(k - 1) * integer {static_cast<std::uint64_t>(k - 1)};
+        t.at(k) = t.at(k - 1);
+        add_limb(t.at(k), t.at(k).size(), natural::mul_1(t.at(k), t.at(k), static_cast<limb>(k - 1)));
       }
       for (std::size_t k {2}; k <= n; ++k) {
         for (std::size_t j {k}; j <= n; ++j) {
-          t.at(j) = (t.at(j - 1) * integer {static_cast<std::uint64_t>(j - k)}) +
-                    (t.at(j) * integer {static_cast<std::uint64_t>(j - k + 2)});
+          std::vector<limb>&       r {t.at(j)};
+          const std::vector<limb>& a {t.at(j - 1)};
+          add_limb(r, r.size(), natural::mul_1(r, r, static_cast<limb>(j - k + 2)));
+          r.resize(std::max(r.size(), a.size())); // never grows: (j − k + 2) T_j has the limbs of T_(j − 1)
+          add_limb(r, a.size(), natural::addmul_1(std::span<limb> {r}.first(a.size()), a, static_cast<limb>(j - k)));
         }
       }
-      return t;
+      std::vector<integer> out(n + 1);
+      for (std::size_t k {1}; k <= n; ++k) {
+        out.at(k) = integer::from_limbs(t.at(k));
+      }
+      return out;
     }
 
     /*!
@@ -1030,9 +1055,11 @@ namespace algebraical::real {
       if (most < other) {
         most = other;
       }
-      const bigfloat    least {sub(times_power_of_two(f(x.midpoint(), inner, rounding_mode::toward_negative), 1), most,
-                                   inner, rounding_mode::toward_negative)};
-      return ball_between(f(x.midpoint(), precision, rounding_mode::nearest_even), least, most);
+      // f at the midpoint once: its lower bound, and the ball's midpoint rounded from it (any midpoint will do,
+      // the radius reaching both bounds).
+      const bigfloat    at_mid {f(x.midpoint(), inner, rounding_mode::toward_negative)};
+      const bigfloat    least  {sub(times_power_of_two(at_mid, 1), most, inner, rounding_mode::toward_negative)};
+      return ball_between(round(at_mid, precision), least, most);
     }
 
     //! \brief Whether `[low, high]` meets a pole of Γ (0 or a negative integer): the largest pole at most `high`,

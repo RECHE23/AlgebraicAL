@@ -259,9 +259,9 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
   and `erfc`, correctly rounded in every mode, and their balls. Γ by Stirling's series (Bernoulli numbers from the integer tangent numbers) after a shift `x + m`, with the
   reflection far below 0 and `(n − 1)!` exactly at small integers; `erf` by Kummer's series of positive terms; `erfc`
   free of the cancellation of `1 − erf` (the difference at a precision past it, or the asymptotic series). Against
-  mpmath: Γ 5 ms against 8 ms at 1000 bits and 0.2 s against 0.57 s at 4096, but 120 µs against 11 µs at 53 bits,
-  where mpmath has cached tables; `lgamma` and ψ alike (6.4 and 6.7 ms against 4.2 and 3.3 ms at 1000 bits, 0.24 s
-  against 2.9 and 1.3 s at 4096); `erf` and `erfc` on par.
+  mpmath: Γ 3.6 ms against 4.9 ms at 1000 bits and 0.15 s against 3.5 s at 4096, but 170 µs against 10 µs at 53
+  bits, where mpmath has cached tables; `lgamma` and ψ alike (5.4 and 5.0 ms against 5.4 and 4.1 ms at 1000 bits,
+  0.16 s against 3.7 and 1.6 s at 4096); `erf` and `erfc` on par.
 - **Balls** (`real/ball.hpp`): `ball`, a `bigfloat` midpoint and a 32-bit radius rounded upward, `[m ± r]`, which
   holds every real within `r` of `m`. The four operations, `sqrt` and the elementary functions return a ball that
   holds the image of every point of their operands' balls (the midpoint's rounding error plus the radii propagated

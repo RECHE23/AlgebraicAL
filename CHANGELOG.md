@@ -7,6 +7,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **Faster Γ, `lgamma` and ψ at high precision**: the tangent numbers of Stirling's series are computed on limbs in
+  place (a product by a limb, then a product added) instead of through integer temporaries, 3 times faster, and the
+  balls of Γ and `lgamma` evaluate the function at the midpoint once instead of twice: Γ, `lgamma` and ψ about twice
+  as fast at 1000 and 4096 bits (Γ at 1000 bits 8 → 4 ms, at 4096 bits 0.32 → 0.14 s, side by side on one machine).
+
 ## 2026.12.11 — 2026-12-23
 
 ### Added
