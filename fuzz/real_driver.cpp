@@ -144,6 +144,31 @@ namespace {
       }
       return text_of(op == "tan" ? algebraical::real::tan(x, p, r) : algebraical::real::atan(x, p, r));
     }
+    if (op == "asin" || op == "acos" || op == "sinh" || op == "cosh" || op == "tanh" || op == "asinh" ||
+        op == "acosh" || op == "atanh") {
+      const std::size_t   p {std::stoul(f.at(1))};
+      const rounding_mode r {mode_of(f.at(2))};
+      const bigfloat      x {value_of(f.at(3))};
+      if (op == "asin") {
+        return text_of(algebraical::real::asin(x, p, r));
+      }
+      if (op == "acos") {
+        return text_of(algebraical::real::acos(x, p, r));
+      }
+      if (op == "sinh") {
+        return text_of(algebraical::real::sinh(x, p, r));
+      }
+      if (op == "cosh") {
+        return text_of(algebraical::real::cosh(x, p, r));
+      }
+      if (op == "tanh") {
+        return text_of(algebraical::real::tanh(x, p, r));
+      }
+      if (op == "asinh") {
+        return text_of(algebraical::real::asinh(x, p, r));
+      }
+      return text_of(op == "acosh" ? algebraical::real::acosh(x, p, r) : algebraical::real::atanh(x, p, r));
+    }
     if (op == "pi" || op == "ln2") {
       const std::size_t   p {std::stoul(f.at(1))};
       const rounding_mode r {mode_of(f.at(2))};

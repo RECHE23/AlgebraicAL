@@ -21,6 +21,20 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `atan` from halvings in fixed point. Tested against mpmath's values, near multiples of π and π/2, during compilation,
   and fuzzed against mpmath.
 
+- **The inverse trigonometric and the hyperbolic functions of `bigfloat`**: `asin`, `acos`, `sinh`, `cosh`, `tanh`,
+  `asinh`, `acosh` and `atanh`, correctly rounded in the six modes, with the special values of IEEE 754. Each
+  argument is formed free of cancellation (`1 − x² = (1 − x)(1 + x)`, `y − 1 = x + x² / (1 + √(1 + x²))`, …) and
+  bounded each way; the logarithm takes a bracket of its argument in one pass. Tested against mpmath's values near
+  ±1, tiny and huge, during compilation, and fuzzed against mpmath.
+
+### Fixed
+
+- **`bigfloat` addition and subtraction could be wrong under a deep cancellation**: an operand whose last bit lay
+  three places below the result's precision was reduced to a sticky bit even when its leading bit sat next to the
+  other operand's, so that, for instance, `1 − x` for an `x` near 1 with more bits than the precision lost the bits
+  that made up the whole result. Such an operand is now kept exactly. Found by the arccosine's tests; the fuzzer now
+  draws nearly cancelling operands, longer and at a lower exponent.
+
 ### Changed
 
 - `isqrt` and `isqrt_rem` (and so `bigfloat`'s `sqrt`) use Zimmermann's recursive square root from 2048 bits, one

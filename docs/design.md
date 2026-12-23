@@ -397,8 +397,25 @@ by 1; `tan` is the quotient of the brackets, unbounded while the divisor's holds
 rounded toward each bound) and the alternating series. A tiny argument on the result's grid gives `x ∓ δ` (or
 `1 − δ` for `cos`) rounded directly, `δ` far below a quarter of the last place. Measured at 10 000 bits: `sin` 8 ms
 against mpmath's 4 ms, `atan` 15 ms against 5 ms. Both `atan` and `log` lean on the integer square root, Zimmermann's
-recursive one from 2048 bits (7 times faster than Newton's iteration from the leading word at 20 000 bits). Next:
-`asin`, `acos`, the hyperbolic functions, then midpoint-radius balls.
+recursive one from 2048 bits (7 times faster than Newton's iteration from the leading word at 20 000 bits).
+
+The inverse and hyperbolic functions are built on those brackets, each argument formed free of cancellation and
+monotonic in the input, so that its bounds give the result's. `asin x = atan(x / √(1 − x²))` and
+`acos x = atan(√(1 − x²) / x)` (`π − acos |x|` below 0) take `1 − x² = (1 − x)(1 + x)`, exactly +0 at 1 (`1 − x`
+rounded downward would be −0, and its root −0, a division by which flips the sign of ∞). `sinh`, `cosh` and `tanh`
+come from `E = e^x`: `(E ∓ 1/E) / 2` and `1 − 2 / (e^(2x) + 1)`, the working precision raised by the bits that a
+small `x` cancels. `asinh`, `acosh` and `atanh` are `ln y` (halved for `atanh`) with `y − 1` formed as
+`x + x² / (1 + √(1 + x²))`, `d + √(d (d + 2))` (`d = x − 1`) and `2x / (1 − x)`; past `2^(working / 2)`, `y` lies within
+a unit of `2x`'s last place and `x²` is not formed. The logarithm takes a bracket of `y` in one pass, the square
+roots of each bound side by side. A tiny argument is settled as for `sin`; `tanh` of `|x| ≥ p + 4` is `±1` moved
+toward zero by far less than a unit. At 10 000 bits, against mpmath: `asin` 14 ms (6), `acos` 15 ms (6), `sinh` and
+`tanh` 9 ms (4), `asinh` and `acosh` 11 ms (7), `atanh` 3.7 ms (6).
+
+Writing these found a fault in `bigfloat`'s sum: an operand whose last bit lay below the cut was truncated to a sticky
+bit even when its leading bit sat next to the other's, so that `1 − x` for a long `x` near 1 lost the bits that made up
+the whole result. The truncation now requires the smaller operand's leading bit two places down (then
+`|a ± b| > |a| / 2`), and the fuzzer draws such operands, longer and lower, nearly cancelling. Next: midpoint-radius
+balls.
 
 ### Later layers, in order
 
@@ -413,9 +430,9 @@ recursive one from 2048 bits (7 times faster than Newton's iteration from the le
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
    are in; next, the polynomials' modular GCD and products by number-theoretic transforms.
-4. `real`: `asin`, `acos` and the hyperbolic functions, then midpoint-radius balls that carry a proven
-   error bound (binary floats with a precision chosen per value, the IEEE rounding modes, the four operations, the
-   square root, the conversions, π, ln 2, `exp`, `log`, `sin`, `cos`, `tan` and `atan`, correctly rounded, are in).
+4. `real`: midpoint-radius balls that carry a proven error bound (binary floats with a precision chosen per value,
+   the IEEE rounding modes, the four operations, the square root, the conversions, π, ln 2, `exp`, `log`, the
+   trigonometric and hyperbolic functions and their inverses, correctly rounded, are in).
 
 ## The constexpr contract
 

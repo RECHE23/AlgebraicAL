@@ -382,33 +382,34 @@ namespace algebraical::real {
 
     /*!
      * \brief A bracket of `ln x = e · ln 2 + 2^(s + 1) · atanh(z)`, `x = 2^e · y`, `z = (w − 1) / (w + 1)` for
-     *        `w = y^(1/2^s)`. Unless `y` is near 1, `s` square roots (rounded toward each bound, the root being
-     *        increasing) shrink `z` by `2^s`, so that the series needs fewer terms, and `z = 1 − 2 / (w + 1)`,
-     *        increasing in `w`, is bounded from `w`'s bounds, at a precision past the cancellation of `w − 1`. Near 1
-     *        (`s = 0`), `z` is the quotient of the exact `y − 1` and `y + 1`. atanh is increasing, and `e · ln 2` is
-     *        bounded as `exp_bracket` bounds `k · ln 2`.
-     * \param[in] below   `y − 1`, exactly.
-     * \param[in] above   `y + 1`, exactly.
+     *        `w = y^(1/2^s)`, from a bracket of `y` (exact bounds of `y − 1` and `y + 1`), `z` increasing in `y`.
+     *        Unless `y` is near 1, `s` square roots (rounded toward each bound, the root being increasing) shrink `z`
+     *        by `2^s`, so that the series needs fewer terms, and `z = 1 − 2 / (w + 1)`, increasing in `w`, is bounded
+     *        from `w`'s bounds, at a precision past the cancellation of `w − 1`. Near 1 (`s = 0`), `z` is the quotient
+     *        of the exact `y − 1` and `y + 1`. atanh is increasing, and `e · ln 2` is bounded as `exp_bracket` bounds
+     *        `k · ln 2`.
+     * \param[in] below   `y − 1`'s bounds, exactly, of one sign.
+     * \param[in] above   `y + 1`'s bounds, exactly.
      * \param[in] count   `e`, exactly.
      * \param[in] working The working precision.
      * \return It.
      */
-    [[nodiscard]] constexpr bracket log_bracket(const bigfloat& below,
-                                                const bigfloat& above,
+    [[nodiscard]] constexpr bracket log_bracket(const bracket&  below,
+                                                const bracket&  above,
                                                 const bigfloat& count,
                                                 std::size_t     working)
     {
       const std::size_t  wide     {working + 8};
       const std::int64_t target   {small(isqrt(integer {working})) / 4};
-      const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(below))};
-      bracket            z        {.lower = div(below, above, wide, rounding_mode::toward_negative),
-                                   .upper = div(below, above, wide, rounding_mode::toward_positive)};
+      const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(below.lower))};
+      bracket            z        {.lower = div(below.lower, above.lower, wide, rounding_mode::toward_negative),
+                                   .upper = div(below.upper, above.upper, wide, rounding_mode::toward_positive)};
       if (halvings > 0) {
         const bigfloat    one        {integer {1}};
         const bigfloat    two        {integer {2}};
         const std::size_t inner      {wide + static_cast<std::size_t>(halvings + target) + 16};
-        bigfloat          root_lower {sub(above, one, above.mantissa().bit_length() + 2)};
-        bigfloat          root_upper {root_lower};
+        bigfloat          root_lower {sub(above.lower, one, above.lower.mantissa().bit_length() + 2)};
+        bigfloat          root_upper {sub(above.upper, one, above.upper.mantissa().bit_length() + 2)};
         for (std::int64_t step {0}; step < halvings; ++step) {
           root_lower = sqrt(root_lower, inner, rounding_mode::toward_negative);
           root_upper = sqrt(root_upper, inner, rounding_mode::toward_positive);
@@ -678,29 +679,124 @@ namespace algebraical::real {
       return times_power_of_two(from_fixed(low, scale), halvings);
     }
 
-    //! \brief A bracket of `atan(x)`: odd; `π/2 − atan(1/x)` past 1 (atan(1/x) decreasing in x); ±π/2 at ±∞.
-    //! \param[in] x The argument, not zero. \param[in] working The working precision. \return It.
-    [[nodiscard]] constexpr bracket atan_bracket(const bigfloat& x,
+    //! \brief A bracket's bound. \param[in] b The bracket. \param[in] upper Which bound. \return It.
+    [[nodiscard]] constexpr bigfloat bound(const bracket& b,
+                                           bool           upper)
+    {
+      if (upper) {
+        return b.upper;
+      }
+      return b.lower;
+    }
+
+    /*!
+     * \brief A bound of `atan(v)` for `v ≥ 0`: `atan_bound` up to 1, `π/2 − atan(1/v)` past it (atan(1/v) decreasing
+     *        in `v`), π/2 at +∞.
+     * \param[in] v The argument. \param[in] half A bracket of π/2 at `working + 8` bits, needed past 1.
+     * \param[in] working The working precision. \param[in] upper Which bound.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bigfloat atan_endpoint(const bigfloat& v,
+                                                   const bracket&  half,
+                                                   std::size_t     working,
+                                                   bool            upper)
+    {
+      const bigfloat one {integer {1}};
+      if (!(one < v)) {
+        return atan_bound(v, working, upper);
+      }
+      if (v.is_infinite()) {
+        return bound(half, upper);
+      }
+      const std::size_t wide    {working + 8};
+      const bigfloat    inverse {div(one, v, wide, toward(!upper))};
+      return sub(bound(half, upper), atan_bound(inverse, wide, !upper), wide, toward(upper));
+    }
+
+    //! \brief A bracket of `atan(u)` from one of `u` that does not straddle 0: atan is odd and increasing; π/2 is
+    //! bracketed once, when a bound passes 1. \param[in] u The argument's bracket. \param[in] working The working
+    //! precision. \return It.
+    [[nodiscard]] constexpr bracket atan_over(const bracket& u,
+                                              std::size_t    working)
+    {
+      if (u.lower.is_negative()) {
+        return negated(atan_over(negated(u), working));
+      }
+      bracket half {};
+      if (bigfloat {integer {1}} < u.upper) {
+        half = half_pi_bracket(working + 8);
+      }
+      return bracket {.lower = atan_endpoint(u.lower, half, working, false),
+                      .upper = atan_endpoint(u.upper, half, working, true)};
+    }
+
+    /*!
+     * \brief `1 − x²` for `0 ≤ x ≤ 1`, as `(1 − x)(1 + x)`, free of cancellation, bounded each way; exactly +0 at 1
+     *        (where `1 − x` rounded downward would be −0).
+     * \param[in] x The argument. \param[in] wide The precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket one_minus_square(const bigfloat& x,
+                                                     std::size_t     wide)
+    {
+      const bigfloat one {integer {1}};
+      if (x == one) {
+        return bracket {.lower = bigfloat {}, .upper = bigfloat {}};
+      }
+      return bracket {.lower = mul(sub(one, x, wide, rounding_mode::toward_negative),
+                                   add(one, x, wide, rounding_mode::toward_negative), wide,
+                                   rounding_mode::toward_negative),
+                      .upper = mul(sub(one, x, wide, rounding_mode::toward_positive),
+                                   add(one, x, wide, rounding_mode::toward_positive), wide,
+                                   rounding_mode::toward_positive)};
+    }
+
+    //! \brief A bracket of `asin(x) = atan(x / √(1 − x²))` for `0 < |x| ≤ 1` (odd; the quotient decreasing in
+    //! `1 − x²`, +∞ at 1). \param[in] x The argument. \param[in] working The working precision. \return It.
+    [[nodiscard]] constexpr bracket asin_bracket(const bigfloat& x,
                                                  std::size_t     working)
     {
       if (x.is_negative()) {
-        return negated(atan_bracket(-x, working));
-      }
-      const bigfloat one {integer {1}};
-      if (!(one < x)) {
-        return bracket {.lower = atan_bound(x, working, false), .upper = atan_bound(x, working, true)};
+        return negated(asin_bracket(-x, working));
       }
       const std::size_t wide {working + 8};
-      if (x.is_infinite()) {
+      const bracket     c    {one_minus_square(x, wide)};
+      const bracket     u    {.lower = div(x, sqrt(c.upper, wide, rounding_mode::toward_positive), wide,
+                                           rounding_mode::toward_negative),
+                              .upper = div(x, sqrt(c.lower, wide, rounding_mode::toward_negative), wide,
+                                           rounding_mode::toward_positive)};
+      return atan_over(u, working);
+    }
+
+    /*!
+     * \brief A bracket of `acos(x)` for `|x| ≤ 1`, `x ≠ 1`: π/2 at 0, `atan(√(1 − x²) / x)` above (increasing in
+     *        `1 − x²`, free of cancellation near 1), `π − acos(|x|)` below.
+     * \param[in] x The argument. \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket acos_bracket(const bigfloat& x,
+                                                 std::size_t     working)
+    {
+      const std::size_t wide {working + 8};
+      if (x.is_zero()) {
         return half_pi_bracket(wide);
       }
-      const bracket  half          {half_pi_bracket(wide)};
-      const bigfloat inverse_lower {div(one, x, wide, rounding_mode::toward_negative)};
-      const bigfloat inverse_upper {div(one, x, wide, rounding_mode::toward_positive)};
-      return bracket {.lower = sub(half.lower, atan_bound(inverse_upper, wide, true), wide,
-                                   rounding_mode::toward_negative),
-                      .upper = sub(half.upper, atan_bound(inverse_lower, wide, false), wide,
-                                   rounding_mode::toward_positive)};
+      bigfloat magnitude {x};
+      if (x.is_negative()) {
+        magnitude = -x;
+      }
+      const bracket  c         {one_minus_square(magnitude, wide)};
+      const bracket  w         {.lower = div(sqrt(c.lower, wide, rounding_mode::toward_negative), magnitude, wide,
+                                             rounding_mode::toward_negative),
+                                .upper = div(sqrt(c.upper, wide, rounding_mode::toward_positive), magnitude, wide,
+                                             rounding_mode::toward_positive)};
+      if (!x.is_negative()) {
+        return atan_over(w, working);
+      }
+      const bracket angle {atan_over(w, working)};
+      const bracket half  {half_pi_bracket(wide)};
+      return bracket {.lower = sub(times_power_of_two(half.lower, 1), angle.upper, wide, rounding_mode::toward_negative),
+                      .upper = sub(times_power_of_two(half.upper, 1), angle.lower, wide, rounding_mode::toward_positive)};
     }
 
     //! \brief The functions that `ziv` rounds.
@@ -713,17 +809,180 @@ namespace algebraical::real {
       sin,     //!< `sin x`, from `x`, `k` and `k mod 4`.
       cos,     //!< `cos x`, likewise.
       tan,     //!< `tan x`, likewise.
-      atan     //!< `atan x`, from `x`.
+      atan,    //!< `atan x`, from `x`.
+      asin,    //!< `asin x`, from `x`.
+      acos,    //!< `acos x`, from `x`.
+      sinh,    //!< `sinh x`, from `x` and `k`, the nearest integer to `|x| / ln 2`.
+      cosh,    //!< `cosh x`, from `|x|` and `k`.
+      tanh,    //!< `tanh x`, from `2x` and `k`, the nearest integer to `2|x| / ln 2`.
+      asinh,   //!< `asinh x`, from `x`.
+      acosh,   //!< `acosh x`, from `x`.
+      atanh    //!< `atanh x`, from `x`.
     };
 
     //! \brief A function and its reduced arguments, for `ziv`.
     struct elementary_call
     {
       elementary function {elementary::pi}; //!< The function.
-      bigfloat   first;                     //!< `exp`, `sin`, `cos`, `tan`, `atan`: `x`; `log`: `y − 1`.
-      bigfloat   second;                    //!< `exp`, `sin`, `cos`, `tan`: `k`; `log`: `y + 1`.
+      bigfloat   first;                     //!< The argument (`log`: `y − 1`; `cosh`: `|x|`; `tanh`: `2x`).
+      bigfloat   second;                    //!< `exp`, `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`: `k`; `log`: `y + 1`.
       bigfloat   third;                     //!< `log`: `e`; `sin`, `cos`, `tan`: `k mod 4`.
     };
+
+    /*!
+     * \brief A bracket of `sinh x = (E − 1/E) / 2`, `cosh x = (E + 1/E) / 2` (`x ≥ 0`) or `tanh(x / 2) = 1 − 2 / (E +
+     *        1)`, `E = e^x`, each increasing in `E` (`cosh` for `E ≥ 1`, which `E`'s lower bound is: `x` lies far
+     *        above `2^−working`), its bounds from `E`'s. The working precision grows by the bits that `E − 1/E` and
+     *        `E − 1` cancel for a small `x`.
+     * \param[in] function `sinh`, `cosh` or `tanh`. \param[in] x The argument (odd functions: a negative one gives
+     *            the opposite bracket). \param[in] multiple `k`, exactly. \param[in] working The working precision.
+     * \return It.
+     * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
+     */
+    [[nodiscard]] constexpr bracket hyperbolic_bracket(elementary      function,
+                                                       const bigfloat& x,
+                                                       const bigfloat& multiple,
+                                                       std::size_t     working)
+    {
+      if (x.is_negative()) {
+        return negated(hyperbolic_bracket(function, -x, multiple, working));
+      }
+      const std::size_t wide {working + static_cast<std::size_t>(std::max<std::int64_t>(0, -leading(x))) + 8};
+      const bracket     e    {exp_bracket(x, multiple, wide)};
+      const bigfloat    one  {integer {1}};
+      if (function == elementary::tanh) {
+        const bigfloat two {integer {2}};
+        return bracket {.lower = sub(one, div(two, add(e.lower, one, wide, rounding_mode::toward_negative), wide,
+                                              rounding_mode::toward_positive), wide, rounding_mode::toward_negative),
+                        .upper = sub(one, div(two, add(e.upper, one, wide, rounding_mode::toward_positive), wide,
+                                              rounding_mode::toward_negative), wide, rounding_mode::toward_positive)};
+      }
+      bracket out {};
+      if (function == elementary::cosh) {
+        out = bracket {.lower = add(e.lower, div(one, e.lower, wide, rounding_mode::toward_negative), wide,
+                                    rounding_mode::toward_negative),
+                       .upper = add(e.upper, div(one, e.upper, wide, rounding_mode::toward_positive), wide,
+                                    rounding_mode::toward_positive)};
+      }
+      else {
+        out = bracket {.lower = sub(e.lower, div(one, e.lower, wide, rounding_mode::toward_positive), wide,
+                                    rounding_mode::toward_negative),
+                       .upper = sub(e.upper, div(one, e.upper, wide, rounding_mode::toward_negative), wide,
+                                    rounding_mode::toward_positive)};
+      }
+      return bracket {.lower = times_power_of_two(out.lower, -1), .upper = times_power_of_two(out.upper, -1)};
+    }
+
+    /*!
+     * \brief The `log` call of `x > 0`, `x ≠ 1`: `x = 2^e · y`, `y` in `[3/4, 3/2)`, so that `(y − 1) / (y + 1)` lies in
+     *        `[−1/7, 1/5]`; `y − 1` and `y + 1` exact.
+     * \param[in] x The argument. \return The call.
+     */
+    [[nodiscard]] constexpr elementary_call log_call(const bigfloat& x)
+    {
+      std::int64_t e {leading(x)};
+      bigfloat     y {times_power_of_two(x, -e)};
+      if (!(y < bigfloat::from_parts(integer {3}, -1))) {
+        ++e;
+        y = times_power_of_two(y, -1);
+      }
+      const std::size_t exact {y.mantissa().bit_length() + 2};
+      return elementary_call {.function = elementary::log,
+                              .first    = sub(y, bigfloat {integer {1}}, exact),
+                              .second   = add(y, bigfloat {integer {1}}, exact),
+                              .third    = exactly(integer {e})};
+    }
+
+    //! \brief A bracket of `ln y` from one of `y > 1`, ln being increasing: in one pass when both bounds share their
+    //! power of two, from each bound otherwise. \param[in] y The bracket. \param[in] working The working precision.
+    //! \return It.
+    [[nodiscard]] constexpr bracket log_over(const bracket& y,
+                                             std::size_t    working)
+    {
+      const elementary_call low  {log_call(y.lower)};
+      const elementary_call high {log_call(y.upper)};
+      if (low.third == high.third) {
+        return log_bracket(bracket {.lower = low.first, .upper = high.first},
+                           bracket {.lower = low.second, .upper = high.second}, low.third, working);
+      }
+      const bracket from_low  {log_bracket(bracket {.lower = low.first, .upper = low.first},
+                                           bracket {.lower = low.second, .upper = low.second}, low.third, working)};
+      const bracket from_high {log_bracket(bracket {.lower = high.first, .upper = high.first},
+                                           bracket {.lower = high.second, .upper = high.second}, high.third, working)};
+
+      return bracket {.lower = from_low.lower, .upper = from_high.upper};
+    }
+
+    /*!
+     * \brief A bracket of `asinh x = ln y`, `y = x + √(x² + 1)`, `acosh x = ln y`, `y = x + √(x² − 1)`, or
+     *        `atanh x = ln(y) / 2`, `y = (1 + x) / (1 − x)`, from `y`'s bounds. `y − 1` is formed free of
+     *        cancellation and increasing in `x`: `x + x² / (1 + √(1 + x²))`, `d + √(d (d + 2))` for `d = x − 1`, and
+     *        `2x / (1 − x)`; `1 + (y − 1)` is rounded past the bits that a small `y − 1` would lose. Past
+     *        `2^(working / 2)`, `y` lies within a unit of `2x`'s last place of `2x` (above for asinh, below for acosh),
+     *        and `x²` is not formed.
+     * \param[in] function `asinh`, `acosh` or `atanh`. \param[in] x The argument (asinh and atanh being odd, a
+     *            negative one gives the opposite bracket). \param[in] working The working precision.
+     * \return It.
+     */
+    [[nodiscard]] constexpr bracket inverse_hyperbolic_bracket(elementary      function,
+                                                               const bigfloat& x,
+                                                               std::size_t     working)
+    {
+      if (x.is_negative()) {
+        return negated(inverse_hyperbolic_bracket(function, -x, working));
+      }
+      const std::size_t wide {working + 8};
+      const bigfloat    one  {integer {1}};
+      if (function != elementary::atanh && leading(x) > signed_bits(wide) / 2) {
+        const bigfloat twice {times_power_of_two(x, 1)};
+        const bigfloat unit  {bigfloat::from_parts(integer {1}, leading(twice) - signed_bits(wide))};
+        if (function == elementary::asinh) {
+          return log_over(bracket {.lower = twice, .upper = add(twice, unit, wide, rounding_mode::toward_positive)},
+                          wide);
+        }
+        return log_over(bracket {.lower = sub(twice, unit, wide, rounding_mode::toward_negative), .upper = twice}, wide);
+      }
+      bracket below {};
+      if (function == elementary::asinh) {
+        const bigfloat square {mul(x, x, 2 * x.mantissa().bit_length())};
+        below = bracket {.lower = add(x, div(square, add(one, sqrt(add(one, square, wide,
+                                                                       rounding_mode::toward_positive), wide,
+                                                                   rounding_mode::toward_positive), wide,
+                                                         rounding_mode::toward_positive), wide,
+                                             rounding_mode::toward_negative), wide, rounding_mode::toward_negative),
+                         .upper = add(x, div(square, add(one, sqrt(add(one, square, wide,
+                                                                       rounding_mode::toward_negative), wide,
+                                                                   rounding_mode::toward_negative), wide,
+                                                         rounding_mode::toward_negative), wide,
+                                             rounding_mode::toward_positive), wide, rounding_mode::toward_positive)};
+      }
+      else if (function == elementary::acosh) {
+        const bigfloat    two {integer {2}};
+        const bracket     d   {.lower = sub(x, one, wide, rounding_mode::toward_negative),
+                               .upper = sub(x, one, wide, rounding_mode::toward_positive)};
+        below                         = bracket {.lower = add(d.lower, sqrt(mul(d.lower, add(d.lower, two, wide, rounding_mode::toward_negative),
+                                                                                wide, rounding_mode::toward_negative), wide,
+                                                                            rounding_mode::toward_negative), wide, rounding_mode::toward_negative),
+                                                 .upper = add(d.upper, sqrt(mul(d.upper, add(d.upper, two, wide, rounding_mode::toward_positive),
+                                                                                wide, rounding_mode::toward_positive), wide,
+                                                                            rounding_mode::toward_positive), wide, rounding_mode::toward_positive)};
+      }
+      else {
+        const bigfloat twice {times_power_of_two(x, 1)};
+        below = bracket {.lower = div(twice, sub(one, x, wide, rounding_mode::toward_positive), wide,
+                                      rounding_mode::toward_negative),
+                         .upper = div(twice, sub(one, x, wide, rounding_mode::toward_negative), wide,
+                                      rounding_mode::toward_positive)};
+      }
+      const std::size_t fine {wide + static_cast<std::size_t>(std::max<std::int64_t>(0, -leading(below.lower)))};
+      const bracket     y    {.lower = add(one, below.lower, fine, rounding_mode::toward_negative),
+                              .upper = add(one, below.upper, fine, rounding_mode::toward_positive)};
+      if (function != elementary::atanh) {
+        return log_over(y, fine);
+      }
+      const bracket out {log_over(y, fine)};
+      return bracket {.lower = times_power_of_two(out.lower, -1), .upper = times_power_of_two(out.upper, -1)};
+    }
 
     //! \brief The call's bracket at a working precision. \param[in] call The call. \param[in] working The precision.
     //! \return It.
@@ -740,10 +999,25 @@ namespace algebraical::real {
         return exp_bracket(call.first, call.second, working);
       }
       if (call.function == elementary::log) {
-        return log_bracket(call.first, call.second, call.third, working);
+        return log_bracket(bracket {.lower = call.first, .upper = call.first},
+                           bracket {.lower = call.second, .upper = call.second}, call.third, working);
       }
       if (call.function == elementary::atan) {
-        return atan_bracket(call.first, working);
+        return atan_over(bracket {.lower = call.first, .upper = call.first}, working);
+      }
+      if (call.function == elementary::asin) {
+        return asin_bracket(call.first, working);
+      }
+      if (call.function == elementary::acos) {
+        return acos_bracket(call.first, working);
+      }
+      if (call.function == elementary::sinh || call.function == elementary::cosh ||
+          call.function == elementary::tanh) {
+        return hyperbolic_bracket(call.function, call.first, call.second, working);
+      }
+      if (call.function == elementary::asinh || call.function == elementary::acosh ||
+          call.function == elementary::atanh) {
+        return inverse_hyperbolic_bracket(call.function, call.first, working);
       }
       const auto [sine, cosine] {sine_cosine(call.first, call.second, call.third, working)};
       if (call.function == elementary::sin) {
@@ -800,6 +1074,22 @@ namespace algebraical::real {
       const integer k         {div(x, half_pi_bracket(precision).lower, precision).to_integer()};
       const integer quadrant  {div_rem(k, integer {4}, rounding::floor).remainder};
       return elementary_call {.function = function, .first = x, .second = exactly(k), .third = exactly(quadrant)};
+    }
+
+    /*!
+     * \brief The hyperbolic call of `x`: the argument with `k`, the nearest integer to its magnitude over ln 2.
+     * \param[in] function `sinh`, `cosh` or `tanh`. \param[in] argument `x`, `|x|` or `2x`.
+     * \return The call.
+     */
+    [[nodiscard]] constexpr elementary_call hyperbolic_call(elementary      function,
+                                                            const bigfloat& argument)
+    {
+      bigfloat magnitude {argument};
+      if (argument.is_negative()) {
+        magnitude = -argument;
+      }
+      const integer k {div(magnitude, log_two_bracket(64).lower, 64).to_integer()};
+      return elementary_call {.function = function, .first = argument, .second = exactly(k), .third = {}};
     }
 
     /*!
@@ -915,19 +1205,7 @@ namespace algebraical::real {
     if (x == bigfloat {integer {1}}) {
       return bigfloat::zero(false, precision);
     }
-    // x = 2^e · y, y in [3/4, 3/2), so that (y − 1) / (y + 1) lies in [−1/7, 1/5].
-    std::int64_t e {detail::leading(x)};
-    bigfloat     y {detail::times_power_of_two(x, -e)};
-    if (!(y < bigfloat::from_parts(integer {3}, -1))) {
-      ++e;
-      y = detail::times_power_of_two(y, -1);
-    }
-    const std::size_t exact {y.mantissa().bit_length() + 2};
-    return detail::ziv(detail::elementary_call {.function = detail::elementary::log,
-                                                .first    = sub(y, bigfloat {integer {1}}, exact),
-                                                .second   = add(y, bigfloat {integer {1}}, exact),
-                                                .third    = detail::exactly(integer {e})},
-                       precision, mode);
+    return detail::ziv(detail::log_call(x), precision, mode);
   }
 
   /*!
@@ -1022,6 +1300,211 @@ namespace algebraical::real {
     }
     // The call as a temporary: GCC refuses, during compilation, a const one initialised by copying x.
     return detail::ziv(detail::elementary_call {.function = detail::elementary::atan, .first = x, .second = {}, .third = {}},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The arcsine, correctly rounded: NaN for NaN and outside `[−1, 1]`, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `asin x`, in `[−π/2, π/2]`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat asin(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    const bigfloat one {integer {1}};
+    if (x.is_nan() || one < x || x < -one) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat::zero(x.is_negative(), precision);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // asin x = x + x³/6 + …
+      return detail::nudged(x, true, precision, mode);
+    }
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::asin, .first = x, .second = {}, .third = {}},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The arccosine, correctly rounded: NaN for NaN and outside `[−1, 1]`, +0 for 1.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `acos x`, in `[0, π]`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat acos(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    const bigfloat one {integer {1}};
+    if (x.is_nan() || one < x || x < -one) {
+      return bigfloat::nan(precision);
+    }
+    if (x == one) {
+      return bigfloat::zero(false, precision);
+    }
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::acos, .first = x, .second = {}, .third = {}},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The hyperbolic sine, correctly rounded: NaN for NaN, ±∞ for ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `sinh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::range_error when the result's leading bit lies beyond 2^61.
+   */
+  [[nodiscard]] constexpr bigfloat sinh(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_infinite() || x.is_zero()) {
+      return round(x, precision, mode);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // sinh x = x + x³/6 + …
+      return detail::nudged(x, true, precision, mode);
+    }
+    if (detail::leading(x) >= 62) {
+      throw std::range_error {"sinh: the result's exponent is beyond 2^61"};
+    }
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::sinh, x), precision, mode);
+  }
+
+  /*!
+   * \brief The hyperbolic cosine, correctly rounded: NaN for NaN, +∞ for ±∞, exactly 1 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `cosh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::range_error when the result's leading bit lies beyond 2^61.
+   */
+  [[nodiscard]] constexpr bigfloat cosh(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan()) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_infinite()) {
+      return bigfloat::infinity(false, precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat {integer {1}, precision};
+    }
+    if (detail::leading(x) < -(detail::signed_bits(precision) / 2) - 3) {
+      // cosh x = 1 + x²/2 + …, the terms past 1 too small to cross a boundary above it.
+      const bigfloat tiny {bigfloat::from_parts(integer {1}, (-2 * detail::signed_bits(precision)) - 16)};
+      return add(bigfloat {integer {1}}, tiny, precision, mode);
+    }
+    if (detail::leading(x) >= 62) {
+      throw std::range_error {"cosh: the result's exponent is beyond 2^61"};
+    }
+    bigfloat magnitude {x};
+    if (x.is_negative()) {
+      magnitude = -x;
+    }
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::cosh, magnitude), precision, mode);
+  }
+
+  /*!
+   * \brief The hyperbolic tangent, correctly rounded: NaN for NaN, ±1 for ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `tanh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat tanh(const bigfloat& x,
+                                        std::size_t     precision,
+                                        rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_zero()) {
+      return round(x, precision, mode);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // tanh x = x − x³/3 + …
+      return detail::nudged(x, false, precision, mode);
+    }
+    const bigfloat one   {integer {1}};
+    const bigfloat limit {integer {static_cast<std::uint64_t>(precision) + 4}};
+    if (!(-limit < x && x < limit)) {
+      // 1 − |tanh x| = 2 / (e^(2|x|) + 1) < 2^(−2p − 8): far below a quarter of a unit of 1's last place.
+      bigfloat sign {one};
+      if (x.is_negative()) {
+        sign = -one;
+      }
+      return detail::nudged(sign, false, precision, mode);
+    }
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::tanh, detail::times_power_of_two(x, 1)), precision,
+                       mode);
+  }
+
+  /*!
+   * \brief The inverse hyperbolic sine, correctly rounded: NaN for NaN, ±∞ for ±∞, ±0 for ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `asinh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat asinh(const bigfloat& x,
+                                         std::size_t     precision,
+                                         rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    if (x.is_nan() || x.is_infinite() || x.is_zero()) {
+      return round(x, precision, mode);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // asinh x = x − x³/6 + …
+      return detail::nudged(x, false, precision, mode);
+    }
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::asinh, .first = x, .second = {}, .third = {}},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The inverse hyperbolic cosine, correctly rounded: NaN for NaN and below 1, +∞ for +∞, +0 for 1.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `acosh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat acosh(const bigfloat& x,
+                                         std::size_t     precision,
+                                         rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    const bigfloat one {integer {1}};
+    if (x.is_nan() || x < one) {
+      return bigfloat::nan(precision);
+    }
+    if (x.is_infinite()) {
+      return bigfloat::infinity(false, precision);
+    }
+    if (x == one) {
+      return bigfloat::zero(false, precision);
+    }
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::acosh, .first = x, .second = {}, .third = {}},
+                       precision, mode);
+  }
+
+  /*!
+   * \brief The inverse hyperbolic tangent, correctly rounded: NaN for NaN and outside `[−1, 1]`, ±∞ for ±1, ±0 for
+   *        ±0.
+   * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
+   * \return `atanh x`.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   */
+  [[nodiscard]] constexpr bigfloat atanh(const bigfloat& x,
+                                         std::size_t     precision,
+                                         rounding_mode   mode = rounding_mode::nearest_even)
+  {
+    const bigfloat one {integer {1}};
+    if (x.is_nan() || one < x || x < -one) {
+      return bigfloat::nan(precision);
+    }
+    if (x == one || x == -one) {
+      return bigfloat::infinity(x.is_negative(), precision);
+    }
+    if (x.is_zero()) {
+      return bigfloat::zero(x.is_negative(), precision);
+    }
+    if (detail::tiny_on_grid(x, precision)) { // atanh x = x + x³/3 + …
+      return detail::nudged(x, true, precision, mode);
+    }
+    return detail::ziv(detail::elementary_call {.function = detail::elementary::atanh, .first = x, .second = {}, .third = {}},
                        precision, mode);
   }
 } // namespace algebraical::real

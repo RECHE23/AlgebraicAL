@@ -1,4 +1,5 @@
-// The elementary functions of the real layer: π, ln 2, exp, log, sin, cos, tan and atan, correctly rounded, against values computed by
+// The elementary functions of the real layer: π, ln 2, exp, log, the trigonometric and hyperbolic functions and their
+// inverses, correctly rounded, against values computed by
 // mpmath at a precision past the result's and rounded by the definition of each mode (fuzz/real.py's reference), in
 // every mode and at precisions from 1 to 200 bits; the special values; the arguments near 1 and near 0, large and far
 // out of range; a value close to a rounding boundary, which Ziv's loop needs several precisions to settle; and the
@@ -307,6 +308,54 @@ namespace {
     {.function = "atan", .mantissa = 9, .exponent = 1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "3412147352242105", .expected_exponent = -51},
     {.function = "atan", .mantissa = 1000003, .exponent = -17, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "12083519", .expected_exponent = -23},
     {.function = "atan", .mantissa = -13, .exponent = -1, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "-449428723433288674992818290761", .expected_exponent = -98},
+    {.function = "asin", .mantissa = 1, .exponent = -1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "2358079250676147", .expected_exponent = -52},
+    {.function = "asin", .mantissa = -3, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-1778515", .expected_exponent = -21},
+    {.function = "asin", .mantissa = 7, .exponent = -3, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "168825044038061546795672790861", .expected_exponent = -97},
+    {.function = "asin", .mantissa = 1, .exponent = -20, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "65", .expected_exponent = -26},
+    {.function = "asin", .mantissa = -1, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-3622009729038561421", .expected_exponent = -61},
+    {.function = "asin", .mantissa = 1048575, .exponent = -20, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "842573401", .expected_exponent = -29},
+    {.function = "acos", .mantissa = 1, .exponent = -1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "2358079250676147", .expected_exponent = -51},
+    {.function = "acos", .mantissa = -3, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "2536357", .expected_exponent = -20},
+    {.function = "acos", .mantissa = 0, .exponent = 0, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "124451306656115542615260972311", .expected_exponent = -96},
+    {.function = "acos", .mantissa = -1, .exponent = 0, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "101", .expected_exponent = -5},
+    {.function = "acos", .mantissa = 1048575, .exponent = -20, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "407619339436328395", .expected_exponent = -68},
+    {.function = "acos", .mantissa = -1, .exponent = -30, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "843314857", .expected_exponent = -29},
+    {.function = "sinh", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "2646317828889793", .expected_exponent = -51},
+    {.function = "sinh", .mantissa = -3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-8930845", .expected_exponent = -22},
+    {.function = "sinh", .mantissa = 10, .exponent = 0, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "852107621098085021009965715785", .expected_exponent = -86},
+    {.function = "sinh", .mantissa = 1, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "65", .expected_exponent = -16},
+    {.function = "sinh", .mantissa = -1000, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-233312447012464475", .expected_exponent = 1384},
+    {.function = "sinh", .mantissa = 5, .exponent = 3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "876878451", .expected_exponent = 27},
+    {.function = "cosh", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "434338585747285", .expected_exponent = -48},
+    {.function = "cosh", .mantissa = -3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "4933361", .expected_exponent = -21},
+    {.function = "cosh", .mantissa = 10, .exponent = 0, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "852107624610734448117715858467", .expected_exponent = -86},
+    {.function = "cosh", .mantissa = 1, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "65", .expected_exponent = -6},
+    {.function = "cosh", .mantissa = -1000, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "233312447012464475", .expected_exponent = 1384},
+    {.function = "cosh", .mantissa = 5, .exponent = 3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "876878451", .expected_exponent = 27},
+    {.function = "tanh", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "1714957578484965", .expected_exponent = -51},
+    {.function = "tanh", .mantissa = -3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-15185867", .expected_exponent = -24},
+    {.function = "tanh", .mantissa = 10, .exponent = 0, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "1267650595002584158973906523785", .expected_exponent = -100},
+    {.function = "tanh", .mantissa = 1, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "1", .expected_exponent = -10},
+    {.function = "tanh", .mantissa = -20, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-18446744073709551459", .expected_exponent = -64},
+    {.function = "tanh", .mantissa = 5, .exponent = 3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "1", .expected_exponent = 0},
+    {.function = "asinh", .mantissa = 1, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "7938707516150823", .expected_exponent = -53},
+    {.function = "asinh", .mantissa = -3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-19575", .expected_exponent = -14},
+    {.function = "asinh", .mantissa = 1, .exponent = 100, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "693324315529806851058161072991", .expected_exponent = -93},
+    {.function = "asinh", .mantissa = 1, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "1", .expected_exponent = -10},
+    {.function = "asinh", .mantissa = -1000, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-8763244188255409485", .expected_exponent = -60},
+    {.function = "asinh", .mantissa = 7, .exponent = 3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "633316897", .expected_exponent = -27},
+    {.function = "acosh", .mantissa = 2, .exponent = 0, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "5931051093853237", .expected_exponent = -52},
+    {.function = "acosh", .mantissa = 3, .exponent = -1, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "8073395", .expected_exponent = -23},
+    {.function = "acosh", .mantissa = 1, .exponent = 100, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "693324315529806851058161072991", .expected_exponent = -93},
+    {.function = "acosh", .mantissa = 1025, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "91", .expected_exponent = -11},
+    {.function = "acosh", .mantissa = 1000, .exponent = 0, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "17526487223589314363", .expected_exponent = -61},
+    {.function = "acosh", .mantissa = 7, .exponent = 3, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "633295497", .expected_exponent = -27},
+    {.function = "atanh", .mantissa = 1, .exponent = -1, .precision = 53, .mode = rounding_mode::nearest_even, .expected = "4947709893870347", .expected_exponent = -53},
+    {.function = "atanh", .mantissa = -3, .exponent = -2, .precision = 24, .mode = rounding_mode::toward_positive, .expected = "-16323477", .expected_exponent = -24},
+    {.function = "atanh", .mantissa = 7, .exponent = -3, .precision = 100, .mode = rounding_mode::toward_negative, .expected = "214553841429712120506653684331", .expected_exponent = -97},
+    {.function = "atanh", .mantissa = 1, .exponent = -10, .precision = 7, .mode = rounding_mode::away_from_zero, .expected = "65", .expected_exponent = -16},
+    {.function = "atanh", .mantissa = -1048575, .exponent = -20, .precision = 64, .mode = rounding_mode::toward_zero, .expected = "-16782029547072540593", .expected_exponent = -61},
+    {.function = "atanh", .mantissa = 99, .exponent = -7, .precision = 30, .mode = rounding_mode::nearest_away, .expected = "138086835", .expected_exponent = -27},
   };
 
   bigfloat evaluate(const vector& v)
@@ -333,6 +382,30 @@ namespace {
     }
     if (name == "atan") {
       return atan(x, v.precision, v.mode);
+    }
+    if (name == "asin") {
+      return asin(x, v.precision, v.mode);
+    }
+    if (name == "acos") {
+      return acos(x, v.precision, v.mode);
+    }
+    if (name == "sinh") {
+      return sinh(x, v.precision, v.mode);
+    }
+    if (name == "cosh") {
+      return cosh(x, v.precision, v.mode);
+    }
+    if (name == "tanh") {
+      return tanh(x, v.precision, v.mode);
+    }
+    if (name == "asinh") {
+      return asinh(x, v.precision, v.mode);
+    }
+    if (name == "acosh") {
+      return acosh(x, v.precision, v.mode);
+    }
+    if (name == "atanh") {
+      return atanh(x, v.precision, v.mode);
     }
     return log(x, v.precision, v.mode);
   }
@@ -505,6 +578,108 @@ TEST(real_functions_trigonometric_brackets)
   EXPECT(quotient(positive, bracket {.lower = bigfloat {}, .upper = one}, 53).upper.is_infinite());
   EXPECT(algebraical::real::detail::atan_bound(bigfloat {}, 64, true).is_zero());
   EXPECT(algebraical::real::detail::sine_cosine_at(bigfloat {}, 64).first.upper.is_zero());
+  // A bracket of y across 3/2, where the reduction's power of two changes: each bound on its own.
+  const bracket across {algebraical::real::detail::log_over(
+                          bracket {.lower = bigfloat {rational(2999, 2000)}, .upper = bigfloat {rational(3001, 2000)}}, 64)};
+  EXPECT(across.lower < log(bigfloat {integer {3}} / two, 80) && log(bigfloat {integer {3}} / two, 80) < across.upper);
   EXPECT(algebraical::real::detail::fixed_sqrt(integer {16}, true) == 4 &&
          algebraical::real::detail::fixed_sqrt(integer {17}, true) == 5);
+}
+
+TEST(real_functions_inverse_trigonometric)
+{
+  const std::size_t p    {opaque(53)};
+  const bigfloat    one  {integer {1}, p};
+  const bigfloat    half {std::numbers::pi / 2};
+  const bigfloat    out  {bigfloat::from_parts(integer {3}, -1)}; // 1.5, outside [−1, 1]
+  for (const bigfloat& bad : {bigfloat::nan(p), bigfloat::infinity(false, p), bigfloat::infinity(true, p), out, -out}) {
+    EXPECT(asin(bad, p).is_nan() && acos(bad, p).is_nan() && atanh(bad, p).is_nan());
+  }
+  for (const bigfloat& zero : {bigfloat::zero(false, p), bigfloat::zero(true, p)}) {
+    EXPECT(asin(zero, p).is_zero() && asin(zero, p).is_negative() == zero.is_negative());
+    EXPECT(acos(zero, p) == half);
+  }
+  // The ends of the domain: ±π/2, π and +0, in the directed modes.
+  EXPECT(asin(one, p) == half && asin(-one, p) == -half);
+  EXPECT(asin(-one, p, rounding_mode::toward_negative) == -round(algebraical::real::pi(60), 53, rounding_mode::toward_positive) *
+         bigfloat::from_parts(integer {1}, -1));
+  EXPECT(acos(-one, p) == bigfloat {std::numbers::pi} && acos(-one, p, rounding_mode::toward_positive) > bigfloat {std::numbers::pi});
+  EXPECT(acos(one, p).is_zero() && !acos(one, p).is_negative());
+  // Tiny: x + δ for asin; acos of a tiny value just below π/2.
+  const bigfloat tiny {bigfloat::from_parts(integer {5}, -200)};
+  EXPECT(asin(tiny, p) == tiny && asin(tiny, p, rounding_mode::away_from_zero) > tiny);
+  EXPECT(acos(tiny, p) == half && acos(-tiny, p, rounding_mode::toward_zero) == half);  // half lies below π/2
+  // Near 1: acos(1 − ε) ≈ √(2ε) without cancellation; asin(x) + acos(x) = π/2.
+  const bigfloat epsilon {bigfloat::from_parts(integer {1}, -200)};
+  const bigfloat near    {sub(bigfloat {integer {1}}, epsilon, 300)};
+  EXPECT(acos(near, p) == sqrt(bigfloat::from_parts(integer {1}, -199), p));
+  for (const bigfloat& x : {bigfloat {rational(1, 3)}, bigfloat {rational(-5, 7)}, near}) {
+    EXPECT(round(add(asin(x, 120), acos(x, 120), 120), 100) == round(algebraical::real::pi(130) * bigfloat::from_parts(integer {1}, -1), 100));
+  }
+}
+
+TEST(real_functions_hyperbolic)
+{
+  const std::size_t p   {opaque(53)};
+  const bigfloat    one {integer {1}, p};
+  const bigfloat    inf {bigfloat::infinity(false, p)};
+  EXPECT(sinh(bigfloat::nan(p), p).is_nan() && cosh(bigfloat::nan(p), p).is_nan() && tanh(bigfloat::nan(p), p).is_nan());
+  EXPECT(sinh(inf, p) == inf && sinh(-inf, p) == -inf && cosh(-inf, p) == inf);
+  EXPECT(tanh(inf, p) == one && tanh(-inf, p) == -one);
+  for (const bigfloat& zero : {bigfloat::zero(false, p), bigfloat::zero(true, p)}) {
+    EXPECT(sinh(zero, p).is_zero() && sinh(zero, p).is_negative() == zero.is_negative());
+    EXPECT(tanh(zero, p).is_zero() && tanh(zero, p).is_negative() == zero.is_negative());
+    EXPECT(cosh(zero, p) == one);
+  }
+  // Tiny: x + δ, x − δ, 1 + δ.
+  const bigfloat tiny {bigfloat::from_parts(integer {5}, -200)};
+  EXPECT(sinh(tiny, p) == tiny && sinh(-tiny, p, rounding_mode::away_from_zero) < -tiny);
+  EXPECT(tanh(tiny, p) == tiny && tanh(tiny, p, rounding_mode::toward_zero) < tiny);
+  EXPECT(cosh(tiny, p) == one && cosh(-tiny, p, rounding_mode::toward_positive) > one);
+  // Large: tanh settles at ±1 less a unit or not; sinh and cosh past the range.
+  const bigfloat large {integer {100}};
+  EXPECT(tanh(large, p) == one && tanh(-large, p, rounding_mode::toward_zero) > -one);
+  EXPECT(tanh(large, p, rounding_mode::toward_positive) == one);
+  EXPECT_THROWS(static_cast<void>(sinh(bigfloat::from_parts(integer {1}, 62), p)), std::range_error);
+  EXPECT_THROWS(static_cast<void>(cosh(bigfloat::from_parts(integer {-1}, 62), p)), std::range_error);
+  // cosh² − sinh² = 1, and tanh = sinh / cosh, both signs.
+  for (const bigfloat& x : {bigfloat {rational(7, 3)}, bigfloat {rational(-1, 1000)}, bigfloat {integer {-30}}}) {
+    const bigfloat s {sinh(x, 200)};
+    const bigfloat c {cosh(x, 200)};
+    EXPECT(round(sub(mul(c, c, 500), mul(s, s, 500), 500), 100) == bigfloat {integer {1}});
+    EXPECT(tanh(x, 60) == div(s, c, 60));
+  }
+}
+
+TEST(real_functions_inverse_hyperbolic)
+{
+  const std::size_t p   {opaque(53)};
+  const bigfloat    one {integer {1}, p};
+  const bigfloat    inf {bigfloat::infinity(false, p)};
+  EXPECT(asinh(bigfloat::nan(p), p).is_nan() && acosh(bigfloat::nan(p), p).is_nan());
+  EXPECT(asinh(inf, p) == inf && asinh(-inf, p) == -inf && acosh(inf, p) == inf && acosh(-inf, p).is_nan());
+  EXPECT(acosh(bigfloat {rational(1, 2)}, p).is_nan() && acosh(bigfloat {}, p).is_nan());
+  EXPECT(acosh(one, p).is_zero() && !acosh(one, p).is_negative());
+  EXPECT(atanh(one, p) == inf && atanh(-one, p) == -inf);
+  for (const bigfloat& zero : {bigfloat::zero(false, p), bigfloat::zero(true, p)}) {
+    EXPECT(asinh(zero, p).is_zero() && asinh(zero, p).is_negative() == zero.is_negative());
+    EXPECT(atanh(zero, p).is_zero() && atanh(zero, p).is_negative() == zero.is_negative());
+  }
+  const bigfloat tiny {bigfloat::from_parts(integer {5}, -200)};
+  EXPECT(asinh(tiny, p) == tiny && asinh(tiny, p, rounding_mode::toward_zero) < tiny);
+  EXPECT(atanh(tiny, p) == tiny && atanh(-tiny, p, rounding_mode::away_from_zero) < -tiny);
+  // Huge: y within a unit of 2x, ln(2x) decides; inverses of the direct functions.
+  const bigfloat huge {bigfloat::from_parts(integer {1}, 5000)};
+  const bigfloat ln2x {round(mul(bigfloat {integer {5001}}, algebraical::real::log_two(100), 100), 53)};
+  EXPECT(asinh(huge, p) == ln2x && acosh(huge, p) == ln2x && asinh(-huge, p) == -ln2x);
+  for (const bigfloat& x : {bigfloat {rational(7, 3)}, bigfloat {rational(-1, 1000)}, bigfloat {rational(3, 4)}}) {
+    EXPECT(round(asinh(sinh(x, 200), 150), 100) == round(x, 100));
+    EXPECT(round(atanh(tanh(x, 200), 150), 100) == round(x, 100));
+  }
+  EXPECT(round(acosh(cosh(bigfloat {rational(7, 3)}, 200), 150), 100) == round(bigfloat {rational(7, 3)}, 100));
+  // Near 1: acosh(1 + ε) ≈ √(2ε) without cancellation; atanh(1 − ε) ≈ ln(2/ε)/2.
+  const bigfloat epsilon {bigfloat::from_parts(integer {1}, -200)};
+  EXPECT(acosh(add(bigfloat {integer {1}}, epsilon, 300), p) == sqrt(bigfloat::from_parts(integer {1}, -199), p));
+  EXPECT(atanh(sub(bigfloat {integer {1}}, epsilon, 300), p) ==
+         round(mul(bigfloat {integer {201}}, algebraical::real::log_two(100), 100) * bigfloat::from_parts(integer {1}, -1), 53));
 }

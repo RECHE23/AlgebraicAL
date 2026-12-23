@@ -14,6 +14,7 @@ namespace {
   // A double variable, not the literal: on x87 (32-bit x86) a literal in an expression keeps a long double's
   // precision.
   constexpr double point_one {0.1};
+  constexpr double cosh_one  {1.5430806348152437}; // cosh 1 to nearest
 
   // The elementary functions to 53 bits: the doubles' π, ln 2 and e, and ln 2 again as a logarithm.
   constexpr bool constants()
@@ -30,6 +31,17 @@ namespace {
   constexpr bool arctangent()
   {
     return atan(bigfloat {integer {1}}, 53) == bigfloat {std::numbers::pi / 4};
+  }
+
+  constexpr bool arcsine()
+  {
+    return asin(bigfloat {integer {1}}, 53) == bigfloat {std::numbers::pi / 2};
+  }
+
+  constexpr bool hyperbolic()
+  {
+    return tanh(bigfloat {integer {100}}, 53) == bigfloat {integer {1}} &&
+           cosh(bigfloat {integer {1}}, 53) == bigfloat {cosh_one};
   }
 
   constexpr bool logarithm()
@@ -176,6 +188,8 @@ namespace {
   static_assert(exponential());
   static_assert(logarithm());
   static_assert(arctangent());
+  static_assert(arcsine());
+  static_assert(hyperbolic());
   static_assert(third_mantissa());
   static_assert(root_kernel());
   static_assert(root_down());
@@ -204,6 +218,8 @@ TEST(real_compile_time)
   EXPECT(exponential());
   EXPECT(logarithm());
   EXPECT(arctangent());
+  EXPECT(arcsine());
+  EXPECT(hyperbolic());
   EXPECT(third_mantissa());
   EXPECT(root_kernel());
   EXPECT(root_down());

@@ -273,6 +273,51 @@ def checked(f, *args):
         return RANGE
 
 
+INVERSE_HYPERBOLIC = ("asin", "acos", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh")
+
+
+def compare_one(x):
+    """The sign of |x| − 1 for a finite x."""
+    if x[0] == "zero":
+        return -1
+    num, den = x[2] << max(x[3], 0), 1 << max(-x[3], 0)
+    return (num > den) - (num < den)
+
+
+def inverse_hyperbolic_special(op, x):
+    """The special values of asin … atanh as IEEE 754 has them, std::range_error past the exponent range, or None."""
+    if x[0] == "nan":
+        return "nan"
+    negative = x[1]
+    if op in ("asin", "acos", "atanh"):
+        if x[0] == "inf" or compare_one(x) > 0:
+            return "nan"
+        if op == "acos" and compare_one(x) == 0 and not negative:
+            return "0"
+        if op == "atanh" and compare_one(x) == 0:
+            return "-inf" if negative else "inf"
+        if x[0] == "zero" and op != "acos":
+            return text(x)
+        return None
+    if op == "acosh":
+        if negative or x[0] == "zero" or (x[0] == "fin" and compare_one(x) < 0):
+            return "nan"
+        if x[0] == "inf":
+            return "inf"
+        return "0" if compare_one(x) == 0 else None
+    if x[0] == "zero":
+        return "1:0" if op == "cosh" else text(x)
+    if x[0] == "inf":
+        if op == "cosh":
+            return "inf"
+        if op == "tanh":
+            return "-1:0" if negative else "1:0"
+        return text(x)
+    if op in ("sinh", "cosh") and x[2].bit_length() + x[3] - 1 >= 62:
+        return RANGE
+    return None
+
+
 def ref_transcendental(op, x, p, mode):
     """exp, log, pi, ln2 by mpmath at p + 100 bits, bracketed by one unit there each way: the expected text, None
     when the bracket straddles a rounding boundary (too close to call), or the special value."""
@@ -301,6 +346,10 @@ def ref_transcendental(op, x, p, mode):
             return "1:0" if op == "cos" else text(x)
         if op != "atan" and x[2].bit_length() + x[3] - 1 > 2 ** 24:
             return RANGE
+    if op in INVERSE_HYPERBOLIC:
+        special = inverse_hyperbolic_special(op, x)
+        if special is not None:
+            return special
     if libmp is None:
         return None
     # Near 1 (e^x for a tiny x, ln x for x near 1) the result's distance to a boundary is about x's size or its
@@ -315,7 +364,7 @@ def ref_transcendental(op, x, p, mode):
                 v = libmp.mpf_exp(mp(x), work, rnd)
             elif op == "log":
                 v = libmp.mpf_log(mp(x), work, rnd)
-            elif op in ("sin", "cos", "tan", "atan"):
+            elif op in ("sin", "cos", "tan", "atan") or op in INVERSE_HYPERBOLIC:
                 v = getattr(libmp, "mpf_" + op)(mp(x), work, rnd)
             elif op == "pi":
                 v = libmp.mpf_pi(work, rnd)
@@ -418,7 +467,34 @@ def trigonometric_case(rng, p, mode):
     return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
 
 
+def inverse_hyperbolic_case(rng, p, mode):
+    op = rng.choice(INVERSE_HYPERBOLIC)
+    bounded = op in ("asin", "acos", "atanh")
+    roll = rng.random()
+    if roll < 0.1:
+        x = operand(rng)
+    elif roll < 0.25:  # tiny
+        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(p // 2 + 2, p + 300) - 10)
+    elif roll < 0.4 and (bounded or op == "acosh"):  # near ±1, inside the domain
+        k = rng.randint(4, 300)
+        m = (1 << k) + (1 if op == "acosh" else -1) * rng.randint(1, min(1000, (1 << (k - 1))))
+        x = fin(op != "acosh" and rng.random() < 0.5, m, -k)
+    elif roll < 0.5 and not bounded:  # large
+        if op in ("sinh", "cosh", "tanh"):
+            x = fin(rng.random() < 0.5, mantissa(rng, 20), rng.randint(-10, 50))
+        else:
+            x = fin(op == "asinh" and rng.random() < 0.5, mantissa(rng, 40), rng.randint(0, 3000))
+    else:
+        bits = rng.choice([1, 8, 53, 100])
+        m = mantissa(rng, bits)
+        shift = rng.randint(-6, 0) if bounded else rng.randint(1 if op == "acosh" else -6, 8)
+        x = fin(op != "acosh" and rng.random() < 0.5, m, -bits + shift)
+    return f"{op} {p} {mode} {text(x)}", ("transcendental", op, x, p, mode)
+
+
 def transcendental_case(rng, p, mode):
+    if rng.random() < 0.3:
+        return inverse_hyperbolic_case(rng, p, mode)
     if rng.random() < 0.4:
         return trigonometric_case(rng, p, mode)
     op = rng.choice(["exp", "exp", "exp", "log", "log", "log", "pi", "ln2"])
@@ -461,6 +537,10 @@ def make_case(rng):
             y = negate(x) if op == "add" else x
             if rng.random() < 0.5:
                 y = fin(y[1], y[2] + rng.choice([1, 2]), y[3])
+        elif rng.random() < 0.15 and x[0] == "fin":  # nearly x, longer and lower: a deep cancellation
+            shift = rng.randint(1, 400)
+            delta = rng.getrandbits(rng.randint(1, shift)) or 1
+            y = fin(x[1] != (op == "add"), (x[2] << shift) + rng.choice([1, -1]) * delta, x[3] - shift)
         elif rng.random() < 0.2:
             y = near_tie(rng, p)
         else:
