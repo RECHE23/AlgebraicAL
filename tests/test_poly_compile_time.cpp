@@ -54,6 +54,16 @@ namespace {
            roots(ipoly {-1, 2})[0].value == rational(1, 2);
   }
 
+  // The real roots of x^2 − 2 isolated, and of 2x^2 − 1 at 24 bits: ±1/√2.
+  constexpr bool real_root_isolation()
+  {
+    const auto isolated {real_root_intervals(ipoly {-2, 0, 1})};
+    const auto balls    {real_roots(ipoly {-1, 0, 2}, 24)};
+    return isolated.size() == 2 && isolated[0].upper <= rational {0} && balls.size() == 2 &&
+           balls[1].value.contains(algebraical::real::bigfloat {0.70710678118654757}) &&
+           !balls[1].value.contains(algebraical::real::bigfloat {0.7071});
+  }
+
   // A square-free decomposition over Q and irreducibility modulo 2.
   constexpr bool square_free()
   {
@@ -82,6 +92,7 @@ namespace {
   static_assert(factorisation());
   static_assert(square_free());
   static_assert(root_finding());
+  static_assert(real_root_isolation());
   static_assert(zassenhaus());
 } // namespace
 
@@ -92,5 +103,6 @@ TEST(poly_compile_time)
   EXPECT(factorisation());
   EXPECT(square_free());
   EXPECT(root_finding());
+  EXPECT(real_root_isolation());
   EXPECT(zassenhaus());
 }

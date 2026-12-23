@@ -1,5 +1,5 @@
 """Polynomials in one variable, exact: products, division, GCDs, resultants, discriminants, square-free decompositions,
-factorisations and roots.
+factorisations, roots and real roots.
 
 A polynomial is a sequence of its coefficients **from the constant up** (``[1, -2, 0, 3]`` is ``3x³ − 2x + 1``; an empty
 sequence, or zeros only, is zero). The ring follows from the arguments:
@@ -13,6 +13,9 @@ sequence, or zeros only, is zero). The ring follows from the arguments:
     poly.factor([-1, 0, 0, 0, 1])                # (1, [([-1, 1], 1), ([1, 1], 1), ([1, 0, 1], 1)])
     poly.factor([-1, 0, 0, 0, 1], modulus=5)     # (1, [([1, 1], 1), ([2, 1], 1), ([3, 1], 1), ([4, 1], 1)])
     poly.roots([-2, 3, 1, 2])                    # [(Fraction(1, 2), 1)]
+    poly.real_roots([-2, 0, 1])                  # [(Fraction(-8, 1), Fraction(0, 1), 1),
+                                                 #  (Fraction(0, 1), Fraction(8, 1), 1)]: −√2 and √2 isolated
+    poly.real_roots([-2, 0, 1], 64)              # ±√2 as algebraical.real.Ball of 64 bits, each with its multiplicity
 
 A division by zero raises ``ZeroDivisionError``, as for Python's ``int`` and ``Fraction``; another value outside a
 function's domain (a composite modulus where a prime is needed, roots of zero) raises ``ValueError``.
@@ -22,9 +25,10 @@ from collections.abc import Iterable
 from decimal import Decimal
 from fractions import Fraction
 from numbers import Rational
-from typing import Any, Optional, SupportsIndex, Union
+from typing import Any, Optional, SupportsIndex, Union, overload
 
 from algebraical import _algebraical
+from algebraical.real import Ball
 
 Coefficient = Union[Rational, int, float, Decimal, str]
 Coefficients = Iterable[Coefficient]
@@ -32,7 +36,7 @@ Polynomial = list[Any]  # list[int] over the integers and the residues, list[Fra
 Factorisation = tuple[Any, list[tuple[Polynomial, int]]]
 
 __all__ = ["mul", "div_rem", "gcd", "gcdext", "resultant", "discriminant", "square_free", "factor", "roots",
-           "is_irreducible"]
+           "real_roots", "is_irreducible"]
 
 _INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
 
@@ -164,6 +168,33 @@ def roots(a: Coefficients, modulus: Optional[SupportsIndex] = None) -> list[tupl
     if ring.kind == _RESIDUES:
         return found
     return [(Fraction(*r), m) for r, m in found]
+
+
+@overload
+def real_roots(a: Coefficients) -> list[tuple[Fraction, Fraction, int]]: ...
+@overload
+def real_roots(a: Coefficients, precision: SupportsIndex) -> list[tuple[Ball, int]]: ...
+def real_roots(a: Coefficients, precision: Optional[SupportsIndex] = None) \
+        -> Union[list[tuple[Fraction, Fraction, int]], list[tuple[Ball, int]]]:
+    """Return the real roots of an integer or rational polynomial with their multiplicities, increasing.
+
+    Without a precision, each root comes as ``(lower, upper, multiplicity)``: the open interval ``(lower, upper)``, its
+    ends dyadic ``Fraction``, holds that root and no other, or ``lower == upper`` is the root itself (the intervals are
+    disjoint, found by Descartes's rule of signs on bisected intervals). With one, as ``(ball, multiplicity)``: an
+    :class:`algebraical.real.Ball` of ``precision`` bits holding the root, within a few units of its last place; roots
+    closer together than that precision resolves get balls of more bits, so that the balls are disjoint.
+
+    Raises:
+        ValueError: ``a`` is zero, or ``precision`` is not positive.
+    """
+    ring = _Ring((a,), None)
+    if precision is None:
+        return [(Fraction(*low), Fraction(*high), m)
+                for low, high, m in _algebraical.poly_real_roots(ring.kind, ring.inputs[0], 0)]
+    bits = operator.index(precision)
+    if bits < 1:
+        raise ValueError("real_roots: the precision must be positive")
+    return [(Ball._of(b), m) for b, m in _algebraical.poly_real_roots(ring.kind, ring.inputs[0], bits)]
 
 
 def is_irreducible(a: Coefficients, modulus: SupportsIndex) -> bool:

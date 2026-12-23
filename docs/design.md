@@ -269,6 +269,19 @@ The roots over `GF(p)` need no factorisation: for each square-free part `f`, `gc
 linear factors, which the equal-degree splitting separates. The rational roots over Z and Q come from the linear
 factors of the factorisation over Z, `a·x + b` giving `−b/a`.
 
+The real roots (`poly/real_roots.hpp`) are isolated by Descartes's rule of signs on bisected intervals, the method of
+Vincent, Collins and Akritas, on each part of the square-free decomposition apart: Cauchy's bound `2^K` maps the
+positive and the negative roots into `(0, 1)`; a node `[c, c + 1] / 2^k` keeps `2^(k·n) q((x + c) / 2^k)`, whose
+reversed Taylor shift by 1 has as many sign changes as roots in the interval when that count is 0 or 1; past 1 it is
+halved (`2^n q(x / 2)`, then shifted by 1 for the right half), a root at the midpoint found exactly and divided out.
+An explicit stack replaces the recursion. Roots of different parts are distinct, so intervals that meet are bisected
+until they part, each bisection keeping the factor's sign between the lower end and the root (taken from the
+derivative where the end is itself a root). A ball of `p` bits comes from an interval bisected until the end nearer
+0 has `p + 2` bits more than its width, its midpoint rounded to `p` bits; two balls that meet both take twice the
+bits until they part, as Arb's root isolation raises its working precision, so that each holds its root alone. The
+fuzzer checks the intervals and balls against SymPy's count and multiplicities and Sturm's count on each, on
+products of nearby linear factors and on Mignotte's polynomials, whose two roots lie a hair apart.
+
 ### `matrix`
 
 `matrix<R>` is dense, its entries row by row in one vector beside the ring's context, as for `polynomial<R>`: even an
@@ -442,10 +455,12 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: real root isolation (Descartes, VCA) (the dense type, Kronecker's substitution, division and
-   pseudo-division, the subresultant and the multimodular GCD and resultant, the square-free
-   decomposition, factorisation over GF(p) with Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots
-   over GF(p) and rational roots are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
+2. `poly`: real algebraic numbers (a root as its minimal polynomial and an isolating interval: comparison,
+   arithmetic by resultants), then a faster refinement (Abbott's quadratic interval refinement) and the continued
+   fraction variant of the isolation (the dense type, Kronecker's substitution, division and pseudo-division, the
+   subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
+   Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
+   isolation (Descartes, VCA) are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
    then F4).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic

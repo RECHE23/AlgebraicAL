@@ -1425,6 +1425,45 @@ namespace {
                         throw std::invalid_argument {"ball: unknown relation " + name};
                       });
   }
+
+  // The real roots of an integer (ring 0) or rational (ring 1) polynomial, increasing: [((p, q), (r, s), multiplicity),
+  // ...], the isolating intervals with rational ends, for a precision of 0; otherwise [(ball, multiplicity), ...], a
+  // ball as ball_tuple gives it.
+  PyObject* poly_real_roots(int         ring,
+                            PyObject*   a,
+                            std::size_t precision)
+  {
+    return translated([&] {
+                        if (ring == 2) {
+                          throw std::invalid_argument {"poly: real roots need integer or rational coefficients"};
+                        }
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+                                           return static_cast<PyObject*>(nullptr); // refused above
+                                         }
+                                         else {
+                                           const auto x {Ring::read(a, integer {})};
+                                           if (precision == 0) {
+                                             const auto out {computed(true, [&] {
+                                                                        return algebraical::real_root_intervals(x);
+                                                                      })};
+                                             return list_of(out, [](const algebraical::real_root_interval& root) {
+                                                              return tuple_of(owned {terms_of(root.lower)},
+                                                                              owned {terms_of(root.upper)},
+                                                                              owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
+                                                            });
+                                           }
+                                           const auto out {computed(true, [&] {
+                                                                      return algebraical::real_roots(x, precision);
+                                                                    })};
+                                           return list_of(out, [](const algebraical::real_root& root) {
+                                                            return tuple_of(owned {ball_tuple(root.value)},
+                                                                            owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
+                                                          });
+                                         }
+                                       });
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -1475,6 +1514,8 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                       sb::arg("ring"), sb::arg("modulus"), sb::arg("a"), sb::arg("full"));
   m.def<&poly_roots>("poly_roots", "poly_roots(ring, modulus, a) -> list[(root, int)]", sb::arg("ring"),
                      sb::arg("modulus"), sb::arg("a"));
+  m.def<&poly_real_roots>("poly_real_roots", "poly_real_roots(ring, a, precision) -> list", sb::arg("ring"),
+                          sb::arg("a"), sb::arg("precision"));
   m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),
                               sb::arg("a"));
   m.def<&mat_mul>("mat_mul", "mat_mul(ring, modulus, a, b) -> list[list]", sb::arg("ring"), sb::arg("modulus"),

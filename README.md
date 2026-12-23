@@ -28,7 +28,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
-| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots in |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, elementary functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, midpoint-radius balls; done |
 
@@ -193,6 +193,9 @@ In `algebraical`:
   Each gives a unit and the factors with their multiplicities, in a fixed order.
 - **Roots:** `roots` over GF(p) (each square-free part's linear factors, split out of `gcd(f, x^p − x)`, without
   factoring the rest) and the rational roots of a polynomial over Z or Q, each with its multiplicity, increasing.
+- **Real roots:** `real_root_intervals` isolates the real roots of a polynomial over Z or Q in disjoint intervals
+  with dyadic ends (Descartes's rule of signs on bisected intervals, each square-free part apart), and `real_roots`
+  encloses each in a `real::ball` of a chosen precision, with more bits where roots lie closer than it resolves.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;
@@ -285,6 +288,7 @@ rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 integer.iroot(10**100, 7)                      # 193069772888325
 poly.factor([-1, 0, 0, 0, 1])                  # (1, [([-1, 1], 1), ([1, 1], 1), ([1, 0, 1], 1)]): x⁴ − 1
 poly.roots([-4, 8, -5, 1], modulus=5)          # [(1, 1), (2, 2)]: (x − 1)(x − 2)² modulo 5
+poly.real_roots([-2, 0, 1], 64)                # ±√2, each in a Ball of 64 bits, with its multiplicity
 matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
 matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
 matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]

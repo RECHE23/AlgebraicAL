@@ -5,7 +5,7 @@ import random
 import unittest
 from fractions import Fraction
 
-from algebraical import poly
+from algebraical import poly, real
 
 
 def trim(p):
@@ -104,6 +104,26 @@ class TestPoly(unittest.TestCase):
             self.assertEqual(expand(poly.factor(g)), g)
         with self.assertRaises(ValueError):
             poly.factor([1, 1], modulus=9)
+
+    def test_real_roots(self):
+        F = Fraction
+        self.assertEqual(poly.real_roots([-2, 0, 1]), [(F(-8), F(0), 1), (F(0), F(8), 1)])
+        self.assertEqual(poly.real_roots([0, -1, 0, 1])[1], (F(0), F(0), 1))
+        self.assertEqual(poly.real_roots([1, 0, 1]), [])
+        found = poly.real_roots([0, 0, F(1, 9), F(2, 3), 1])  # x^2 (x + 1/3)^2 over Q
+        self.assertEqual([m for _, _, m in found], [2, 2])
+        self.assertTrue(found[0][0] < F(-1, 3) < found[0][1] or found[0][0] == found[0][1] == F(-1, 3))
+        balls = poly.real_roots([-2, 0, 1], 64)
+        self.assertEqual([m for _, m in balls], [1, 1])
+        self.assertTrue(balls[1][0].contains(real.sqrt(2, 200)) and balls[0][0].contains(-real.sqrt(2, 200)))
+        self.assertEqual(balls[1][0].precision, 64)
+        mignotte = [-2, 200, -5000] + [0] * 4 + [1]  # x^7 − 2(50x − 1)^2: two roots a hair apart
+        close = poly.real_roots(mignotte, 10)
+        self.assertTrue(len(close) == 3 and not close[0][0].overlaps(close[1][0]) and close[0][0].precision > 10)
+        with self.assertRaises(ValueError):
+            poly.real_roots([])
+        with self.assertRaises(ValueError):
+            poly.real_roots([1, 1], 0)
 
     def test_roots_irreducible(self):
         self.assertEqual(poly.roots([-2, 3, 1, 2]), [(Fraction(1, 2), 1)])

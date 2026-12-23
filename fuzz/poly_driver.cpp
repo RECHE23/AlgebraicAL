@@ -19,6 +19,10 @@
 //   irred R a                                   1 when a is irreducible, 0 otherwise (prime moduli)
 //   roots R a                                   each root^multiplicity, separated by ` ; `, increasing; `none` when
 //                                               there is none (rational roots over Z and Q, roots over a prime field)
+//   realroots R a                               each isolating interval as lower,upper^multiplicity, separated by
+//                                               ` ; `, increasing; `none` when there is none (Z and Q)
+//   realballs R a P                             each root's ball of P bits as midpoint,radius^multiplicity (both
+//                                               rationals), increasing; `none` when there is none (Z and Q)
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -180,6 +184,24 @@ namespace {
         out += (out.empty() ? "" : " ; ") + print_root(root.value) + "^" + std::to_string(root.multiplicity);
       }
       return out.empty() ? std::string {"none"} : out;
+    }
+    if constexpr (!std::same_as<R, zmod>) {
+      if (op == "realroots") {
+        std::string out;
+        for (const auto& root : real_root_intervals(a)) {
+          out += (out.empty() ? "" : " ; ") + root.lower.to_string() + "," + root.upper.to_string() + "^" +
+                 std::to_string(root.multiplicity);
+        }
+        return out.empty() ? std::string {"none"} : out;
+      }
+      if (op == "realballs") {
+        std::string out;
+        for (const auto& root : real_roots(a, std::stoul(f.at(3)))) {
+          out += (out.empty() ? "" : " ; ") + root.value.midpoint().to_rational().to_string() + "," +
+                 root.value.radius().to_rational().to_string() + "^" + std::to_string(root.multiplicity);
+        }
+        return out.empty() ? std::string {"none"} : out;
+      }
     }
     if (op == "irred") {
       if constexpr (std::same_as<R, zmod>) {

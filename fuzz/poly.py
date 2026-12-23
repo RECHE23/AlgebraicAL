@@ -12,15 +12,17 @@ polynomials with ten modular factors or more for van Hoeij's recombination (prod
 factors, Swinnerton-Dyer polynomials of degree 16 and 32, shifted, and their products).
 
 SymPy is the oracle over Z, Q and GF(p): division, pseudo-division, GCDs, resultants and discriminants (SymPy's
-discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree
-here; its resultant has the sign wrong when the first polynomial has the smaller degree and both are odd, so it is
-asked the other way). Bézout's coefficients are SymPy's too (both run Euclid's algorithm), checked by their identity
-when an operand is zero, where SymPy fails. Square-free decompositions, factorisations, irreducibility and roots are
-SymPy's (roots from its linear factors), each factor normalised as the library gives it and the list put in the
-library's order. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
+discriminant over GF(p) takes the derivative's true degree, so the expected value is brought to its formal degree here;
+its resultant has the sign wrong when the first polynomial has the smaller degree and both are odd, so it is asked the
+other way). Bézout's coefficients are SymPy's too (both run Euclid's algorithm), checked by their identity when an
+operand is zero, where SymPy fails. Square-free decompositions, factorisations, irreducibility and roots are SymPy's
+(roots from its linear factors), each factor normalised as the library gives it and the list put in the library's order.
+Real roots are checked against SymPy's count and multiplicities (Poly.intervals) and Sturm's count on each interval or
+ball, on products of nearby linear factors (dyadic roots among them, some repeated) and on Mignotte's polynomials
+besides those to factor. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
 (computed here), and division has a reference written here that fails exactly on a leading coefficient that is not a
-unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints
-the seed, the case number and the operation line, then exits with status 1:
+unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the
+seed, the case number and the operation line, then exits with status 1:
 
     python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
 """
@@ -189,7 +191,7 @@ def poly(rng, ring, top=None, bits=None):
 def ring_for(rng, op):
     kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ",
              "sqf": "ZQPPC", "factor": "ZZQPPC", "irred": "PPPC",
-             "roots": "ZQPPPC"}
+             "roots": "ZQPPPC", "realroots": "ZQ", "realballs": "ZQ"}
     kind = rng.choice(kinds.get(op, "ZQPC"))
     if kind == "P":
         return Ring("P", rng.choice(PRIMES + [sympy.randprime(2, 2 ** rng.choice([8, 32, 64, 130]))]))
@@ -232,6 +234,94 @@ class Bezout:
         if not monic or add(ring, mul(ring, s, self.a), mul(ring, t, self.b)) != g:
             return False
         return t == [] and degree(s) == 0 if not self.b else s == [] and degree(t) == 0
+
+
+class RealRoots:
+    """A check of the real roots' intervals or balls against SymPy: as many as its distinct real roots (from
+    Poly.intervals), increasing and pairwise disjoint, each holding exactly one root of the square-free part (Sturm's
+    count on the closed interval, less the roots at the ends of an open one), the multiplicities SymPy's in order;
+    a ball's radius at most 2^(lead(midpoint) − P' + 3) for its own precision P' ≥ P (more where roots lie close),
+    zero for the root 0."""
+
+    def __init__(self, ring, a, precision=None):
+        self.ring, self.a, self.precision = ring, a, precision
+
+    def __str__(self):
+        balls = f" in balls of {self.precision} bits" if self.precision else ""
+        return f"the real roots of {self.a}, isolated{balls}"
+
+    def matches(self, got):
+        if not self.a:
+            return got == "error: domain"
+        f = sympy.Poly(self.ring.sympy(self.a).as_expr(), sympy.Symbol("x"), domain="QQ")
+        if f.degree() < 1:
+            return got == "none"
+        square_free = f.sqf_part()
+        expected = [k for _, k in f.intervals()]
+        if got == "none":
+            return expected == []
+        items = []
+        for part in got.split(" ; "):
+            body, _, m = part.rpartition("^")
+            x, y = (Fraction(t) for t in body.split(","))
+            items.append((x, y, int(m)))
+        if [m for _, _, m in items] != expected:
+            return False
+        previous = None
+        for x, y, _ in items:
+            if self.precision is not None:
+                if y < 0 or (x == 0 and y != 0):
+                    return False
+                if x != 0 and y > Fraction(2) ** (floor_log2(abs(x)) - self.precision + 3):
+                    # More bits only to part close roots: still within 2^-P of the root's magnitude.
+                    return False
+                low, high, closed = x - y, x + y, True
+            else:
+                low, high, closed = x, y, False
+            if low > high:
+                return False
+            if low == high:
+                if square_free.eval(low) != 0:
+                    return False
+            else:
+                count = square_free.count_roots(low, high)
+                if not closed:
+                    count -= (square_free.eval(low) == 0) + (square_free.eval(high) == 0)
+                if count != 1:
+                    return False
+            if previous is not None:
+                p_low, p_high = previous
+                if p_high > low or (p_high == low and (closed or p_low == p_high == low == high)):
+                    return False
+            previous = (low, high)
+        return True
+
+
+def floor_log2(x):
+    """⌊log2 x⌋ of a positive Fraction."""
+    e = x.numerator.bit_length() - x.denominator.bit_length()
+    return e if x >= Fraction(2) ** e else e - 1
+
+
+def real_roots_poly(rng, ring):
+    """A polynomial for the real roots: one to factor, or roots close together (products of a·x − b for nearby
+    b / a, dyadic ones among them, some repeated), or Mignotte's x^n − 2(a·x − 1)^2 with two roots near 1/a."""
+    choice = rng.randrange(4)
+    if choice == 0:
+        a = rng.choice([2, 4, 8, 3, 50, 2 ** 20, 1000003])
+        b = rng.randrange(-5 * a, 5 * a)
+        out = [1]
+        for k in range(rng.randrange(1, 7)):
+            factor = [-(b + k * rng.choice([1, 1, 2])), a] if rng.randrange(3) else [-rng.randrange(-9, 10), 1]
+            for _ in range(rng.choice([1, 1, 2])):
+                out = mul(ring, out, [ring.reduce(c) if ring.kind != "Q" else Fraction(c) for c in factor])
+        return out
+    if choice == 1:
+        n, a = rng.randrange(3, 12), rng.choice([10, 50, 100, 1000])
+        out = [-2, 4 * a, -2 * a * a] + [0] * (n - 2)  # x^n − 2(a·x − 1)^2, n ≥ 3
+        out[n] = 1
+        return trim(ring, [Fraction(c) if ring.kind == "Q" else c for c in out])
+    return factor_poly(rng, ring)
 
 
 def factor_poly(rng, ring):
@@ -380,7 +470,7 @@ def parse(ring, part):
 def make_case(rng):
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
-                     "roots"])
+                     "roots", "realroots", "realballs"])
     ring = ring_for(rng, op)
     name = ring.name()
     if op in ("add", "sub", "mul"):
@@ -389,6 +479,12 @@ def make_case(rng):
         result = {"add": lambda: add(ring, a, b), "sub": lambda: add(ring, a, neg(ring, b)),
                   "mul": lambda: mul(ring, a, b)}[op]()
         return f"{op} {name} {write(ring, a)} {write(ring, b)}", text(ring, result)
+    if op == "realroots":
+        a = real_roots_poly(rng, ring)
+        return f"realroots {name} {write(ring, a)}", RealRoots(ring, a)
+    if op == "realballs":
+        a, bits = real_roots_poly(rng, ring), rng.choice([2, 10, 53, 100, 300])
+        return f"realballs {name} {write(ring, a)} {bits}", RealRoots(ring, a, bits)
     if op == "roots":
         a = factor_poly(rng, ring)
         return f"roots {name} {write(ring, a)}", roots_expected(ring, a)
@@ -495,7 +591,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, Bezout) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots)) else got == expected):
                 print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")

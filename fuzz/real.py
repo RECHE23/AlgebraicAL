@@ -605,8 +605,9 @@ def in_domain(f, t):
 
 def check_ball(expected, got):
     """The ball must hold f at the operands' corners, midpoints and some interior points (exact for the four
-    operations, mpmath's bounds at 80 bits past the precision for the functions); exact operands give a radius of
-    at most two units of the midpoint's last place (tan excepted); indeterminate only where allowed."""
+    operations, mpmath's bounds at 80 bits past the precision and the radius, a unit inward, for the functions);
+    exact operands give a radius of at most two units of the midpoint's last place (tan excepted); indeterminate
+    only where allowed."""
     _, f, p, x, y = expected
     if got == "indeterminate":
         return ball_indeterminate_allowed(f, p, x, y)
@@ -640,11 +641,17 @@ def check_ball(expected, got):
                 if f == "sqrt":
                     continue
                 return False
+            # Enough bits to resolve the radius beside the point, and a unit of slack: mpmath's directed roundings are
+            # not always correct (tanh of a tiny argument rounded down passes a unit below the argument).
             work = p + 80 + max(0, -floor_log2(abs(t)) if t else 0)
+            if r and t:
+                work += max(0, floor_log2(abs(t)) - floor_log2(r))
             for rnd in ("f", "c"):
                 v = getattr(libmp, "mpf_" + f)(dyadic(t), work, rnd)
                 sign, man, exp, _ = v
                 bound = Fraction(-man if sign else man) * (Fraction(2) ** exp) if man else Fraction(0)
+                unit = Fraction(2) ** (exp + man.bit_length() - work) if man else Fraction(0)
+                bound += unit if rnd == "f" else -unit  # the ball must hold mpmath's interval, a unit narrower
                 if (rnd == "f" and bound < M - R) or (rnd == "c" and bound > M + R):
                     return False
     if exact_operands and f != "tan" and M != 0:
