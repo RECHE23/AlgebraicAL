@@ -302,6 +302,33 @@ namespace algebraical {
 
   public:
 
+    //! \brief A copy. \param[in] other The number.
+    constexpr real_algebraic(const real_algebraic& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero (minimal polynomial `x`, never the zero polynomial).
+    //! \param[in,out] other The number.
+    constexpr real_algebraic(real_algebraic&& other) noexcept
+      : minimal_ {std::exchange(other.minimal_, polynomial<integer> {integer {}, integer {1}})}
+        , value_ {std::move(other.value_)}
+        , root_ {std::exchange(other.root_, detail::isolated_root {})}
+    {}
+
+    //! \brief A copy. \param[in] other The number. \return This number.
+    constexpr real_algebraic& operator=(const real_algebraic& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero. \param[in,out] other The number. \return This number.
+    constexpr real_algebraic& operator=(real_algebraic&& other) noexcept
+    {
+      if (this != &other) {
+        minimal_ = std::exchange(other.minimal_, polynomial<integer> {integer {}, integer {1}});
+        value_   = std::move(other.value_);
+        root_    = std::exchange(other.root_, detail::isolated_root {});
+      }
+      return *this;
+    }
+
+    constexpr ~real_algebraic() = default;
+
     //! \brief Zero.
     constexpr real_algebraic()
       : minimal_ {integer {}, integer {1}}
@@ -356,10 +383,11 @@ namespace algebraical {
      *        `upper()` give them (for storage and transport): a linear polynomial's root, or the root of an
      *        irreducible one in the open interval, whose width is a power of two and whose ends are multiples of it,
      *        the polynomial's signs at them opposite.
-     * \param[in] minimal The minimal polynomial (irreducible: not checked). \param[in] lower,upper The interval.
+     * \param[in] minimal The minimal polynomial (irreducible: not checked; its content is divided out).
+     *            \param[in] lower,upper The interval.
      * \return The number.
-     * \throws std::domain_error when the polynomial is constant, or the interval is not of that form or holds no
-     *         sign change.
+     * \throws std::domain_error when the polynomial is constant, a linear polynomial's root lies outside `[lower,
+     *         upper]`, or the interval is not of that form or holds no sign change.
      */
     [[nodiscard]] static constexpr real_algebraic from_interval(const polynomial<integer>& minimal,
                                                                 const rational&            lower,
@@ -369,7 +397,11 @@ namespace algebraical {
         throw std::domain_error {"real_algebraic: a constant minimal polynomial"};
       }
       if (minimal.degree() == 1) {
-        return real_algebraic {rational {-minimal.coefficient(0), minimal.coefficient(1)}};
+        const rational root {-minimal.coefficient(0), minimal.coefficient(1)};
+        if (root < lower || upper < root) {
+          throw std::domain_error {"real_algebraic: the root lies outside the interval"};
+        }
+        return real_algebraic {root};
       }
       // The width 2^e, and the lower end c·2^e.
       const rational width    {upper - lower};
@@ -390,7 +422,7 @@ namespace algebraical {
       if (start.denominator() != integer {1}) {
         throw std::domain_error {"real_algebraic: an interval end not a multiple of its width"};
       }
-      const polynomial<integer> f   {detail::positive_leading(minimal)};
+      const polynomial<integer> f   {detail::positive_leading(primitive_part(minimal))};
       const int                 low {detail::sign_at(f.coefficients(), start.numerator(), e)};
       if (low == 0 || detail::sign_at(f.coefficients(), start.numerator() + integer {1}, e) != -low) {
         throw std::domain_error {"real_algebraic: no sign change on the interval"};
@@ -469,7 +501,7 @@ namespace algebraical {
     [[nodiscard]] constexpr double to_double() const
     {
       if (is_rational()) {
-        return real::bigfloat {value_, std::size_t {53}}.to_double();
+        return value_.to_double(); // once rounded, subnormals included
       }
       // The ends of ever finer balls round alike once no double boundary lies between them; one never sits on an
       // irrational number.
@@ -486,9 +518,13 @@ namespace algebraical {
      * \brief The number in text: a rational as `p/q` (or `p`), an irrational in decimal scientific notation
      *        correctly rounded to `digits` significant digits (ties to even never arise).
      * \param[in] digits The significant digits of an irrational, at least 1. \return The text.
+     * \throws std::invalid_argument when `digits` is 0.
      */
     [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17) const
     {
+      if (digits == 0) {
+        throw std::invalid_argument {"real_algebraic: at least one digit"};
+      }
       if (is_rational()) {
         return value_.to_string();
       }

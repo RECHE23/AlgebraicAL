@@ -26,6 +26,7 @@ A value outside a function's domain gives NaN (as IEEE 754 has it); an exponent 
 precision of 0 or past 2^31 − 1, or an unknown rounding, raises ``ValueError``.
 """
 import math
+import sys
 from decimal import Decimal
 from fractions import Fraction
 from numbers import Rational
@@ -66,8 +67,31 @@ def _dyadic(denominator: int) -> bool:
     return denominator & (denominator - 1) == 0
 
 
+_MAX_PRECISION = 2 ** 31 - 1
+
+
+def _checked(precision: Optional[int]) -> Optional[int]:
+    """The precision, refused outside [1, 2^31 − 1] as the C++ layer refuses it (some paths do not reach it)."""
+    if precision is not None and not 1 <= precision <= _MAX_PRECISION:
+        raise ValueError("bigfloat: the precision must be from 1 to 2^31 - 1 bits")
+    return precision
+
+
+def _inexact(x: object) -> Optional[Fraction]:
+    """The exact value of a rational or a finite Decimal that no BigFloat holds (its denominator not a power of two),
+    to compare exactly; None otherwise."""
+    if isinstance(x, Decimal):
+        if not x.is_finite():
+            return None
+        x = Fraction(x)
+    if isinstance(x, Rational) and not isinstance(x, int) and not _dyadic(int(x.denominator)):
+        return Fraction(x)
+    return None
+
+
 def _value(x: Number, precision: Optional[int], rounding: str) -> _Value:
     """The tuple of a number: exact when no precision is given (a non-dyadic fraction at 53 bits), rounded otherwise."""
+    _checked(precision)
     if isinstance(x, BigFloat):
         if precision is None:
             return x._value
@@ -178,8 +202,12 @@ class BigFloat:
         return _algebraical.real_to_double(self._value)
 
     def __int__(self) -> int:
-        numerator, denominator = self.as_integer_ratio()
-        return int(Fraction(numerator, denominator))
+        """Truncated toward zero, without forming the value's denominator (2^(10^9) for a tiny one)."""
+        if not self.is_finite():
+            self.as_integer_ratio()  # raises ValueError or OverflowError
+        _, negative, magnitude, exponent, _ = self._value
+        whole = magnitude << exponent if exponent >= 0 else magnitude >> -exponent
+        return -whole if negative else whole
 
     def __bool__(self) -> bool:
         return not self.is_zero()
@@ -189,15 +217,21 @@ class BigFloat:
             return object.__hash__(self)
         if self.is_infinite():
             return hash(-math.inf if self.is_negative() else math.inf)
-        return hash(Fraction(*self.as_integer_ratio()))
+        # Python's hash of the rational ±m·2^e, modulo the prime 2^61 − 1 (2 invertible), with no 2^|e| formed.
+        _, negative, magnitude, exponent, _ = self._value
+        modulus = sys.hash_info.modulus
+        value = magnitude % modulus * pow(2, exponent, modulus) % modulus
+        value = -value if negative else value
+        return -2 if value == -1 else value
 
     def _compare(self, other: object) -> Optional[int]:
         """−1, 0 or 1; 2 when unordered; None for a type it does not compare with."""
-        if isinstance(other, Rational) and not isinstance(other, int) and not _dyadic(int(other.denominator)):
+        exact = _inexact(other)
+        if exact is not None:  # compared exactly, not rounded first
             if not self.is_finite():
                 return 2 if self.is_nan() else -1 if self.is_negative() else 1
             mine = Fraction(*self.as_integer_ratio())
-            return (mine > other) - (mine < other)
+            return (mine > exact) - (mine < exact)
         if not isinstance(other, (BigFloat, int, float, Decimal, Rational)):
             return None
         return _algebraical.real_compare(self._value, _value(other, None, "nearest_even"))
@@ -236,8 +270,9 @@ class BigFloat:
     def _operand(self, other: object) -> Optional["BigFloat"]:
         if isinstance(other, BigFloat):
             return other
-        if isinstance(other, Rational) and not isinstance(other, int) and not _dyadic(int(other.denominator)):
-            return BigFloat(other, self.precision)
+        exact = _inexact(other)
+        if exact is not None:  # rounded once at this precision
+            return BigFloat(exact, self.precision)
         if isinstance(other, (int, float, Decimal, Rational)):
             return BigFloat(other)
         return None
@@ -295,6 +330,9 @@ class Ball:
 
     def __init__(self, value: Union["Ball", Number] = 0, radius: Number = 0, precision: Optional[int] = None) -> None:
         base: _BallValue
+        _checked(precision)
+        if isinstance(value, str) and not BigFloat(value, _RADIUS).is_finite():
+            value = BigFloat(value, precision)  # "nan" or "inf", as repr gives an indeterminate ball
         if isinstance(value, Ball):
             base = value._value
         elif isinstance(value, BigFloat):
@@ -333,6 +371,7 @@ class Ball:
     @classmethod
     def indeterminate(cls, precision: int = _DOUBLE) -> "Ball":
         """Return the indeterminate ball, ``nan +/- inf``, which holds every value."""
+        _checked(precision)
         return cls._of(((2, False, 0, 0, precision), (1, False, 0, 0, _RADIUS)))
 
     @property
@@ -372,11 +411,12 @@ class Ball:
         """Return whether the ball holds a value or another ball, exactly."""
         if isinstance(x, Ball):
             return _algebraical.ball_relation("contains_ball", self._value, x._value)
-        if isinstance(x, Rational) and not isinstance(x, int) and not _dyadic(int(x.denominator)):
+        exact = _inexact(x)
+        if exact is not None:
             if not self.is_finite():
                 return True
             middle = Fraction(*self.midpoint.as_integer_ratio())
-            return abs(Fraction(x) - middle) <= Fraction(*self.radius.as_integer_ratio())
+            return abs(exact - middle) <= Fraction(*self.radius.as_integer_ratio())
         return _algebraical.ball_relation("contains", self._value, _value(x, None, "nearest_even"))
 
     def overlaps(self, other: "Ball") -> bool:
@@ -387,7 +427,7 @@ class Ball:
         return f"{self.midpoint} +/- {self.radius.to_string(3, 'toward_positive')}"
 
     def __repr__(self) -> str:
-        return f"Ball('{self.midpoint}', '{self.radius.to_string(3, 'toward_positive')}')"
+        return f"Ball('{self.midpoint}', '{self.radius.to_string(3, 'toward_positive')}', precision={self.precision})"
 
     def __neg__(self) -> "Ball":
         return Ball._of(((-self.midpoint)._value, self._value[1]))
@@ -433,8 +473,9 @@ class Ball:
 def _as_bigfloat(x: Number, precision: Optional[int]) -> BigFloat:
     if isinstance(x, BigFloat):
         return x
-    if isinstance(x, Rational) and not isinstance(x, int) and not _dyadic(int(x.denominator)):
-        return BigFloat(x, _DOUBLE if precision is None else precision)
+    exact = _inexact(x)
+    if exact is not None:
+        return BigFloat(exact, _DOUBLE if precision is None else precision)
     return BigFloat(x)
 
 
@@ -465,12 +506,12 @@ def div(x: Number, y: Number, precision: Optional[int] = None, rounding: Roundin
 
 
 def rounded(x: Number, precision: int, rounding: Rounding = "nearest_even") -> BigFloat:
-    """Return ``x`` rounded to ``precision`` bits."""
-    return BigFloat._of(_algebraical.real_op("round", precision, _mode(rounding), _as_bigfloat(x, precision)._value,
-                                             None))
+    """Return ``x`` rounded to ``precision`` bits, once (a fraction such as 1/3 in the rounding asked)."""
+    return BigFloat(x, precision, rounding)
 
 
 def _unary(name: str, x: Union[Ball, Number], precision: Optional[int], rounding: Rounding) -> Union[Ball, BigFloat]:
+    _mode(rounding)  # refused even where a ball does not use it
     if isinstance(x, Ball):
         return Ball._of(_algebraical.ball_op(name, x.precision if precision is None else precision, x._value, None))
     a = _as_bigfloat(x, precision)

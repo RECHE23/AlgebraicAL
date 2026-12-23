@@ -356,4 +356,27 @@ TEST(real_value_errors)
   EXPECT_THROWS(static_cast<void>(bigfloat::from_parts(integer {3}, limit)), std::range_error);
   // Rounding up past the top: (2^4 − 1) · 2^(limit − 3) at 3 bits is 2^(limit + 1).
   EXPECT_THROWS(static_cast<void>(bigfloat::from_parts(integer {15}, limit - 3, 3)), std::range_error);
+  // Exponents at the ends of 64 bits throw, without overflowing on the way.
+  EXPECT_THROWS(static_cast<void>(bigfloat::from_parts(integer {3}, std::numeric_limits<std::int64_t>::max())), std::range_error);
+  EXPECT_THROWS(static_cast<void>(bigfloat::from_parts(integer {1}, std::numeric_limits<std::int64_t>::min())), std::range_error);
+}
+
+TEST(real_value_moved)
+{
+  // A moved-from number is +0 of its precision, usable as any other: text, division by it, comparison.
+  bigfloat        source {bigfloat::from_parts(integer {3}, -5, 24)};
+  bigfloat        target {std::move(source)};
+  const bigfloat  left   {source}; // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
+  EXPECT(target == bigfloat::from_parts(integer {3}, -5) && left.is_zero() && !left.is_negative());
+  EXPECT(left.to_string() == "0" && left.precision() == 24 && div(target, left, 24).is_infinite());
+  bigfloat other {bigfloat::infinity(true, 8)};
+  other = std::move(target);
+  EXPECT(other == bigfloat::from_parts(integer {3}, -5) && bigfloat {target}.is_zero()); // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
+  bigfloat& alias {other};
+  other = std::move(alias);                                                              // NOLINT(clang-diagnostic-self-move)
+  EXPECT(other == bigfloat::from_parts(integer {3}, -5));
+  algebraical::real::ball        b     {bigfloat {integer {5}}, bigfloat {integer {1}}};
+  const algebraical::real::ball  taken {std::move(b)};
+  const algebraical::real::ball  empty {b}; // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
+  EXPECT(taken.contains(bigfloat {integer {6}}) && empty.is_exact() && empty.midpoint().is_zero());
 }

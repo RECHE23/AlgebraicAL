@@ -5,6 +5,7 @@
 // the conversions to a ball, a double and text.
 #include <cstddef>
 #include <numbers>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -57,7 +58,15 @@ TEST(poly_algebraic_from_interval)
   const real_algebraic two  {root_of(2)};
   const real_algebraic back {real_algebraic::from_interval(two.minimal_polynomial(), two.lower(), two.upper())};
   EXPECT(back == two && back.lower() == two.lower());
-  EXPECT(real_algebraic::from_interval(ipoly {-1, 3}, rational {}, rational {}) == real_algebraic {rational(1, 3)});
+  EXPECT(real_algebraic::from_interval(ipoly {-1, 3}, rational(1, 3), rational(1, 3)) == real_algebraic {rational(1, 3)});
+  EXPECT(real_algebraic::from_interval(ipoly {-1, 3}, rational {}, rational {1}) == real_algebraic {rational(1, 3)});
+  // A linear root outside the interval, below or above, is refused.
+  EXPECT_THROWS(static_cast<void>(real_algebraic::from_interval(ipoly {-1, 3}, rational {}, rational {})), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(real_algebraic::from_interval(ipoly {-1, 3}, rational {1}, rational {2})), std::domain_error);
+  // The content divided out: 2x² − 4 gives √2, equal to the root of x² − 2 (the comparison once looped).
+  const real_algebraic doubled     {real_algebraic::from_interval(ipoly {-4, 0, 2}, rational {1}, rational {2})};
+  const ipoly          two_minimal {-2, 0, 1};
+  EXPECT(doubled == two && doubled.minimal_polynomial() == two_minimal);
   // √2 in (5/4, 3/2), width 1/4; in (0, 2), width 2; and −√2 with the polynomial given negated.
   EXPECT(real_algebraic::from_interval(ipoly {-2, 0, 1}, rational(5, 4), rational(3, 2)) == two);
   EXPECT(real_algebraic::from_interval(ipoly {-2, 0, 1}, rational {}, rational {2}) == two);
@@ -152,4 +161,26 @@ TEST(poly_algebraic_conversions)
   const real_algebraic above     {real_algebraic::roots(ipoly {-square.numerator(), integer {}, square.denominator()}).back()};
   constexpr double     successor {1.0000000000000002};
   EXPECT(above.to_double() == successor);
+  // A rational rounded once to a subnormal: (2^53 + 1) · 2^−1128 is 2^−1075 and a hair, so 2^−1074.
+  const rational subnormal {(integer {1} << 53U) + integer {1}, integer {1} << 1128U};
+  EXPECT(real_algebraic {subnormal}.to_double() == std::numeric_limits<double>::denorm_min());
+  EXPECT_THROWS(static_cast<void>(two.to_string(0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(real_algebraic {rational(1, 3)}.to_string(0)), std::invalid_argument);
+}
+
+TEST(poly_algebraic_moved)
+{
+  // A moved-from number is zero, its minimal polynomial x: usable as any other.
+  real_algebraic        source   {root_of(2)};
+  real_algebraic        target   {std::move(source)};
+  const real_algebraic  left     {source}; // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
+  const ipoly           variable {0, 1};
+  EXPECT(target == root_of(2) && left == real_algebraic {} && left.minimal_polynomial() == variable);
+  EXPECT(left + target == target && left.to_string() == "0");
+  real_algebraic other {rational(1, 3)};
+  other = std::move(target);
+  EXPECT(other == root_of(2) && real_algebraic {target} == real_algebraic {}); // NOLINT(bugprone-use-after-move,hicpp-invalid-access-moved,clang-analyzer-cplusplus.Move)
+  real_algebraic& alias {other};
+  other = std::move(alias);                                                    // NOLINT(clang-diagnostic-self-move)
+  EXPECT(other == root_of(2));
 }

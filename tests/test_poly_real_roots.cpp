@@ -155,6 +155,8 @@ TEST(poly_real_roots_hard)
 
 TEST(poly_real_roots_balls)
 {
+  // The precision is checked even when there is no root to enclose.
+  EXPECT_THROWS(static_cast<void>(real_roots(ipoly {1, 0, 1}, 0)), std::invalid_argument);
   // ±√2 at 64 bits: each ball within a few units of the last place, holding its root and not its opposite.
   const std::size_t p     {opaque(64)};
   const auto        roots {real_roots(ipoly {-2, 0, 1}, p)};

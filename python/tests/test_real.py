@@ -140,6 +140,40 @@ class TestBigFloat(unittest.TestCase):
         self.assertTrue((Ball(1, precision=5000) / Ball(3, precision=5000)).contains(Fraction(1, 3)))
 
 
+    def test_audit_regressions(self):
+        # A Decimal compares exactly, as a Fraction does: equal only when equal, hashes agreeing.
+        self.assertNotEqual(BigFloat("0.1", 53), Decimal("0.1"))
+        self.assertEqual(BigFloat("0.5"), Decimal("0.5"))
+        self.assertEqual(hash(BigFloat("0.5")), hash(Decimal("0.5")))
+        self.assertTrue(BigFloat("0.1", 100) > Decimal("0.1") or BigFloat("0.1", 100) < Decimal("0.1"))
+        self.assertEqual(BigFloat("0.1", 100) < Decimal("0.1"), BigFloat("0.1", 100) < Fraction(1, 10))
+        self.assertFalse(Ball(BigFloat("0.1", 53)).contains(Decimal("0.1")))
+        self.assertEqual(BigFloat(1, 200) + Decimal("0.1"), BigFloat(1, 200) + Fraction(1, 10))
+        self.assertEqual(real.add(Decimal("0.1"), 0, 200), real.add(Fraction(1, 10), 0, 200))
+        # rounded() rounds a fraction once, in the mode asked.
+        self.assertLess(real.rounded(Fraction(1, 3), 8, "toward_negative"),
+                        real.rounded(Fraction(1, 3), 8, "toward_positive"))
+        self.assertEqual(real.rounded(Fraction(1, 3), 8, "toward_negative"), BigFloat(Fraction(85, 256)))
+        # int and hash without forming 2^(10^9).
+        self.assertEqual(int(BigFloat("1e-1000000000")), 0)
+        self.assertEqual(int(BigFloat("-2.75")), -2)
+        self.assertEqual(int(BigFloat(2 ** 70 + 2 ** 20, 80)), 2 ** 70 + 2 ** 20)
+        self.assertEqual(hash(BigFloat("-2.75")), hash(Fraction(-11, 4)))
+        self.assertEqual(hash(BigFloat(-1)), hash(-1))
+        self.assertEqual(hash(BigFloat(2 ** 100)), hash(2 ** 100))
+        self.assertIsInstance(hash(BigFloat("1e-1000000000")), int)
+        with self.assertRaises(OverflowError):
+            int(BigFloat("inf"))
+        with self.assertRaises(ValueError):
+            int(BigFloat("nan"))
+        # The precision is checked on every path.
+        for make in (lambda: BigFloat(0.0, precision=0), lambda: BigFloat(Decimal(0), precision=0),
+                     lambda: Ball.indeterminate(0), lambda: Ball(BigFloat(1), precision=0),
+                     lambda: real.exp(Ball(1), 53, "bogus")):  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                make()
+
+
 class TestBall(unittest.TestCase):
     def test_construction(self):
         third = Ball(Fraction(1, 3), precision=64)
@@ -160,7 +194,7 @@ class TestBall(unittest.TestCase):
         self.assertTrue(Ball.indeterminate().contains(5) and Ball.indeterminate().contains(Fraction(1, 3)))
         self.assertTrue(Ball.pi(100).contains(real.pi(300)) and Ball.log_two().contains(real.log_two(300)))
         self.assertEqual(str(Ball(10, radius=2)), "1e1 +/- 2e0")
-        self.assertEqual(repr(Ball(10, radius=2)), "Ball('1e1', '2e0')")
+        self.assertEqual(repr(Ball(10, radius=2)), "Ball('1e1', '2e0', precision=53)")
         self.assertEqual(str(Ball.indeterminate()), "nan +/- inf")
 
     def test_arithmetic(self):
@@ -190,6 +224,12 @@ class TestBall(unittest.TestCase):
         self.assertEqual(real.exp(Ball(1, precision=100), 60).precision, 60)
         self.assertTrue(real.exp(Ball(1, precision=100)).contains(real.exp(1, 300)))
         self.assertFalse(real.log(Ball(0, radius=1)).is_finite())
+        # repr reads back, the indeterminate ball included (its midpoint "nan", its radius "inf").
+        for ball in (Ball.indeterminate(80), Ball(Fraction(1, 3), radius=Fraction(1, 2 ** 40)), Ball(1)):
+            again = eval(repr(ball), {"Ball": Ball})
+            self.assertEqual((again.is_finite(), again.precision), (ball.is_finite(), ball.precision))
+            self.assertTrue(again.contains(ball) if ball.is_finite() else not again.is_finite())
+        self.assertTrue(Ball("1e100000").contains(Fraction(10) ** 100000))
         self.assertFalse(real.gamma(Ball(-2, radius=Fraction(1, 2 ** 10))).is_finite())
         self.assertTrue(real.gamma(Ball(Fraction(3, 2), radius=Fraction(1, 4))).contains(Fraction(8856, 10000)))
         self.assertTrue(real.lgamma(Ball(Fraction(3, 2), radius=Fraction(1, 4))).contains(Fraction(-1214, 10000)))

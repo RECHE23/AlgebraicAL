@@ -350,7 +350,7 @@ def special_special(op, x):
             return "-inf" if negative else "inf"
         if x[3] >= 0 and negative:
             return "nan"
-        if x[2].bit_length() + x[3] - 1 >= 58:
+        if x[2].bit_length() + x[3] - 1 >= 56:
             return RANGE
         return None
     if x[0] == "inf":

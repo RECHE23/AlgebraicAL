@@ -456,6 +456,9 @@ namespace algebraical {
                                                  unsigned              base)
     {
       std::string out;
+      if (base < 2 || base > 36) { // zero's text too
+        throw std::invalid_argument {"gfq: the base must be in [2, 36]"};
+      }
       for (std::size_t i {c.size()}; i > 0; --i) {
         const limb coefficient {c[i - 1]};
         if (coefficient != 0) {
@@ -509,6 +512,8 @@ namespace algebraical {
     //! \brief Whether `F` asks for the least irreducible modulus.
     static constexpr bool defaulted_ {std::ranges::all_of(F, [](std::uint64_t c) { return c == 0; })};
 
+    static_assert(std::ranges::all_of(F, [](std::uint64_t c) { return c < P; }),
+                  "gfq: the modulus' coefficients must be below P");
     static_assert(defaulted_ || detail::ext_is_irreducible(F, detail::word_modulus {P}),
                   "gfq: the modulus must be irreducible");
 

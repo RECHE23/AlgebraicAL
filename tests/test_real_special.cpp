@@ -270,6 +270,19 @@ TEST(real_special_values)
   EXPECT(algebraical::real::detail::leading(gamma(bigfloat {integer {1} << 40U}, p)) > (std::int64_t {1} << 45U));
   EXPECT(gamma(-bigfloat::from_parts((integer {1} << 50U) + integer {1}, -1), p).is_zero() == false);
   EXPECT_THROWS(static_cast<void>(erfc(bigfloat {integer {1} << 31U}, p)), std::range_error);
+  // From 2^56 Γ leaves the range (1.99 · 2^57 + 1/2 once wrapped around 64 bits to a tiny value), either sign.
+  const bigfloat beyond {bigfloat::from_parts((integer {199} << 57U) / integer {100} *integer {2} + integer {1}, -1, 80)};
+  EXPECT_THROWS(static_cast<void>(gamma(beyond, p)), std::range_error);
+  EXPECT_THROWS(static_cast<void>(gamma(-beyond, p)), std::range_error);
+  EXPECT_THROWS(static_cast<void>(gamma(bigfloat {integer {1} << 56U}, p)), std::range_error);
+  // erfc of a tiny argument is 1 nudged, in every mode, however tiny (no x², no Ziv loop toward 2^30 bits).
+  const bigfloat below_one {bigfloat::from_parts((integer {1} << 53U) - integer {1}, -53)};
+  const bigfloat above_one {bigfloat::from_parts((integer {1} << 52U) + integer {1}, -52)};
+  for (const bigfloat& tiny : {dyadic(1, -60), bigfloat::from_parts(integer {1}, -(std::int64_t {1} << 30)),
+                               bigfloat::from_parts(integer {1}, -(std::int64_t {1} << 60) - 1)}) {
+    EXPECT(erfc(tiny, p) == bigfloat {integer {1}} && erfc(-tiny, p) == bigfloat {integer {1}});
+    EXPECT(erfc(tiny, p, rounding_mode::toward_negative) == below_one && erfc(-tiny, p, rounding_mode::toward_positive) == above_one);
+  }
   EXPECT_THROWS(static_cast<void>(gamma(one, 0)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(gamma(dyadic(1, -1), 0)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(erf(dyadic(1, -1), 0)), std::invalid_argument);
@@ -356,6 +369,10 @@ TEST(real_special_error_functions)
     EXPECT(e.lower < erf(dyadic(3, -1), q + 80) && erf(dyadic(3, -1), q + 80) < e.upper);
   }
   EXPECT(erfc(bigfloat {integer {27}}, p) == bigfloat::from_parts(integer {std::int64_t {3642099635068219}}, -1109));
+  // A hard case for Ziv's loop: erfc(x) = 3/4 − 4.3 · 10^−15, within 2^−47 of the 1-bit midpoint between 1/2 and 1,
+  // so the first working precision does not settle it.
+  const bigfloat hard {bigfloat::from_parts(integer {std::int64_t {247733224364}}, -40, 64)};
+  EXPECT(erfc(hard, 1) == dyadic(1, -1) && erfc(hard, 1, rounding_mode::toward_positive) == bigfloat {integer {1}});
 }
 
 TEST(real_special_balls)

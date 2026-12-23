@@ -16,6 +16,7 @@ irrationals coming from resultants. A Python ``int``, ``Fraction`` or ``Decimal`
 A division by zero raises ``ZeroDivisionError``; ``as_fraction`` of an irrational and the roots of zero raise
 ``ValueError``.
 """
+import math
 from decimal import Decimal
 from fractions import Fraction
 from numbers import Rational
@@ -23,7 +24,7 @@ from typing import Any, Union
 
 from algebraical import _algebraical
 from algebraical.poly import Coefficients, _Ring
-from algebraical.real import Ball
+from algebraical.real import Ball, BigFloat
 
 __all__ = ["RealAlgebraic"]
 
@@ -133,6 +134,21 @@ class RealAlgebraic:
         return None
 
     def _compare(self, other: object) -> Any:
+        """−1, 0 or 1; NaN when unordered (every comparison false); None for a type it does not compare with. A
+        float or a BigFloat compares exactly, as a Decimal does; their infinities and NaN too."""
+        if isinstance(other, (float, Decimal, BigFloat)):
+            if isinstance(other, BigFloat):
+                finite, nan, negative = other.is_finite(), other.is_nan(), other.is_negative()
+            elif isinstance(other, Decimal):
+                finite, nan, negative = other.is_finite(), other.is_nan(), other.is_signed()
+            else:
+                finite, nan, negative = math.isfinite(other), math.isnan(other), other < 0
+            if nan:
+                return math.nan
+            if not finite:
+                return 1 if negative else -1
+            if not isinstance(other, Decimal):
+                other = Fraction(*other.as_integer_ratio())
         operand = self._operand(other)
         if operand is None:
             return None

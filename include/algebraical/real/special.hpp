@@ -45,9 +45,10 @@
 #include "value.hpp"
 
 namespace algebraical::real {
-  //! \brief The leading-bit position of `|x|` from which `gamma(x)` leaves the exponent range: from `|x| ≥ 2^58`,
-  //! `|ln Γ(x)|` exceeds `2^61 · ln 2`, and `gamma` throws `std::range_error`.
-  inline constexpr std::int64_t gamma_limit {58};
+  //! \brief The leading-bit position of `|x|` from which `gamma(x)` leaves the exponent range: from `|x| ≥ 2^56`,
+  //! `log2 |Γ(x)| ≥ x (log2 x − log2 e) − 1 > 2^56 · 54` exceeds `2^61`, and `gamma` throws `std::range_error`. Below
+  //! it, `|ln Γ(x)| < 2^56 · 40 < 2^62`, so the exponential's multiple of ln 2 fits in 64 bits.
+  inline constexpr std::int64_t gamma_limit {56};
 
   namespace detail {
     /*!
@@ -828,6 +829,10 @@ namespace algebraical::real {
     if (x.is_zero()) {
       return bigfloat {integer {1}, precision};
     }
+    if (detail::leading(x) < -detail::signed_bits(detail::checked_precision(precision)) - 4) {
+      // erfc x = 1 − 2x/√π + …, |2x/√π| < 2^(−p − 3): below a quarter of a unit of the last place on either side of 1.
+      return detail::nudged(bigfloat {integer {1}}, x.is_negative(), precision, mode);
+    }
     if (x.is_negative() && detail::error_saturated(x, detail::checked_precision(precision))) {
       return detail::nudged(two, false, precision, mode);
     }
@@ -843,7 +848,7 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `Γ(x)`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
-   * \throws std::range_error when the result's leading bit lies beyond ±2^61: from `|x| ≥ 2^58` (\ref gamma_limit),
+   * \throws std::range_error when the result's leading bit lies beyond ±2^61: from `|x| ≥ 2^56` (\ref gamma_limit),
    *         or a little below.
    */
   [[nodiscard]] constexpr bigfloat gamma(const bigfloat& x,

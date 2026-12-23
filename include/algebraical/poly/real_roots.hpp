@@ -490,6 +490,7 @@ namespace algebraical {
     [[nodiscard]] constexpr std::vector<real_root> root_balls(const polynomial<integer>& p,
                                                               std::size_t                precision)
     {
+      static_cast<void>(real::detail::checked_precision(precision)); // even without a root to enclose
       const square_free_parts    decomposition {square_free_coefficients(p)};
       std::vector<isolated_root> roots         {isolate_all(decomposition.parts)};
       std::vector<std::size_t>   bits(roots.size(), precision);

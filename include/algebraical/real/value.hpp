@@ -200,6 +200,38 @@ namespace algebraical::real {
     //! \brief +0, of the default precision.
     constexpr bigfloat() noexcept = default;
 
+    //! \brief A copy. \param[in] other The value.
+    constexpr bigfloat(const bigfloat& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it +0 of its precision (its magnitude moved out, never a finite value
+    //! of magnitude 0). \param[in,out] other The value.
+    constexpr bigfloat(bigfloat&& other) noexcept
+      : magnitude_ {std::move(other.magnitude_)}
+        , exponent_ {std::exchange(other.exponent_, 0)}
+        , precision_ {other.precision_}
+        , kind_ {std::exchange(other.kind_, detail::kind::zero)}
+        , negative_ {std::exchange(other.negative_, false)}
+    {}
+
+    //! \brief A copy. \param[in] other The value. \return This number.
+    constexpr bigfloat& operator=(const bigfloat& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it +0 of its precision. \param[in,out] other The value.
+    //! \return This number.
+    constexpr bigfloat& operator=(bigfloat&& other) noexcept
+    {
+      if (this != &other) {
+        magnitude_ = std::move(other.magnitude_);
+        exponent_  = std::exchange(other.exponent_, 0);
+        precision_ = other.precision_;
+        kind_      = std::exchange(other.kind_, detail::kind::zero);
+        negative_  = std::exchange(other.negative_, false);
+      }
+      return *this;
+    }
+
+    constexpr ~bigfloat() = default;
+
     /*!
      * \brief An integer rounded to `precision` bits.
      * \param[in] value The integer. \param[in] precision The precision. \param[in] mode The rounding.
@@ -280,6 +312,10 @@ namespace algebraical::real {
     {
       bigfloat out {integer {}, precision};
       if (!mantissa.is_zero()) {
+        // Out of range whatever the mantissa (its bits being far fewer than 2^61), and the sums below kept in 64 bits.
+        if (exponent > exponent_limit || exponent < -2 * exponent_limit) {
+          throw std::range_error {"bigfloat: the exponent leaves the range of 2^61"};
+        }
         out.assign(mantissa.is_negative(), detail::scaled {.magnitude = abs(mantissa), .exponent = exponent}, mode);
       }
       return out;

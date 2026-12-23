@@ -221,6 +221,9 @@ TEST(field_extension_moduli_and_text)
   EXPECT_EQ(F9::from_coefficients(c).to_string(), std::string {"a + 2"});
   EXPECT_THROWS(static_cast<void>(F4::from_coefficients(std::vector<integer>(3))), std::invalid_argument);
   EXPECT_EQ(F49 {}.to_string(), std::string {"0"});
+  // The base is checked for zero too, on both sides.
+  EXPECT_THROWS(static_cast<void>(F49 {}.to_string(99)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(F49 {3}.to_string(1)), std::invalid_argument);
   EXPECT_EQ(F49 {1}.to_string(), std::string {"1"});
   EXPECT_EQ(F49::generator().to_string(), std::string {"a"});
   EXPECT_EQ((F49::generator() * F49 {3} + F49 {5}).to_string(), std::string {"3*a + 5"});

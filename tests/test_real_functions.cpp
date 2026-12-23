@@ -586,6 +586,26 @@ TEST(real_functions_trigonometric_brackets)
          algebraical::real::detail::fixed_sqrt(integer {17}, true) == 5);
 }
 
+TEST(real_functions_extremes)
+{
+  // tanh(±∞) is ±1 in every mode; atan far out and acos near 0 are π/2 less a tiny amount, settled without forming
+  // 2^(2^50) (the bound of atan u for a tiny u is u, or u less a unit).
+  const std::size_t p    {opaque(53)};
+  const bigfloat    inf  {bigfloat::infinity(false, p)};
+  const bigfloat    half {std::numbers::pi / 2};
+  for (const rounding_mode mode : {rounding_mode::toward_zero, rounding_mode::toward_negative, rounding_mode::toward_positive}) {
+    EXPECT(tanh(inf, p, mode) == bigfloat {integer {1}} && tanh(-inf, p, mode) == bigfloat {integer {-1}});
+  }
+  const bigfloat huge {bigfloat::from_parts(integer {1}, std::int64_t {1} << 50)};
+  const bigfloat tiny {bigfloat::from_parts(integer {1}, -(std::int64_t {1} << 50))};
+  EXPECT(atan(huge, p) == half && atan(-huge, p) == -half && acos(tiny, p) == half);
+  EXPECT(atan(huge, p, rounding_mode::toward_zero) < atan(huge, p, rounding_mode::toward_positive));
+  EXPECT(acos(tiny, p, rounding_mode::toward_zero) < acos(tiny, p, rounding_mode::toward_positive));
+  // A tiny argument of more bits than the precision, through Ziv's loop.
+  const bigfloat long_tiny {bigfloat::from_parts((integer {1} << 100U) + integer {1}, -(std::int64_t {1} << 40), 128)};
+  EXPECT(atan(long_tiny, p) == round(long_tiny, p) && atan(long_tiny, p, rounding_mode::toward_zero) < round(long_tiny, p, rounding_mode::toward_positive));
+}
+
 TEST(real_functions_inverse_trigonometric)
 {
   const std::size_t p    {opaque(53)};

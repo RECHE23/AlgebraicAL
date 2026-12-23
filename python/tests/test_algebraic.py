@@ -2,6 +2,7 @@
 and irrational, mixed with int and Fraction), the hash consistent with Fraction's, the conversions to Ball, float and
 text, and the errors."""
 import math
+from decimal import Decimal
 import unittest
 from fractions import Fraction
 
@@ -60,6 +61,17 @@ class TestRealAlgebraic(unittest.TestCase):
         self.assertFalse(two == "x")
         with self.assertRaises(TypeError):
             _ = two < [1]  # type: ignore[operator]
+        # A float, a BigFloat and a Decimal compare exactly, their infinities and NaN without raising.
+        one = RealAlgebraic(1)
+        self.assertTrue(one == 1.0 and one == real.BigFloat(1) and one == Decimal("1.0") and one != 1.5)
+        self.assertTrue(two < 1.5 and two > 1.4 and two < real.BigFloat(Fraction(3, 2)) and two > Decimal("1.41"))
+        for nan in (math.nan, Decimal("NaN"), real.BigFloat("nan")):
+            self.assertFalse(one == nan or one < nan or one > nan or one <= nan or one >= nan)  # type: ignore[operator]
+            self.assertTrue(one != nan)
+        for inf in (math.inf, Decimal("Infinity"), real.BigFloat("inf")):
+            self.assertTrue(one < inf and one > -inf and one != inf)  # type: ignore[operator]
+        with self.assertRaises(ValueError):
+            two.to_string(0)
 
     def test_conversions(self):
         two = self.two

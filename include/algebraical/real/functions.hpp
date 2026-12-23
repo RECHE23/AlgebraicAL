@@ -661,6 +661,13 @@ namespace algebraical::real {
       if (u.is_zero()) {
         return u;
       }
+      if (leading(u) < -signed_bits(working) - 8) {
+        // u − u³/3 < atan u < u, u²/3 < 2^(−2 working − 16): u itself, or u less a unit of its working last place.
+        if (upper) {
+          return u;
+        }
+        return sub(u, times_power_of_two(u, -signed_bits(working) - 8), working, rounding_mode::toward_negative);
+      }
       const std::int64_t target   {small(isqrt(integer {working})) / 4};
       const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(u) + 1)};
       const std::int64_t scale    {signed_bits(working) + guard_bits(working) + halvings + 2 - leading(u)};
@@ -1418,6 +1425,9 @@ namespace algebraical::real {
   {
     if (x.is_nan() || x.is_zero()) {
       return round(x, precision, mode);
+    }
+    if (x.is_infinite()) {
+      return bigfloat {integer {x.is_negative() ? -1 : 1}, precision};
     }
     if (detail::tiny_on_grid(x, precision)) { // tanh x = x − x³/3 + …
       return detail::nudged(x, false, precision, mode);

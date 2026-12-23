@@ -12,13 +12,39 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **`lgamma` and `digamma`** (`real/special.hpp`): `ln |Γ(x)|`, which never leaves the range (`x ln x` is held
   whatever `x`), and `ψ(x) = Γ'(x) / Γ(x)`, correctly rounded in every mode, from the shift and the Stirling series of
   Γ (ψ's series `Σ B_2k / (2k z^(2k))` from the same tangent numbers) and the reflections `ln(π / |sin(πx)|) −
-  ln Γ(1 − x)` and `ψ(1 − x) − π cot(πx)` far below 0. Their balls: `lgamma` by its convexity between the poles (its ends,
-  and `2 f(μ) − max f(μ ± r)` below), ψ, increasing, from its ends; indeterminate when the ball meets a pole. Python: `real.lgamma`, `real.digamma`. Fuzzed against mpmath's `loggamma` and `digamma`.
+  ln Γ(1 − x)` and `ψ(1 − x) − π cot(πx)` far below 0. Their balls: `lgamma` by its convexity between the poles (its
+  ends, and `2 f(μ) − max f(μ ± r)` below), ψ, increasing, from its ends; indeterminate when the ball meets a pole.
+  Python: `real.lgamma`, `real.digamma`. Fuzzed against mpmath's `loggamma` and `digamma`.
 
 ### Changed
 
 - The ball of Γ above 0 is bounded by Γ's convexity (`2 Γ(μ) − max Γ(μ ± r)` below its least) instead of the dyadic
   bounds of its turning point.
+- `real_algebraic::from_interval` refuses a linear polynomial whose root lies outside the interval (it ignored the
+  interval), and divides out the content of the polynomial it is given.
+- `Ball`'s `repr` carries its precision, and reads back (the indeterminate ball's too).
+
+### Fixed
+
+From an audit, each with a regression test:
+
+- `gamma` of `2^56 ≤ |x| < 2^58` returned a wrong value (a multiple of ln 2 wrapped around 64 bits) instead of
+  throwing `std::range_error`: Γ leaves the range from `|x| ≥ 2^56` (`gamma_limit`).
+- `tanh(±∞)` in a directed rounding returned ±(1 − 2^−p), not ±1.
+- `erfc` of a tiny argument looped toward 2^30 bits, or threw `std::range_error` on `x²`: it is 1 nudged.
+- A moved-from `bigfloat` was a finite value of magnitude 0 (its text looped, division by it threw), a moved-from
+  `real_algebraic` had the zero polynomial (out-of-bounds reads): both are now zero, as a moved-from `rational` is.
+- `bigfloat::from_parts` overflowed 64-bit arithmetic on exponents near the ends of `int64_t` before its range check.
+- `atan` far out and `acos` near 0 formed 2^(2^50) (memory exhausted): the arctangent of a tiny value is bounded
+  directly.
+- `real_algebraic::from_interval` with a polynomial of nontrivial content (2x² − 4) gave a number whose comparison
+  looped; `to_double` of a rational rounded twice (subnormals); `to_string(0)` looped (it now throws).
+- `real_roots(p, 0)` succeeded when `p` had no real root; `gfq<P, K>::to_string` did not check the base of zero;
+  `gfq` accepted a modulus coefficient not below P.
+- Python: a `Decimal` was rounded to 53 bits before comparing with a `BigFloat` (equal values with unequal hashes,
+  false containment in a `Ball`), `rounded` rounded a fraction to nearest before the mode asked, `int()` and `hash()`
+  of a far exponent formed 2^|e|, a precision of 0 passed on some paths, a ball function ignored an unknown rounding,
+  and `RealAlgebraic` raised on a `Decimal` NaN or infinity and was unequal to an equal `float` or `BigFloat`.
 
 ## 2026.12.10 — 2026-12-23
 
