@@ -386,7 +386,10 @@ namespace algebraical::real {
     {
       const bracket log_z    {log_over(bracket {.lower = setting.z_l, .upper = setting.z_h}, setting.wide)};
       const bracket series_l {stirling_series(setting.z_l, setting.tangent, setting.wide, false)};
-      const bracket series_h {stirling_series(setting.z_h, setting.tangent, setting.wide, false)};
+      bracket       series_h {series_l};
+      if (!(setting.z_l == setting.z_h)) {
+        series_h = stirling_series(setting.z_h, setting.tangent, setting.wide, false);
+      }
       return bracket {.lower = stirling_bound(setting.z_l, log_z.lower, series_l.lower, setting.wide, false),
                       .upper = stirling_bound(setting.z_h, log_z.upper, series_h.upper, setting.wide, true)};
     }
@@ -451,30 +454,12 @@ namespace algebraical::real {
       return bracket {.lower = low, .upper = high};
     }
 
-    //! \brief A bound of `ln v` for `v > 0`: exactly 0 at 1. \param[in] v The value. \param[in] wide The working
-    //! precision. \param[in] upper Which bound. \return It.
-    [[nodiscard]] constexpr bigfloat log_end(const bigfloat& v,
-                                             std::size_t     wide,
-                                             bool            upper)
-    {
-      if (v == bigfloat {integer {1}}) {
-        return bigfloat {};
-      }
-      const elementary_call call {log_call(v)};
-      const bracket         out  {log_bracket(bracket {.lower = call.first, .upper = call.first},
-                                              bracket {.lower = call.second, .upper = call.second}, call.third, wide)};
-      if (upper) {
-        return out.upper;
-      }
-      return out.lower;
-    }
-
-    //! \brief A bracket of `ln v` over a bracket of positive values, ln being increasing. \param[in] v The bracket.
-    //! \param[in] wide The working precision. \return It.
+    //! \brief A bracket of `ln v` over a bracket of positive values, ln being increasing: in one pass when both
+    //! bounds share their power of two. \param[in] v The bracket. \param[in] wide The working precision. \return It.
     [[nodiscard]] constexpr bracket log_positive(const bracket& v,
                                                  std::size_t    wide)
     {
-      return bracket {.lower = log_end(v.lower, wide, false), .upper = log_end(v.upper, wide, true)};
+      return log_over(v, wide);
     }
 
     //! \brief A bracket of `√(2π)`. \param[in] wide The working precision. \return It.
@@ -657,7 +642,10 @@ namespace algebraical::real {
       const bigfloat         one      {integer {1}};
       const bracket          log_z    {log_over(bracket {.lower = setting.z_l, .upper = setting.z_h}, wide)};
       const bracket          series_l {stirling_series(setting.z_l, setting.tangent, wide, true)};
-      const bracket          series_h {stirling_series(setting.z_h, setting.tangent, wide, true)};
+      bracket                series_h {series_l};
+      if (!(setting.z_l == setting.z_h)) {
+        series_h = stirling_series(setting.z_h, setting.tangent, wide, true);
+      }
       const bracket          sum      {reciprocal_sum(a, setting.shift, wide)};
       const bigfloat         half_l   {div(one, times_power_of_two(setting.z_l, 1), wide, rounding_mode::toward_positive)};
       const bigfloat         half_h   {div(one, times_power_of_two(setting.z_h, 1), wide, rounding_mode::toward_negative)};

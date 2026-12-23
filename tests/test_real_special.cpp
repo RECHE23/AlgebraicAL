@@ -443,7 +443,14 @@ TEST(real_special_log_gamma)
       EXPECT(d.lower < v && v < d.upper);
     }
   }
-  EXPECT(detail::log_end(one, 20, true).is_zero() && detail::log_end(one, 20, false).is_zero());
+  // Over a bracket of arguments (z's bounds apart, each with its own series), the brackets hold the values at both ends.
+  for (const std::size_t working : {std::size_t {20}, std::size_t {100}}) {
+    const detail::bracket a {.lower = dyadic(5, -1), .upper = dyadic(41, -3)};
+    const detail::bracket l {detail::log_gamma_shifted(a, working)};
+    const detail::bracket d {detail::digamma_shifted(a, working)};
+    EXPECT(l.lower < lgamma(a.lower, working + 60) && lgamma(a.upper, working + 60) < l.upper);
+    EXPECT(d.lower < digamma(a.lower, working + 60) && digamma(a.upper, working + 60) < d.upper);
+  }
   EXPECT(detail::stirling_divisor(2, false) == integer {720} && detail::stirling_divisor(2, true) == integer {240});
 }
 

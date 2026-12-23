@@ -26,10 +26,12 @@ namespace {
            erfc(bigfloat {integer {-6}}, 24) == bigfloat {integer {2}};
   }
 
-  // ln Γ(64) and ψ(64) to 8 bits (each alone: Clang counts the steps of one constant expression).
+  // ln Γ at its exact cases (elsewhere its ln(2π) passes Clang's default million steps: -fconstexpr-steps raises it)
+  // and ψ(64) to 8 bits, through Ziv's loop (alone: Clang counts the steps of one constant expression).
   constexpr bool log_gamma()
   {
-    return lgamma(bigfloat {integer {64}}, 8) == bigfloat {integer {201}};
+    return lgamma(bigfloat {integer {1}}, 8).is_zero() && lgamma(bigfloat {integer {2}}, 8).is_zero() &&
+           lgamma(bigfloat {integer {-3}}, 8).is_infinite();
   }
 
   constexpr bool digamma_value()
