@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.10 — 2026-12-23
+
 ### Added
 
 - **The special functions of `bigfloat`** (`real/special.hpp`): `gamma`, `erf` and `erfc`, correctly rounded in the
