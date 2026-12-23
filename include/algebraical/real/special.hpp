@@ -285,15 +285,13 @@ namespace algebraical::real {
     }
 
     /*!
-     * \brief A bound of `ln Γ(z) = (z − 1/2) ln z − z + ln(2π)/2 + S(z)` for `z ≥ 2`, `S` Stirling's series.
-     * \param[in] z The argument. \param[in] log_z A bound of `ln z` on the same side. \param[in] constant A bound of
-     *            `ln(2π) / 2` on the same side. \param[in] series A bound of `S(z)` on the same side.
-     *            \param[in] working The working precision. \param[in] upper Which bound.
+     * \brief A bound of `ln(Γ(z) / √(2π)) = (z − 1/2) ln z − z + S(z)` for `z ≥ 2`, `S` Stirling's series.
+     * \param[in] z The argument. \param[in] log_z A bound of `ln z` on the same side. \param[in] series A bound of
+     *            `S(z)` on the same side. \param[in] working The working precision. \param[in] upper Which bound.
      * \return It.
      */
     [[nodiscard]] constexpr bigfloat stirling_bound(const bigfloat& z,
                                                     const bigfloat& log_z,
-                                                    const bigfloat& constant,
                                                     const bigfloat& series,
                                                     std::size_t     working,
                                                     bool            upper)
@@ -301,7 +299,7 @@ namespace algebraical::real {
       const rounding_mode side {toward(upper)};
       const bigfloat      half {bigfloat::from_parts(integer {1}, -1)};
       const bigfloat      main {mul(sub(z, half, working, side), log_z, working, side)};
-      return add(add(sub(main, z, working, side), constant, working, side), series, working, side);
+      return add(sub(main, z, working, side), series, working, side);
     }
 
     /*!
@@ -326,7 +324,7 @@ namespace algebraical::real {
      * \brief A bracket of `Γ(a) = Γ(a + m) / (a (a + 1) ⋯ (a + m − 1))` over a bracket of `a` (positive, or a negative
      *        point that is not an integer), `m` the least shift that brings `a + m` to `2 (N + 1)`. `ln Γ` is
      *        increasing past 2 and bounded by Stirling's series at each end, at a precision past the bits of
-     *        `z ln z`; each factor of the product keeps its sign under directed rounding, and its magnitude is bounded
+     *        `z ln z`, as `Γ(z) = √(2π) · exp((z − 1/2) ln z − z + S(z))` (a square root of 2π, not its logarithm); each factor of the product keeps its sign under directed rounding, and its magnitude is bounded
      *        both ways.
      * \param[in] a The argument's bracket. \param[in] working The working precision.
      * \return It.
@@ -350,15 +348,17 @@ namespace algebraical::real {
       const bigfloat    z_h                {add(a.upper, offset, wide, rounding_mode::toward_positive)};
       const bracket     log_z              {log_over(bracket {.lower = z_l, .upper = z_h}, wide)};
       const bracket     pi                 {pi_bracket(wide)};
-      const bracket     log_c              {log_over(bracket {.lower = times_power_of_two(pi.lower, 1),
-                                                              .upper = times_power_of_two(pi.upper, 1)}, wide)};
+      const bracket     root               {.lower = sqrt(times_power_of_two(pi.lower, 1), wide, rounding_mode::toward_negative),
+                                            .upper = sqrt(times_power_of_two(pi.upper, 1), wide, rounding_mode::toward_positive)};
       const std::vector<integer> tangent   {tangent_numbers(terms + 1)};
       const bracket              series_l  {stirling_series(z_l, tangent, wide)};
       const bracket              series_h  {stirling_series(z_h, tangent, wide)};
       const bracket              log_gamma {
-        .lower = stirling_bound(z_l, log_z.lower, times_power_of_two(log_c.lower, -1), series_l.lower, wide, false),
-        .upper = stirling_bound(z_h, log_z.upper, times_power_of_two(log_c.upper, -1), series_h.upper, wide, true)};
-      const bracket out       {exp_over(log_gamma, wide)};
+        .lower = stirling_bound(z_l, log_z.lower, series_l.lower, wide, false),
+        .upper = stirling_bound(z_h, log_z.upper, series_h.upper, wide, true)};
+      const bracket scaled    {exp_over(log_gamma, wide)};
+      const bracket out       {.lower = mul(scaled.lower, root.lower, wide, rounding_mode::toward_negative),
+                               .upper = mul(scaled.upper, root.upper, wide, rounding_mode::toward_positive)};
       bigfloat      product_l {integer {1}};
       bigfloat      product_h {integer {1}};
       bool          negative  {false};
