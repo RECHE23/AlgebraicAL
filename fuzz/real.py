@@ -528,13 +528,20 @@ def check_mpmath(op, p, mode, x, y, expected):
     return expected == f"{'-' if sign else ''}{man}:{exp}"
 
 
+def tiny_mantissa(rng, p):
+    """A tiny argument's mantissa: of 1, 5 or p bits, or longer than the result (up to 40 bits more), halfway cases
+    2^p + 1 and 2^p + 3 among them, whose tie falls on either side."""
+    return rng.choice([lambda: mantissa(rng, rng.choice([1, 5, p])), lambda: mantissa(rng, p + rng.randint(1, 40)),
+                       lambda: (1 << p) + rng.choice([1, 3])])()
+
+
 def trigonometric_case(rng, p, mode):
     op = rng.choice(["sin", "cos", "tan", "atan"])
     roll = rng.random()
     if roll < 0.1:
         x = operand(rng)
     elif roll < 0.25:  # tiny
-        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(p // 2 + 2, p + 300) - 10)
+        x = fin(rng.random() < 0.5, tiny_mantissa(rng, p), -rng.randint(p // 2 + 2, p + 300) - 10)
     elif roll < 0.35:  # large: a long reduction
         x = fin(rng.random() < 0.5, mantissa(rng, 40), rng.randint(0, 3000))
     else:
@@ -550,7 +557,7 @@ def inverse_hyperbolic_case(rng, p, mode):
     if roll < 0.1:
         x = operand(rng)
     elif roll < 0.25:  # tiny
-        x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(p // 2 + 2, p + 300) - 10)
+        x = fin(rng.random() < 0.5, tiny_mantissa(rng, p), -rng.randint(p // 2 + 2, p + 300) - 10)
     elif roll < 0.4 and (bounded or op == "acosh"):  # near ±1, inside the domain
         k = rng.randint(4, 300)
         m = (1 << k) + (1 if op == "acosh" else -1) * rng.randint(1, min(1000, (1 << (k - 1))))
@@ -575,6 +582,8 @@ def special_case(rng, p, mode):
         x = operand(rng)
     elif roll < 0.2:  # tiny
         x = fin(rng.random() < 0.5, mantissa(rng, rng.choice([1, 5, p])), -rng.randint(1, p + 300) - 10)
+    elif roll < 0.25 and op in ("gamma", "digamma"):  # ±2^−k far below 2^−(p + 310): within 1 of ±2^k
+        x = fin(rng.random() < 0.5, 1, -rng.randint(p + 310, p + 3000))
     elif roll < 0.3 and op in GAMMAS:  # integers: exact factorials, then Ziv's loop
         x = fin(rng.random() < 0.15, rng.randint(1, 400), 0)
     elif roll < 0.4 and op in GAMMAS:  # near a pole

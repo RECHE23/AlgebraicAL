@@ -23,6 +23,8 @@
 //                                               ` ; `, increasing; `none` when there is none (Z and Q)
 //   realballs R a P                             each root's ball of P bits as midpoint,radius^multiplicity (both
 //                                               rationals), increasing; `none` when there is none (Z and Q)
+//   complexroots R a P                          each complex root's balls of P bits as re,re_radius,im,im_radius^
+//                                               multiplicity (rationals), separated by ` ; ` (Z and Q)
 //   mmul R O n a b                              the product of two polynomials in n variables in the monomial order O
 //                                               (lex, grlex or grevlex); a polynomial is its terms e1.e2…en:c
 //                                               separated by `|` (`0` for zero), and the product is printed so, its
@@ -212,6 +214,17 @@ namespace {
         for (const auto& root : real_roots(a, std::stoul(f.at(3)))) {
           out += (out.empty() ? "" : " ; ") + root.value.midpoint().to_rational().to_string() + "," +
                  root.value.radius().to_rational().to_string() + "^" + std::to_string(root.multiplicity);
+        }
+        return out.empty() ? std::string {"none"} : out;
+      }
+      if (op == "complexroots") {
+        std::string out;
+        for (const auto& root : complex_roots(a, std::stoul(f.at(3)))) {
+          const auto& re {root.value.real()};
+          const auto& im {root.value.imaginary()};
+          out += (out.empty() ? "" : " ; ") + re.midpoint().to_rational().to_string() + "," +
+                 re.radius().to_rational().to_string() + "," + im.midpoint().to_rational().to_string() + "," +
+                 im.radius().to_rational().to_string() + "^" + std::to_string(root.multiplicity);
         }
         return out.empty() ? std::string {"none"} : out;
       }

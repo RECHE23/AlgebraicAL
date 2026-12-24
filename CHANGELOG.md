@@ -55,6 +55,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   not end; since 2026.12.10); the precision is checked first. Its `noexcept` moves allocated the polynomial `x` for
   the moved-from number, so that a failed allocation ended the program: the moved-from number now keeps an empty
   polynomial, read as `x`. `minimal_polynomial()` returns a copy.
+- **Fuzzing**: the shapes behind the fixes above are drawn: a `complexroots` operation checked by certificates (the
+  multiplicities, SymPy's count of real roots, disjoint rectangles, the sum and product of the roots), with 0 among
+  the roots, tight clusters, several square-free parts and roots of very different sizes; GCDs with a common factor
+  `y_i − c`, `c` from 10^4 to 10^6, and exponents past 10^9; `gamma` and `digamma` at `±2^−k` far below `2^−(p+310)`;
+  tiny arguments of more bits than the result, halfway cases among them.
 
 ## 2026.12.14 — 2026-12-24
 

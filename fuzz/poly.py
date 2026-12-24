@@ -191,7 +191,7 @@ def poly(rng, ring, top=None, bits=None):
 def ring_for(rng, op):
     kinds = {"divrem": "QPC", "gcdext": "QP", "gcd": "ZQP", "res": "ZQP", "disc": "ZQP", "content": "ZQ",
              "sqf": "ZQPPC", "factor": "ZZQPPC", "irred": "PPPC",
-             "roots": "ZQPPPC", "realroots": "ZQ", "realballs": "ZQ"}
+             "roots": "ZQPPPC", "realroots": "ZQ", "realballs": "ZQ", "complexroots": "ZQ"}
     kind = rng.choice(kinds.get(op, "ZQPC"))
     if kind == "P":
         return Ring("P", rng.choice(PRIMES + [sympy.randprime(2, 2 ** rng.choice([8, 32, 64, 130]))]))
@@ -295,6 +295,92 @@ class RealRoots:
                     return False
             previous = (low, high)
         return True
+
+
+class ComplexRoots:
+    """A check of the complex roots by certificates, without an oracle: the multiplicities add up to the degree, as
+    many real roots (imaginary part exactly 0) as SymPy counts, the rectangles pairwise disjoint, and the sum and the
+    product of the rectangles (interval arithmetic in fractions, each root as often as its multiplicity) holding
+    −a_(n−1)/a_n and (−1)^n a_0/a_n."""
+
+    def __init__(self, ring, a, precision):
+        self.ring, self.a, self.precision = ring, a, precision
+
+    def __str__(self):
+        return f"the complex roots of {self.a} in balls of {self.precision} bits"
+
+    def matches(self, got):
+        if not self.a:
+            return got == "error: domain"
+        c = [Fraction(x) for x in self.a]
+        n = len(c) - 1
+        if n < 1:
+            return got == "none"
+        roots = []
+        for part in got.split(" ; "):
+            body, _, m = part.rpartition("^")
+            re, re_r, im, im_r = (Fraction(t) for t in body.split(","))
+            if re_r < 0 or im_r < 0:
+                return False
+            roots.append(((re - re_r, re + re_r), (im - im_r, im + im_r), int(m)))
+        if sum(m for _, _, m in roots) != n:
+            return False
+        f = sympy.Poly(self.ring.sympy(self.a).as_expr(), sympy.Symbol("x"), domain="QQ")
+        if sum(1 for _, (low, high), _ in roots if low == high == 0) != f.sqf_part().count_roots():
+            return False
+        for i, (x, y, _) in enumerate(roots):
+            for u, v, _ in roots[:i]:
+                if x[0] <= u[1] and u[0] <= x[1] and y[0] <= v[1] and v[0] <= y[1]:
+                    return False
+
+        def times(a, b):  # the product of two intervals
+            ends = [p * q for p in a for q in b]
+            return (min(ends), max(ends))
+
+        def plus(a, b):
+            return (a[0] + b[0], a[1] + b[1])
+
+        total = ((Fraction(0), Fraction(0)), (Fraction(0), Fraction(0)))
+        product = ((Fraction(1), Fraction(1)), (Fraction(0), Fraction(0)))
+        for x, y, m in roots:
+            for _ in range(m):
+                total = (plus(total[0], x), plus(total[1], y))
+                re, im = product
+                product = (plus(times(re, x), times(im, (-y[1], -y[0]))), plus(times(re, y), times(im, x)))
+        s, p = -c[n - 1] / c[n], (-1) ** n * c[0] / c[n]
+        return (total[0][0] <= s <= total[0][1] and total[1][0] <= 0 <= total[1][1] and
+                product[0][0] <= p <= product[0][1] and product[1][0] <= 0 <= product[1][1])
+
+
+def complex_roots_poly(rng, ring):
+    """A polynomial for the complex roots: one to factor; or products of 0 as a root, quadratics (x − a)² + b with
+    roots of very different sizes, tight clusters K·q² + 1 and parts q²·(K·q + 1) of several square-free parts."""
+    choice = rng.randrange(5)
+    if choice == 0:
+        return factor_poly(rng, ring)
+    out = [1]
+    if choice == 1 or rng.randrange(3) == 0:  # 0 among the roots
+        out = [0] * rng.randrange(1, 3) + out
+    for _ in range(rng.randrange(1, 4)):
+        a, b = rng.randrange(-4, 5), rng.choice([1, 2, 3, 10 ** rng.randrange(1, 40)])
+        q = [a * a + b, -2 * a, 1]
+        if choice == 2:  # sizes far apart: x² + 2^(2s) or 2^(2s)·x² + 1
+            s = rng.randrange(1, 200)
+            q = [4 ** s, 0, 1] if rng.randrange(2) else [1, 0, 4 ** s]
+        elif choice == 3:  # a tight cluster: K·q² + 1
+            k = 10 ** rng.randrange(10, 60)
+            q = [k * t for t in mul(ring, q, q)]
+            q[0] += 1
+        elif choice == 4:  # two square-free parts with close roots: q²·(K·q + 1)
+            k = 10 ** rng.randrange(10, 60)
+            near = [k * t for t in q]
+            near[0] += 1
+            q = mul(ring, mul(ring, q, q), near)
+        out = mul(ring, out, q)
+    if rng.randrange(2):  # a real root or two besides
+        for _ in range(rng.randrange(1, 3)):
+            out = mul(ring, out, [-rng.randrange(-9, 10), rng.choice([1, 2, 3])])
+    return trim(ring, [Fraction(c) if ring.kind == "Q" else c for c in out])
 
 
 class Algebraic:
@@ -622,8 +708,29 @@ def mpoly_exact_case(rng):
         line = f"mdiv {ring.name()} {order} {n} {mpoly_text(ring, dividend)} {mpoly_text(ring, b.items())}"
         return line, expected
     g, a, b = draw(rng.randint(1, 4)), draw(rng.randint(1, 4)), draw(rng.randint(1, 4))
+    if rng.randrange(3) == 0:  # a common root far out, y_i − c, beside cofactors of small coefficients
+        i, c = rng.randrange(n), rng.randint(10 ** 4, 10 ** 6)
+        g = {tuple(int(k == i) for k in range(n)): 1, (0,) * n: ring.reduce(-c)}
     f1, f2 = terms_of(poly_of(g) * poly_of(a)), terms_of(poly_of(g) * poly_of(b))
+    shift1 = shift2 = None
+    if f1 and f2 and rng.randrange(4) == 0:
+        # Exponents of 10^9 and more: each operand moved by a monomial. The GCD is that of the parts without their
+        # monomial contents (SymPy's dense polynomials could not hold the degrees), times the least of the contents.
+        def content(terms):
+            return tuple(min(e[k] for e, _ in terms) for k in range(n))
+
+        def moved(terms, by):
+            return [(tuple(x + y for x, y in zip(e, by)), c) for e, c in terms]
+
+        big = [rng.choice([0, rng.randint(10 ** 9, 10 ** 12)]) for _ in range(n)]
+        shift1, shift2 = big, [rng.choice([x, rng.randint(0, 10 ** 12)]) for x in big]
+        c1, c2 = content(f1), content(f2)
+        f1, f2 = moved(f1, [-x for x in c1]), moved(f2, [-x for x in c2])
+        least = [min(x1 + y1, x2 + y2) for x1, y1, x2, y2 in zip(c1, shift1, c2, shift2)]
     h = terms_of(poly_of(dict(f1) or {(0,) * n: 0}).gcd(poly_of(dict(f2) or {(0,) * n: 0})))
+    if shift1 is not None:
+        f1, f2 = moved(f1, [x + y for x, y in zip(c1, shift1)]), moved(f2, [x + y for x, y in zip(c2, shift2)])
+        h = moved(h, least)
     # Normalised in the order: over Z its leading coefficient positive, over a field monic.
     if h:
         lead = h[0][1]
@@ -683,7 +790,7 @@ def make_case(rng):
         return rng.choice([mpoly_case, mpoly_exact_case, groebner_case])(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
-                     "roots", "realroots", "realballs"])
+                     "roots", "realroots", "realballs", "complexroots"])
     ring = ring_for(rng, op)
     name = ring.name()
     if op in ("add", "sub", "mul"):
@@ -698,6 +805,9 @@ def make_case(rng):
     if op == "realballs":
         a, bits = real_roots_poly(rng, ring), rng.choice([2, 10, 53, 100, 300, 1000, 3000])
         return f"realballs {name} {write(ring, a)} {bits}", RealRoots(ring, a, bits)
+    if op == "complexroots":
+        a, bits = complex_roots_poly(rng, ring), rng.choice([2, 8, 24, 53, 100, 300])
+        return f"complexroots {name} {write(ring, a)} {bits}", ComplexRoots(ring, a, bits)
     if op == "roots":
         a = factor_poly(rng, ring)
         return f"roots {name} {write(ring, a)}", roots_expected(ring, a)
@@ -804,7 +914,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, Algebraic)) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, ComplexRoots, Algebraic)) else got == expected):
                 print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")
