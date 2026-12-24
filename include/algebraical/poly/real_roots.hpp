@@ -379,11 +379,18 @@ namespace algebraical {
         if (v == 1) {
           // The root lies between M(0) and M(∞), ∞ being the bound when c = 0; f's sign next to the lower end is g's
           // near 0 when M increases, near ∞ otherwise.
+          // (No conditional operator between rationals: MSVC's constant evaluator gets it wrong.)
           const rational at_zero     {m.b, m.d};
-          const rational at_infinity {m.c.is_zero() ? dyadic(integer {1}, scale) : rational {m.a, m.c}};
-          const bool     up          {m.increasing()};
-          out.push_back(dyadic_cell(f, up ? at_zero : at_infinity, up ? at_infinity : at_zero,
-                                    up ? g.front().sign() : g.back().sign(), factor));
+          rational       at_infinity {dyadic(integer {1}, scale)};
+          if (!m.c.is_zero()) {
+            at_infinity = rational {m.a, m.c};
+          }
+          if (m.increasing()) {
+            out.push_back(dyadic_cell(f, at_zero, at_infinity, g.front().sign(), factor));
+          }
+          else {
+            out.push_back(dyadic_cell(f, at_infinity, at_zero, g.back().sign(), factor));
+          }
           continue;
         }
         if (v == 0) {
@@ -427,8 +434,11 @@ namespace algebraical {
             // Between 1/(1 + ℓ) and 1 + r, ℓ and r lower bounds of the two sides' roots (1 for a side without), g has
             // no other root; f's sign left of the root is −g's right of 1 when M increases.
             const auto gap = [&](const integer_coefficients& side) {
-                               return sign_variations(side) == 0 ? one
-                                                                 : dyadic(integer {1}, -positive_root_bound(reversed(side)));
+                               rational lowest {one};
+                               if (sign_variations(side) != 0) {
+                                 lowest = dyadic(integer {1}, -positive_root_bound(reversed(side)));
+                               }
+                               return lowest;
                              };
             const rational ell       {gap(left)};
             const rational r         {gap(right)};
@@ -482,7 +492,10 @@ namespace algebraical {
       isolate_positive(f, scale, factor, out);
       for (std::size_t i {from}; i < out.size(); ++i) {
         isolated_root& r {out[i]};
-        r.c = r.exact ? -r.c : -(r.c + integer {1});
+        r.c = -r.c; // [c, c + 1] mirrored is [−c − 1, −c]
+        if (!r.exact) {
+          r.c -= integer {1};
+        }
       }
     }
 
