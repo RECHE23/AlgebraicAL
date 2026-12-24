@@ -586,8 +586,9 @@ last place, and an indeterminate answer only where a domain or a pole allows it.
 
 The Python binding (`algebraical.real`) wraps them in `BigFloat` and `Ball`. A value crosses as a tuple (kind, sign,
 magnitude, exponent, precision), a ball as two, so that the extension holds no Python type of its own; the operations
-and functions go through one entry point each for floats and balls, named by a string, and release the GIL past 4096
-bits. A Python number becomes a `BigFloat` exactly when it is an `int`, a `float` or a dyadic fraction (at 53 bits at
+and functions go through one entry point each for floats and balls, named by a string, and release the GIL past 1024
+bits, for an argument past `2^±4096` (the circular functions' reduction takes as many bits of π), and always for the
+special functions. A Python number becomes a `BigFloat` exactly when it is an `int`, a `float` or a dyadic fraction (at 53 bits at
 least), and a `Ball` encloses any rational at the requested precision; comparisons and hashing agree with `int`,
 `float` and `Fraction`, a non-dyadic fraction compared exactly.
 
@@ -595,12 +596,12 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: the continued fraction variant of the isolation, roots and powers of real algebraic numbers, then
-   complex roots (the dense type, Kronecker's substitution, division and pseudo-division, the
+2. `poly`: roots and powers of real algebraic numbers, and complex algebraic numbers (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
-   isolation (Descartes, VCA) with Abbott's quadratic refinement, and real algebraic numbers with exact comparison
-   and arithmetic by resultants are in), and sparse multivariate polynomials with exact division, Zippel's sparse
+   isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
+   algebraic numbers with exact comparison and arithmetic by resultants, and complex roots by Aberth's iteration
+   proven by inclusion disks are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD and Buchberger's Gröbner bases. After those: multivariate factorisation, and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
@@ -642,7 +643,8 @@ Every algorithm is meant to run **during compilation** as well as at run time, f
 - The computations whose time has no useful bound, factorisation and discrete logarithms (and what is built on them:
   the totient, the divisors, orders and primitive roots), take a `stop_flag`, LogicAL's convention: a pointer to a
   `std::atomic<bool>` that another thread may set, null by default and then never read. They poll it between units of
-  work (a factor, a curve of ECM, a polynomial of the sieve, a step of Pollard's rho), one function holding the only
+  work (a factor, a curve of ECM and each batch of primes or of giant steps inside one, a polynomial of the sieve and
+  each column of its elimination, a step of Pollard's rho), one function holding the only
   branch, and throw `algebraical::stopped` when it is set. The Python binding runs such a call past 100 bits (40 for
   the logarithm) on a thread of its own and polls the signal handlers from the calling one, so Ctrl-C stops it.
 - A value that must survive into the program is frozen with `algebraical::freeze<[] { … }>()` into a `std::array` of

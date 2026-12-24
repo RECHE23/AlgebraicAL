@@ -2,7 +2,7 @@
 
 A header-only C++20 library for **exact and algebraic computation**: arbitrary-precision integers and rationals,
 number theory, residues modulo `n`, finite fields GF(p) and GF(pᵏ), polynomials, exact linear algebra and correctly rounded
-multiprecision floats, with rigorous error balls to come.
+multiprecision floats with rigorous error balls.
 Every algorithm is `constexpr`, so the same code runs during compilation and at run time. The library depends on
 nothing but the C++ standard library. It is one of the Algorithmic Libraries of the
 [SciForge](https://github.com/RECHE23/sciforge) ecosystem, beside [REAL](https://github.com/RECHE23/real-regex),
@@ -28,9 +28,9 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
-| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real algebraic numbers in |
+| `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real algebraic numbers, complex roots, sparse polynomials in several variables with exact division, GCDs (Zippel) and Gröbner bases in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
-| `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `ln |Γ|`, ψ, `erf`, `erfc`, midpoint-radius balls; done |
+| `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `ln \|Γ\|`, ψ, `erf`, `erfc`, midpoint-radius balls; done |
 
 ## Quick start
 

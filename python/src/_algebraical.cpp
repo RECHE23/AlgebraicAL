@@ -238,7 +238,8 @@ namespace {
   // Runs `body(stop)`, a computation that polls the stop flag it is given: when `slow`, on a thread of its own without
   // the GIL, while this one takes the GIL back every 50 ms to run the signal handlers (PyErr_CheckSignals works on the
   // main thread alone, which is the one Ctrl-C reaches). A handler that raises, as Ctrl-C's does, sets the flag; the
-  // computation stops at its next poll (one curve of ECM, one polynomial of the sieve, one step of Pollard's rho) and
+  // computation stops at its next poll (a batch of primes or giant steps within a curve of ECM, one polynomial of the
+  // sieve or one column of its elimination, one step of Pollard's rho) and
   // the handler's exception is raised. Otherwise `body(nullptr)` runs here, without the GIL.
   template <class F>
   auto interruptible(bool slow,
