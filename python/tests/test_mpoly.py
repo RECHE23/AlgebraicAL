@@ -51,6 +51,9 @@ class TestMpoly(unittest.TestCase):
         cube = mpoly.power({(1, 0): 1, (0, 1): -1}, 3)  # (x − y)³
         self.assertEqual(mpoly.derivative(cube, 0), mpoly.mul({(0, 0): 3}, mpoly.power({(1, 0): 1, (0, 1): -1}, 2)))
         self.assertEqual(mpoly.derivative({(7, 1): 1}, 0, modulus=7), {})
+        # Zero has every number of variables: x differentiated three times.
+        self.assertEqual(mpoly.derivative(mpoly.derivative(mpoly.derivative({(1,): 1}, 0), 0), 0), {})
+        self.assertEqual(mpoly.derivative({}, 5), {})
         self.assertEqual(mpoly.evaluate(cube, [5, 2]), 27)
         self.assertEqual(mpoly.evaluate(cube, [Fraction(1, 2), 0]), Fraction(1, 8))
         self.assertEqual(mpoly.evaluate(cube, [5, 2], modulus=7), 6)

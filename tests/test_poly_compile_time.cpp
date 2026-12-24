@@ -135,10 +135,22 @@ namespace {
            y * mpoly::constant(algebraical::rational {1, 2}, 2);
   }
 
+  // A scalar that is one of the polynomial's own coefficients (copied before the first changes); a variable modulo 1,
+  // where 1 = 0.
+  constexpr bool multivariate_edges()
+  {
+    using mpoly = algebraical::mpolynomial<integer>;
+    const mpoly p {(mpoly::variable(0, 2) * integer {3}) + (mpoly::variable(1, 2) * integer {5})};
+    mpoly       q {p};
+    q *= q.leading_coefficient();
+    return q == p * integer {3} && algebraical::mpolynomial<algebraical::zmod>::variable(0, 1, integer {1}).is_zero();
+  }
+
   static_assert(arithmetic());
   static_assert(multivariate());
   static_assert(multivariate_gcd());
   static_assert(groebner());
+  static_assert(multivariate_edges());
   static_assert(functions());
   static_assert(factorisation());
   static_assert(square_free());
@@ -154,6 +166,7 @@ TEST(poly_compile_time)
   EXPECT(multivariate());
   EXPECT(multivariate_gcd());
   EXPECT(groebner());
+  EXPECT(multivariate_edges());
   EXPECT(functions());
   EXPECT(factorisation());
   EXPECT(square_free());

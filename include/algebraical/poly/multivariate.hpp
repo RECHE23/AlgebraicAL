@@ -268,7 +268,8 @@ namespace algebraical {
      * \param[in] context The ring's context. \param[in] order The monomial order.
      * \return The polynomial.
      * \throws std::invalid_argument when a term has not `variables` exponents. \throws std::domain_error when a
-     *         coefficient's context is not `context`.
+     *         coefficient's context is not `context`. \throws std::overflow_error when an exponent or a total degree
+     *         passes `2^63 − 1`.
      */
     [[nodiscard]] static constexpr mpolynomial from_terms(std::size_t                          variables,
                                                           const std::vector<monomial_term<R>>& terms,
@@ -294,7 +295,8 @@ namespace algebraical {
      * \brief The polynomial of the given terms with built-in or `integer` coefficients, their images in the ring.
      * \param[in] variables The number of variables. \param[in] terms The terms. \param[in] context The ring's
      *            context. \param[in] order The monomial order. \return The polynomial.
-     * \throws std::invalid_argument when a term has not `variables` exponents.
+     * \throws std::invalid_argument when a term has not `variables` exponents. \throws std::overflow_error when an
+     *         exponent or a total degree passes `2^63 − 1`.
      */
     [[nodiscard]] static constexpr mpolynomial from_integers(std::size_t                                variables,
                                                              const std::vector<monomial_term<integer>>& terms,
@@ -342,6 +344,7 @@ namespace algebraical {
       out.exponents_.assign(variables, 0);
       out.exponents_[index] = 1;
       out.coefficients_.push_back(out.one());
+      out.normalize_zeros(); // 1 = 0 modulo 1
       return out;
     }
 
@@ -585,11 +588,20 @@ namespace algebraical {
      * \brief The coefficients in one variable: `p = Σ c_k x^k`, each `c_k` free of `x` (in the same variables).
      * \param[in] index The variable `x`. \return The `c_k`, `k` from 0 to the degree in `x`; none for zero.
      * \throws std::invalid_argument when there is no such variable.
+     * \throws std::length_error when the degree is past what a vector holds (one entry per power, present or not).
      */
     [[nodiscard]] constexpr std::vector<mpolynomial> coefficients_in(std::size_t index) const
     {
-      const std::int64_t       top                                                {degree(index)};
-      std::vector<mpolynomial> out(static_cast<std::size_t>(top + 1), mpolynomial {variables_, context_, order_});
+      const std::int64_t       top {degree(index)};
+      std::vector<mpolynomial> out;
+      if (top < 0) {
+        return out;
+      }
+      const std::uint64_t count {static_cast<std::uint64_t>(top) + 1U};
+      if (count > out.max_size()) {
+        throw std::length_error {"mpolynomial: too many coefficients in one variable"};
+      }
+      out.assign(static_cast<std::size_t>(count), mpolynomial {variables_, context_, order_});
       for (std::size_t k {0}; k < term_count(); ++k) {
         const std::span<const std::uint64_t> source {exponents(k)};
         mpolynomial&                         target {out[static_cast<std::size_t>(source[index])]};
@@ -748,8 +760,10 @@ namespace algebraical {
     constexpr mpolynomial& operator*=(const R& scalar)
     {
       same_ring(scalar);
+      // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): `scalar` may be a coefficient of this one
+      const R factor {scalar};
       for (R& c : coefficients_) {
-        c *= scalar;
+        c *= factor;
       }
       normalize_zeros();
       return *this;
@@ -773,7 +787,7 @@ namespace algebraical {
      * \brief The product, by Johnson's heap: one pending product per term of the shorter factor, popped greatest
      *        first, like monomials summed as they come.
      * \param[in] a,b The factors. \return `a · b`.
-     * \throws std::domain_error when they differ. \throws std::overflow_error when an exponent passes 2^64 − 1.
+     * \throws std::domain_error when they differ. \throws std::overflow_error when an exponent passes 2^63 − 1.
      */
     [[nodiscard]] friend constexpr mpolynomial operator*(const mpolynomial& a,
                                                          const mpolynomial& b)
@@ -806,7 +820,7 @@ namespace algebraical {
     /*!
      * \brief A power, by repeated squaring.
      * \param[in] p The base. \param[in] e The exponent. \return `p^e` (1 for `e = 0`).
-     * \throws std::overflow_error when an exponent passes 2^64 − 1.
+     * \throws std::overflow_error when an exponent passes 2^63 − 1.
      */
     [[nodiscard]] friend constexpr mpolynomial pow(const mpolynomial& p,
                                                    std::uint64_t      e)
@@ -834,7 +848,9 @@ namespace algebraical {
      * \param[in] a The dividend. \param[in] b The divisor, of the same ring, variables and order.
      * \return `a / b` when `b` divides `a`, nothing otherwise.
      * \throws algebraical::division_by_zero when `b` is zero. \throws std::domain_error when they differ, or over
-     *         `Z/nZ` when `b`'s leading coefficient is not a unit.
+     *         `Z/nZ` when `b`'s leading coefficient is not a unit. \throws std::overflow_error over `Z/nZ` only, when
+     *         a pending product's exponent passes `2^63 − 1` (over an integral domain, a quotient term too high in a
+     *         variable shows first that `b` does not divide).
      */
     [[nodiscard]] friend constexpr std::optional<mpolynomial> divide_if_exact(const mpolynomial& a,
                                                                               const mpolynomial& b)
@@ -871,6 +887,12 @@ namespace algebraical {
                            return detail::compare_monomials(a.order_, column_monomial(i), pending_degree[i], column_monomial(j),
                                                             pending_degree[j]) == std::strong_ordering::less;
                          };
+      std::vector<std::uint64_t> a_reach(n, 0); // each variable's greatest exponent
+      std::vector<std::uint64_t> b_reach(n, 0);
+      for (std::size_t v {0}; v < n; ++v) {
+        a_reach[v] = static_cast<std::uint64_t>(std::max<std::int64_t>(a.degree(v), 0));
+        b_reach[v] = static_cast<std::uint64_t>(b.degree(v));
+      }
       std::vector<std::size_t>   heap;
       std::vector<std::uint64_t> current(n, 0);
       std::size_t                next {0}; // the dividend's next term
@@ -916,6 +938,16 @@ namespace algebraical {
             return std::nullopt;
           }
           e[v] = current[v] - lead[v];
+        }
+        if constexpr (!residue_ring<R>) {
+          // Over an integral domain degrees add: a quotient term too high in some variable shows that b does not divide
+          // a, before a pending product passes the exponents' limit. (A current term is the dividend's or a product
+          // b_i q_j, each q_j having passed this test, so e ≤ current ≤ a's degree.)
+          for (std::size_t v {0}; v < n; ++v) {
+            if (a_reach[v] - e[v] < b_reach[v]) {
+              return std::nullopt;
+            }
+          }
         }
         std::optional<R> quotient {coefficient_quotient(c, b.coefficients_.front())};
         if (!quotient.has_value()) {
@@ -1166,7 +1198,7 @@ namespace algebraical {
      *        has at most one pending product, `a_i b_j`, whose monomial it keeps, and a row enters the heap when the
      *        row above pops its first product. The heap holds rows, the greatest monomial on top.
      * \param[in] a The shorter factor. \param[in] b The other. \return `a · b`.
-     * \throws std::overflow_error when an exponent passes 2^64 − 1.
+     * \throws std::overflow_error when an exponent passes 2^63 − 1.
      */
     [[nodiscard]] static constexpr mpolynomial heap_product(const mpolynomial& a,
                                                             const mpolynomial& b)

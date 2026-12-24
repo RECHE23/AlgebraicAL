@@ -82,6 +82,43 @@ namespace algebraical {
 
   namespace detail {
 
+    /*!
+     * \brief The nonzero coefficients of a polynomial in one variable, by increasing power: unlike
+     *        `mpolynomial::coefficients_in`, the powers absent cost nothing, so that `x^(10^9)` is cheap.
+     * \param[in] p The polynomial. \param[in] v The variable. \return The coefficients, polynomials free of `x_v`.
+     */
+    template <class R>
+    [[nodiscard]] constexpr std::vector<mpolynomial<R>> nonzero_coefficients_in(const mpolynomial<R>& p,
+                                                                                std::size_t           v)
+    {
+      std::vector<std::size_t> rank(p.term_count());
+      for (std::size_t k {0}; k < rank.size(); ++k) {
+        rank[k] = k;
+      }
+      // By power, then by place: the terms of one coefficient keep their order (stable_sort is not constexpr).
+      std::ranges::sort(rank, [&p, v](std::size_t i, std::size_t j) {
+                          const std::uint64_t a {p.exponents(i)[v]};
+                          const std::uint64_t b {p.exponents(j)[v]};
+                          return a < b || (a == b && i < j);
+                        });
+      std::vector<mpolynomial<R>> out;
+      std::size_t                 from {0};
+      while (from < rank.size()) {
+        const std::uint64_t           power {p.exponents(rank[from])[v]};
+        std::vector<monomial_term<R>> terms;
+        std::size_t                   at    {from};
+        while (at < rank.size() && p.exponents(rank[at])[v] == power) {
+          std::vector<std::uint64_t> e(p.exponents(rank[at]).begin(), p.exponents(rank[at]).end());
+          e[v]                        = 0;
+          terms.push_back({.exponents = std::move(e), .coefficient = p.coefficient(rank[at])});
+          ++at;
+        }
+        out.push_back(mpolynomial<R>::from_terms(p.variables(), terms, p.context(), p.order()));
+        from = at;
+      }
+      return out;
+    }
+
     //! \brief The first variable in which either polynomial has positive degree. \param[in] a,b The polynomials.
     //! \return It, or the number of variables when both are constants.
     template <class R>
@@ -159,10 +196,8 @@ namespace algebraical {
                                                       std::size_t           v)
     {
       mpolynomial<R> out {p.variables(), p.context(), p.order()};
-      for (const mpolynomial<R>& c : p.coefficients_in(v)) {
-        if (!c.is_zero()) {
-          out = prs_gcd(out, c);
-        }
+      for (const mpolynomial<R>& c : nonzero_coefficients_in(p, v)) {
+        out = prs_gcd(out, c);
       }
       return out;
     }
@@ -180,11 +215,11 @@ namespace algebraical {
                                                             std::size_t           v)
     {
       const std::int64_t   top  {b.degree(v)};
-      const mpolynomial<R> lead {b.coefficients_in(v).back()};
+      const mpolynomial<R> lead {nonzero_coefficients_in(b, v).back()};
       mpolynomial<R>       r    {a};
       while (!r.is_zero() && r.degree(v) >= top) {
         const std::int64_t   shift {r.degree(v) - top};
-        const mpolynomial<R> head  {r.coefficients_in(v).back()};
+        const mpolynomial<R> head  {nonzero_coefficients_in(r, v).back()};
         r = (lead * r) - (head * variable_power(r, v, static_cast<std::uint64_t>(shift)) * b);
       }
       return r;
@@ -318,9 +353,13 @@ namespace algebraical {
       const integer              fn     {max_norm(f)};
       const integer              gn     {max_norm(g)};
       const integer              bound  {(std::min(fn, gn) << 1U) + integer {29}};
-      // Twice a Cauchy bound on the roots of one of them, so that ξ is not a root of both.
+      // ξ ≥ 2⌊‖f‖/|lc f|⌋ + 4 > 2(1 + ‖f‖/|lc f|): twice a Cauchy bound on the roots of f, strictly. A common factor k
+      // then has |k(ξ)| > ξ/2, while a content read back from balanced digits is at most ξ/2, so that a candidate
+      // dividing both is the GCD and not a proper divisor of it (+ 2 let ξ be twice a common root: 2x² − 19999x −
+      // 10000 and 2x² − 20001x + 10000, whose GCD x − 10000 came back as 1). The argument holds in one variable and,
+      // under lex, for the leading coefficient in the others.
       const integer least               {(std::min(fn / abs(f.leading_coefficient()), gn / abs(g.leading_coefficient())) << 1U) +
-                                         integer {2}};
+                                         integer {4}};
       integer       xi                  {std::max(std::min(bound, integer {99} *isqrt(bound)), least)};
       for (int attempt {0}; attempt < strategy.tries; ++attempt) {
         const mpolynomial<integer> fx {f.substitute(v, xi)};
@@ -809,12 +848,10 @@ namespace algebraical {
                                                                     const gcd_strategy&         strategy)
     {
       mpolynomial<integer> out {p.variables(), {}, p.order()};
-      for (const mpolynomial<integer>& c : p.coefficients_in(v)) {
-        if (!c.is_zero()) {
-          out = integer_gcd(out, c, strategy);
-          if (out.is_constant() && out.leading_coefficient() == integer {1}) {
-            break;
-          }
+      for (const mpolynomial<integer>& c : nonzero_coefficients_in(p, v)) {
+        out = integer_gcd(out, c, strategy);
+        if (out.is_constant() && out.leading_coefficient() == integer {1}) {
+          break;
         }
       }
       return out;
@@ -946,7 +983,8 @@ namespace algebraical {
       if (f.degree(v) == 0 || g.degree(v) == 0) {
         return c; // the primitive part free of x_v is ±1
       }
-      const mpolynomial<integer>                gamma {integer_gcd(f.coefficients_in(v).back(), g.coefficients_in(v).back(), strategy)};
+      const mpolynomial<integer>                gamma {integer_gcd(nonzero_coefficients_in(f, v).back(), nonzero_coefficients_in(g, v).back(),
+                                                                   strategy)};
       const std::optional<mpolynomial<integer>> h     {modular_gcd(f, g, v, gamma, strategy)};
       if (!h.has_value()) {
         return std::nullopt;
@@ -981,12 +1019,49 @@ namespace algebraical {
       }
       return prs_gcd(a, b);
     }
+
+    /*!
+     * \brief The monomial content of a polynomial: each variable's least exponent over its terms.
+     * \param[in] p The polynomial, nonzero. \return The exponents.
+     */
+    template <class R>
+    [[nodiscard]] constexpr std::vector<std::uint64_t> monomial_content(const mpolynomial<R>& p)
+    {
+      std::vector<std::uint64_t> out(p.exponents(0).begin(), p.exponents(0).end());
+      for (std::size_t k {1}; k < p.term_count(); ++k) {
+        for (std::size_t v {0}; v < out.size(); ++v) {
+          out[v] = std::min(out[v], p.exponents(k)[v]);
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief A polynomial divided by a monomial that divides it. \param[in] p The polynomial, nonzero.
+     * \param[in] m The monomial's exponents, each at most the least of `p`'s. \return The quotient.
+     */
+    template <class R>
+    [[nodiscard]] constexpr mpolynomial<R> without_monomial(const mpolynomial<R>&             p,
+                                                            const std::vector<std::uint64_t>& m)
+    {
+      std::vector<monomial_term<R>> terms;
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        std::vector<std::uint64_t> e(p.exponents(k).begin(), p.exponents(k).end());
+        for (std::size_t v {0}; v < e.size(); ++v) {
+          e[v] -= m[v];
+        }
+        terms.push_back({.exponents = std::move(e), .coefficient = p.coefficient(k)});
+      }
+      return mpolynomial<R>::from_terms(p.variables(), terms, p.context(), p.order());
+    }
   } // namespace detail
 
   /*!
    * \brief The greatest common divisor of two polynomials in several variables over the integers or a field (the
    *        rationals, a prime field): over the integers with a positive leading coefficient, its content the GCD of
-   *        the contents; over a field monic; zero for two zeros. Over the integers Zippel's sparse modular method,
+   *        the contents; over a field monic; zero for two zeros. The monomial contents (each variable's least
+   *        exponent) come out first, so that the cost follows the spread of the exponents and not their size. Then,
+   *        over the integers Zippel's sparse modular method,
    *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
    *        multiples; over a prime field the primitive remainder sequence.
    * \param[in] a,b The polynomials, of the same ring, variables and order. \return The GCD.
@@ -998,6 +1073,24 @@ namespace algebraical {
                                              const mpolynomial<R>& b)
   {
     static_cast<void>(a + b); // the same ring, variables and order
+    if (!a.is_zero() && !b.is_zero()) {
+      // The monomial contents first, so that the degrees left are those of the terms' spread: gcd(x^(10^9), x) is x
+      // at once, where the methods below would pay for each power.
+      const std::vector<std::uint64_t> ma       {detail::monomial_content(a)};
+      const std::vector<std::uint64_t> mb       {detail::monomial_content(b)};
+      std::vector<std::uint64_t>       common   (ma.size(), 0);
+      bool                             factored {false};
+      for (std::size_t v {0}; v < ma.size(); ++v) {
+        common[v] = std::min(ma[v], mb[v]);
+        factored  = factored || ma[v] != 0 || mb[v] != 0;
+      }
+      if (factored) {
+        const mpolynomial<R> monomial {mpolynomial<R>::from_terms(a.variables(),
+                                                                  {{.exponents = std::move(common), .coefficient = a.one()}},
+                                                                  a.context(), a.order())};
+        return gcd(detail::without_monomial(a, ma), detail::without_monomial(b, mb)) * monomial;
+      }
+    }
     if constexpr (std::same_as<R, integer>) {
       return detail::integer_gcd(a, b, detail::default_gcd_strategy);
     }

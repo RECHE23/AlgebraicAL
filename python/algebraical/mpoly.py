@@ -2,8 +2,10 @@
 
 A polynomial is a ``dict`` from exponent tuples, one exponent per variable, to nonzero coefficients:
 ``{(2, 0): 3, (0, 1): -1}`` is ``3·x1² − x2`` (the form of SymPy's ``Poly.as_dict()``). Coefficients are ``int`` or
-``Fraction``; a ``Fraction`` anywhere puts the call over the rationals, and ``modulus=n`` over the residues modulo ``n``
-(results then in ``[0, n)``). The empty ``dict`` is zero. Results drop zero coefficients.
+``Fraction``; the call is over the rationals when a coefficient is not an integer (an integral ``Fraction`` such as
+``Fraction(3)`` counts as the integer 3), and with ``modulus=n`` over the residues modulo ``n`` (results then in
+``[0, n)``). The empty ``dict`` is zero, in any number of variables. Results drop zero coefficients. Exponents run to
+2^63 − 1: a larger one, given or met in a result, raises ``OverflowError`` in every function.
 
 Example::
 
@@ -164,6 +166,9 @@ def power(a: Mapping[tuple[int, ...], Coefficient], e: SupportsIndex,
           modulus: Optional[SupportsIndex] = None) -> Polynomial:
     """Return ``a^e`` (1 for ``e = 0``, in ``a``'s variables).
 
+    ``power({}, 0)`` is ``{(): 1}``, in no variable, since nothing tells how many zero has: it does not mix with
+    polynomials in variables.
+
     Raises:
         ValueError: ``e`` is negative, or the exponent tuples are not valid.
     """
@@ -176,13 +181,15 @@ def power(a: Mapping[tuple[int, ...], Coefficient], e: SupportsIndex,
 
 def derivative(a: Mapping[tuple[int, ...], Coefficient], variable: SupportsIndex,
                modulus: Optional[SupportsIndex] = None) -> Polynomial:
-    """Return the derivative of ``a`` in the variable ``variable``, from 0.
+    """Return the derivative of ``a`` in the variable ``variable``, from 0: ``{}`` for zero, whatever the variable.
 
     Raises:
-        ValueError: there is no such variable, or the exponent tuples are not valid.
+        ValueError: there is no such variable (a negative one, or past ``a``'s), or the exponent tuples are not valid.
     """
     ring = _Ring((a,), modulus)
     index = operator.index(variable)
+    if not a and index >= 0:  # zero has every number of variables
+        return {}
     if not 0 <= index < ring.variables:
         raise ValueError("mpoly.derivative: no such variable")
     return ring.polynomial(_algebraical.mpoly_derivative(ring.kind, ring.modulus, ring.variables, ring.inputs[0], index))

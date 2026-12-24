@@ -116,6 +116,14 @@ namespace {
     EXPECT(!divide_if_exact((x * y) + z, x).has_value() && !divide_if_exact(x, x * y).has_value());
     // The dividend spent while products are pending: x² = (x + 1)(x − 1) + 1.
     EXPECT(!divide_if_exact(x * x, x + one).has_value());
+    // A quotient term past the dividend's degree in a variable: over an integral domain x + y^(2^63 − 1) does not
+    // divide xy, said before a pending product passes the exponents' limit (over Z/nZ degrees need not add).
+    if constexpr (!algebraical::residue_ring<R>) {
+      const std::vector<std::uint64_t> top   {0, (std::uint64_t {1} << 63U) - 1, 0};
+      const mpolynomial<R>             far_y {mpolynomial<R>::from_terms(3, {{.exponents = top, .coefficient = one.leading_coefficient()}},
+                                                                         r.context, r.order)};
+      EXPECT(!divide_if_exact(x * y, x + far_y).has_value() && !divide_if_exact(x * y, far_y + x).has_value());
+    }
     EXPECT_THROWS(static_cast<void>(divide_if_exact(a, r.zero())), algebraical::division_by_zero);
     EXPECT_THROWS(static_cast<void>(divide_if_exact(a, mpolynomial<R>::variable(0, 2, r.context, r.order))),
                   std::domain_error);
@@ -204,6 +212,61 @@ TEST(poly_multivariate_gcd)
   EXPECT(!algebraical::detail::heuristic_gcd(u, v, one_point).has_value() && algebraical::detail::integer_gcd(u, v, one_point) == gcd(u, v));
   // The shape must agree.
   EXPECT_THROWS(static_cast<void>(gcd(x, P::variable(0, 2))), std::domain_error);
+}
+
+TEST(poly_multivariate_gcd_far_roots)
+{
+  const gcd_function<integer> z_gcd {[](const P& a, const P& b) { return gcd(a, b); }};
+  // A common root ξ/2 away: (z − c)(2z + 1) and (z − c)(2z − 1), whose least point ξ was once exactly 2c, so that the
+  // missing factor read back as a content and the heuristic answered 1. In one, two and three variables, each order.
+  for (const monomial_order order : orders) {
+    const ring3<integer> r {.context = {}, .order = order};
+    const P              x {r.x(0)};
+    const P              y {r.x(1)};
+    const P              z {r.x(2)};
+    for (const std::int64_t c : {std::int64_t {9752}, std::int64_t {10000}, std::int64_t {20000}, std::int64_t {29999}}) {
+      const P k {z - r.c(c)};
+      for (const P& other : {r.c(1), y + r.c(1), (x * y) - r.c(2)}) {
+        const P                a {k * ((z * r.c(2)) + r.c(1)) * other};
+        const P                b {k * ((z * r.c(2)) - r.c(1)) * other};
+        const std::optional<P> h {algebraical::detail::heuristic_gcd(a, b, only_heuristic)};
+        EXPECT(!h.has_value() || *h == gcd(a, b));
+        EXPECT(algebraical::detail::integer_gcd(a, b, only_heuristic) == gcd(a, b) && divide_if_exact(gcd(a, b), k).has_value());
+        EXPECT(is_gcd(gcd(a, b), a, b, z_gcd));
+      }
+      const ring3<rational> q  {.context = {}, .order = order};
+      const auto            kq {q.x(2) - q.c(c)};
+      EXPECT(gcd(kq * ((q.x(2) * q.c(2)) + q.c(1)), kq * ((q.x(2) * q.c(2)) - q.c(1))) == kq);
+    }
+  }
+}
+
+TEST(poly_multivariate_gcd_high_degrees)
+{
+  // The monomial contents come out first, and the remainder sequence visits only the powers present: x^(10^9) costs
+  // as little as x.
+  const std::uint64_t billion {1000000000};
+  for (const monomial_order order : orders) {
+    const ring3<integer> r          {.context = {}, .order = order};
+    const P              x          {r.x(0)};
+    const P              y          {r.x(1)};
+    const P              high       {P::from_integers(3, {{.exponents = {billion, 0, 0}, .coefficient = integer {1}}}, {}, order)};
+    EXPECT(gcd(high, x) == x && gcd(high * y + (x * x), x * x * y) == x * x && gcd(high - x, x * x) == x);
+    const ring3<zmod>         f     {.context = integer {7}, .order = order};
+    const mpolynomial<zmod>   fx    {f.x(0)};
+    const mpolynomial<zmod>   fhigh {mpolynomial<zmod>::from_integers(3, {{.exponents = {billion, 0, 0}, .coefficient = integer {1}}},
+                                                                      integer {7}, order)};
+    EXPECT(gcd(fhigh, fx) == fx && gcd(fhigh * f.x(1) + fx, fx * f.x(1)) == fx);
+    EXPECT(gcd(pow(fx, 1000) - f.c(1), fx - f.c(1)) == fx - f.c(1));
+    const ring3<rational>       q     {.context = {}, .order = order};
+    const mpolynomial<rational> qhigh {mpolynomial<rational>::from_terms(
+                                         3, {{.exponents = {billion, 0, 0}, .coefficient = rational {1, 2}}}, {}, order)};
+    EXPECT(gcd(qhigh, q.x(0) * q.c(3)) == q.x(0));
+  }
+  // The dense coefficients cannot hold one entry per power up to 2^63 − 1.
+  const P top {P::from_integers(1, {{.exponents = {(std::uint64_t {1} << 63U) - 1}, .coefficient = integer {1}}})};
+  EXPECT_THROWS(static_cast<void>(top.coefficients_in(0)), std::length_error);
+  EXPECT(P {1}.coefficients_in(0).empty());
 }
 
 TEST(poly_multivariate_modular_gcd)

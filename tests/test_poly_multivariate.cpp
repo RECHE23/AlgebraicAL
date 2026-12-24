@@ -132,12 +132,15 @@ TEST(poly_multivariate_orders)
 
 TEST(poly_multivariate_arithmetic)
 {
-  const P x {x_(0)};
-  const P y {x_(1)};
-  const P z {x_(2)};
-  const P a {pow(x + (integer {2} *y) - constant(1), 4)};
-  const P b {pow(y - z + (integer {3} *x), 3)};
-  const P c {pow(x + y + z + constant(1), 5)};
+  const P x    {x_(0)};
+  const P y    {x_(1)};
+  const P z    {x_(2)};
+  const P a    {pow(x + (integer {2} *y) - constant(1), 4)};
+  const P b    {pow(y - z + (integer {3} *x), 3)};
+  const P c    {pow(x + y + z + constant(1), 5)};
+  P       copy {x};
+  copy = b; // a copy assignment
+  EXPECT(copy == b && copy.term_count() == b.term_count());
   EXPECT(a * b == b * a && a * (b + c) == (a * b) + (a * c) && (a - a).is_zero() && c.term_count() == 56);
   // Against evaluation at a few points.
   for (const std::int64_t t : {-3, 0, 2, 7}) {

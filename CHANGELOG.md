@@ -27,6 +27,19 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   meet take twice the bits. Two conjugate pairs 10^−65 apart at 8 bits took 17 s, their points stuck on the real axis:
   a point whose disk meets the axis now starts the next precision half a radius off it (0.07 s). The order is
   documented as that of the midpoints (roots of equal real part in no particular order).
+- **Multivariate GCDs and divisions** (unreleased before 2026.12.14, which shipped them). The heuristic GCD could
+  return a proper divisor of the GCD: its least point `ξ` could equal twice a common root (`(x − 10000)(2x ± 1)` gave
+  1); the bound is now `2⌊‖f‖/|lc f|⌋ + 4`, past twice a Cauchy bound. The GCD cost memory and time in proportion to
+  the degree (`gcd(x^(10^9), x)` modulo 7 ran out of memory): the monomial contents come out first, and the remainder
+  sequence and the contents visit only the powers present (`gcd(x^100000 − 1, x − 1)` modulo 7 in 0.4 s).
+  `coefficients_in` computes its size in 64 bits and throws `std::length_error` past what a vector holds.
+  `divide_if_exact` over Z and Q answers "does not divide" (`x + y^(2^63−1)` and `xy`) instead of throwing
+  `std::overflow_error`, as soon as a quotient term is too high in a variable. `p *= p.leading_coefficient()`
+  multiplied the later coefficients by the changed first one; the scalar is now copied. A variable modulo 1 was not
+  zero. `mpoly.derivative({}, i)` raised; zero now has every number of variables. The exponent limit is documented as
+  2^63 − 1 (it said 2^64 − 1), with the `std::overflow_error` of `from_terms`, `from_integers` and, over `Z/nZ`,
+  `divide_if_exact`; `mpoly`'s docstrings mention `OverflowError`, and say that an integral `Fraction` counts as an
+  integer, as the code has it.
 
 ## 2026.12.14 — 2026-12-24
 
