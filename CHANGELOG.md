@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.14 — 2026-12-24
+
 ### Added
 
 - **Polynomials in several variables**: `mpolynomial<R>`, sparse over the integers, the rationals and the residues,
