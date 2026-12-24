@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 #include <algebraical/core/error.hpp>
 #include <algebraical/field/zmod.hpp>
@@ -119,7 +121,14 @@ namespace {
                   std::domain_error);
   }
 
-  constexpr monomial_order orders[] {monomial_order::lex, monomial_order::grlex, monomial_order::grevlex};
+  using algebraical::detail::gcd_strategy;
+  constexpr gcd_strategy only_prs       {.first_prime       = 0, .tries = 0};
+  constexpr gcd_strategy only_heuristic {.first_prime       = 0, .tries = algebraical::detail::heuristic_tries};
+  constexpr gcd_strategy one_point      {.first_prime       = 0, .tries = 1};
+  // Primes from 1097 down to 1009: points and primes are often unlucky, and the primes run out.
+  constexpr gcd_strategy small_primes   {.first_prime = 1101, .tries = 0};
+
+  constexpr monomial_order orders[]     {monomial_order::lex, monomial_order::grlex, monomial_order::grevlex};
 } // namespace
 
 TEST(poly_multivariate_division)
@@ -155,13 +164,19 @@ TEST(poly_multivariate_content)
 TEST(poly_multivariate_gcd)
 {
   const gcd_function<integer>  z_gcd {[](const P& a, const P& b) { return gcd(a, b); }};
-  const gcd_function<integer>  prs {[](const P& a, const P& b) { return algebraical::detail::integer_gcd(a, b, 0); }};
+  const gcd_function<integer>  prs {[](const P& a, const P& b) { return algebraical::detail::integer_gcd(a, b, only_prs); }};
+  const gcd_function<integer>  heuristic {
+    [](const P& a, const P& b) { return algebraical::detail::integer_gcd(a, b, only_heuristic); }};
+  const gcd_function<integer> small {
+    [](const P& a, const P& b) { return algebraical::detail::integer_gcd(a, b, small_primes); }};
   const gcd_function<rational> q_gcd {
     [](const mpolynomial<rational>& a, const mpolynomial<rational>& b) { return gcd(a, b); }};
   const gcd_function<zmod> f_gcd {[](const mpolynomial<zmod>& a, const mpolynomial<zmod>& b) { return gcd(a, b); }};
   for (const monomial_order order : orders) {
     check_gcds(ring3<integer> {.context  = {}, .order = order}, z_gcd);
     check_gcds(ring3<integer> {.context  = {}, .order = order}, prs);
+    check_gcds(ring3<integer> {.context  = {}, .order = order}, heuristic);
+    check_gcds(ring3<integer> {.context  = {}, .order = order}, small);
     check_gcds(ring3<rational> {.context = {}, .order = order}, q_gcd);
     check_gcds(ring3<zmod> {.context     = integer {7}, .order = order}, f_gcd);
   }
@@ -169,7 +184,7 @@ TEST(poly_multivariate_gcd)
   const ring3<integer> r {.context = {}, .order = monomial_order::lex};
   const P              x {r.x(0)};
   EXPECT(gcd(x * r.c(-6) - r.c(6), x * r.c(4) + r.c(4)) == x * r.c(2) + r.c(2));
-  EXPECT(algebraical::detail::integer_gcd(x * r.c(-6) - r.c(6), x * r.c(4) + r.c(4), 0) == x * r.c(2) + r.c(2));
+  EXPECT(algebraical::detail::integer_gcd(x * r.c(-6) - r.c(6), x * r.c(4) + r.c(4), only_prs) == x * r.c(2) + r.c(2));
   const ring3<rational>       q    {.context = {}, .order = monomial_order::grlex};
   const mpolynomial<rational> half {mpolynomial<rational>::constant(rational {1, 2}, 3, monomial_order::grlex)};
   EXPECT(gcd(q.x(0) * half + q.c(1), q.x(0) * q.c(3) + q.c(6)) == q.x(0) + q.c(2));
@@ -179,12 +194,97 @@ TEST(poly_multivariate_gcd)
   const P x31 {x - r.c(31)};
   const P x1  {x + r.c(1)};
   EXPECT(gcd(x31, x1).is_constant() && gcd(x1, x31).is_constant());
+  EXPECT(!algebraical::detail::heuristic_gcd(x31, x1, one_point).has_value() &&
+         !algebraical::detail::heuristic_gcd(x1, x31, one_point).has_value());
   const P f   {P::from_univariate(polynomial<integer> {3, -3, -6}, 0, 3)};
   const P g   {P::from_univariate(polynomial<integer> {-9, 3, 4}, 0, 3)};
   const P u   {P::from_univariate(polynomial<integer> {9, -3}, 0, 3)};
   const P v   {P::from_univariate(polynomial<integer> {5, -4, 7, -8}, 0, 3)};
-  EXPECT(!algebraical::detail::heuristic_gcd(f, g, 1).has_value() && algebraical::detail::integer_gcd(f, g, 1) == gcd(f, g));
-  EXPECT(!algebraical::detail::heuristic_gcd(u, v, 1).has_value() && algebraical::detail::integer_gcd(u, v, 1) == gcd(u, v));
+  EXPECT(!algebraical::detail::heuristic_gcd(f, g, one_point).has_value() && algebraical::detail::integer_gcd(f, g, one_point) == gcd(f, g));
+  EXPECT(!algebraical::detail::heuristic_gcd(u, v, one_point).has_value() && algebraical::detail::integer_gcd(u, v, one_point) == gcd(u, v));
   // The shape must agree.
   EXPECT_THROWS(static_cast<void>(gcd(x, P::variable(0, 2))), std::domain_error);
+}
+
+TEST(poly_multivariate_modular_gcd)
+{
+  namespace d = algebraical::detail;
+  using algebraical::limb;
+  using modulus = algebraical::ntheory::detail::modulus64;
+  const ring3<integer> r {.context = {}, .order = monomial_order::lex};
+  const P              x {r.x(0)};
+  const P              y {r.x(1)};
+  const P              z {r.x(2)};
+  const P              one {r.c(1)};
+  const P              two {r.c(2)};
+  const modulus        five {5};
+  const d::word_mpoly  unit {d::word_image(one, 5)};
+  const std::size_t    y_only[] {1};
+  const std::size_t    y_and_z[] {1, 2};
+  const auto           zippel = [&](const P& f, const P& g, std::span<const std::size_t> params) {
+                                  d::point_source points {};
+                                  return d::zippel_gcd(d::word_image(f, 5), d::word_image(g, 5), unit, 0, params, points, five);
+                                };
+  // Modulo 5, y^4 − 1 vanishes at every nonzero point: a leading coefficient of either that does, at the last
+  // parameter or the one before; five points in y wanted, four nonzero residues to draw.
+  const P vanishing {pow(y, 4) - one};
+  EXPECT(!zippel((vanishing * x) + y, x + one, y_only).has_value());
+  EXPECT(!zippel(x + one, (vanishing * x) + y, y_only).has_value());
+  EXPECT(!zippel((vanishing * x) + z, x + one, y_and_z).has_value());
+  const P quartic {x + pow(y, 4) + one};
+  EXPECT(!zippel(quartic * x, quartic * (x + one), y_only).has_value());
+  EXPECT(zippel((x + y) * (x + one), (x + y) * (x + two), y_only).has_value());
+  // The image from a skeleton: y and y^5 alike at every point; a leading coefficient vanishing at β^s; a GCD of
+  // another degree; a degree in x the skeleton lacks; one it lacks rightly.
+  const auto image = [&](const P& f, const P& g, const P& skeleton) {
+                       d::point_source points {};
+                       return d::sparse_image(d::word_image(f, 5), d::word_image(g, 5), unit, 0, y_only, d::word_image(skeleton, 5),
+                                              points, five);
+                     };
+  EXPECT(!image(x + one, x + one, x + y + pow(y, 5)).has_value());
+  EXPECT(!image((vanishing * x) + y, x + one, x + one).has_value());
+  EXPECT(!image(x + one, (vanishing * x) + y, x + one).has_value());
+  EXPECT(!image(x + one, x + one, (x * x) + one).has_value());
+  const P cubic                {(x * x) + x + one};
+  EXPECT(!image(cubic * (x + two), cubic * (x + r.c(3)), (x * x) + one).has_value());
+  const P                 gap  {(x * x) + one};
+  const std::vector<limb> ones {1, 1};
+  EXPECT(image(gap * (x + two), gap * (x + r.c(3)), gap) == std::optional {ones});
+  // Modulo 1009: a skeleton without the parameter's monomial fails the check equation.
+  const modulus     big    {1009};
+  d::point_source   points {};
+  const P           shared {x + y + one};
+  EXPECT(!d::sparse_image(d::word_image(shared * (x + two), 1009), d::word_image(shared * (x + r.c(3)), 1009),
+                          d::word_image(one, 1009), 0, y_only, d::word_image(x + one, 1009), points, big)
+         .has_value());
+  // An unlucky first point: at y = α_0, x + y and x + 2y − α_0 agree, so the skeleton has degree 2 in x.
+  d::point_source   probe {};
+  const auto        alpha {static_cast<std::int64_t>(probe.draw(1009))};
+  d::point_source   fresh {};
+  EXPECT(!d::zippel_gcd(d::word_image((x + one) * (x + y), 1009),
+                        d::word_image((x + one) * (x + (y * two) - r.c(alpha)), 1009), d::word_image(one, 1009), 0,
+                        y_only, fresh, big)
+         .has_value());
+  // Terms whose sum vanishes, a coefficient that does.
+  d::word_mpoly       terms {2};
+  const std::uint64_t e[]   {1, 0};
+  terms.push(e, 2);
+  terms.push(e, 3);
+  EXPECT(d::word_combine(terms, 5).size() == 0 && d::word_image((r.c(5) * x) + one, 5).size() == 1);
+  // Over the integers with the primes from 1097 down: a leading coefficient vanishing modulo 1097 (of either);
+  // unlucky primes, 1093 after a lucky one and 1097 before, and 1097 dropping a term; a balanced value that repeats
+  // wrongly (1 + 1097 · 1093 is 1 modulo both), the candidate dividing either; coefficients past the primes'
+  // product; a leading coefficient vanishing at every point modulo 1097.
+  const auto small_gcd = [](const P& a, const P& b) { return d::integer_gcd(a, b, small_primes); };
+  const P    lead {((x * r.c(1097)) + one) * (x + one)};
+  EXPECT(small_gcd(lead, (x + one) * (x + two)) == x + one && small_gcd((x + one) * (x + two), lead) == x + one);
+  EXPECT(small_gcd((x + one) * (x + two), (x + one) * (x + r.c(1095))) == x + one);
+  EXPECT(small_gcd((x + one) * (x + two), (x + one) * (x + r.c(1099))) == x + one);
+  const P dropped {x + (y * r.c(1097)) + one};
+  EXPECT(small_gcd(dropped * (x + two), dropped * (x + r.c(3))) == dropped);
+  const P wide    {x + r.c(1199022)};
+  EXPECT(small_gcd(wide * (x + one), wide * (x + two)) == wide && small_gcd(wide * (x + two), wide * (x + one)) == wide);
+  const P huge    {x + P::constant(integer {1} << 200U, 3)};
+  EXPECT(small_gcd(huge * (x + one), huge * (x + two)) == huge);
+  EXPECT(small_gcd((pow(y, 1096) - one) * x + y, x + one) == one);
 }

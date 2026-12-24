@@ -337,15 +337,31 @@ products with SymPy's, term by term in each order, over Z, Q and residues, dense
 Exact division (`divide_if_exact`) is Monagan and Pearce's heap division: the quotient's terms come in order, each the
 current term (the dividend's next, less the pending products `b_i·q_j`, one per quotient term in the heap) divided by
 the divisor's leading term; since the remainder of a division by one polynomial is unique, the division is exact only
-if no term is left over, and it stops at the first. The GCD (`poly/multivariate_gcd.hpp`) is, over the integers,
-the heuristic GCD of Char, Geddes and Gonnet, as SymPy's default: the last variable evaluated at a large integer `ξ`,
-the GCD of the values taken in one variable fewer, the result read back from its balanced digits in base `ξ` and
-kept only if it divides both polynomials, at up to six points `ξ`; the values' GCD is itself the full GCD, so only the
-top level can fail, and then the primitive polynomial remainder sequence in the first variable answers, the contents
-in it (polynomials in the others) by GCDs in fewer variables. Over Q the GCD is the integer multiples' made monic,
-over `Z/pZ` the remainder sequence's. Two products `f·u`, `f·w` of 3 060 terms in four variables, `f` of degree 8:
-0.62 s against SymPy's 2.4 s. The next step is Zippel's sparse modular GCD, which the heuristic's bound on the
-values' size limits less.
+if no term is left over, and it stops at the first.
+
+The GCD over the integers (`poly/multivariate_gcd.hpp`) takes a monomial's directly, then tries Zippel's sparse
+modular method. The contents in the main variable `x_v` (the first that occurs) come out, their GCD a factor of the
+answer, and `γ`, the GCD of the leading coefficients in `x_v`, fixes the scale: the GCD `h` is known modulo a prime
+only up to a unit of `Z_p(params)`, but `H = γ/lc(h)·h` is a polynomial whose every image is the monic univariate GCD
+in `x_v` times `γ` at that point, so its coefficients can be interpolated one by one (Monagan's LINZIP avoids the cost
+of `γ` when `lc(h)` is smaller; not yet here). Modulo each prime below `2^62`, the last parameter is put at a point
+and the image found recursively gives the skeleton, the monomials of `H` in the other variables; at as many more
+points as the degree bound in that parameter (`min(deg f, deg g) + deg γ`), the skeleton's coefficients come from
+univariate GCDs at the powers `β, β², …` of one point for the other parameters, each term's value multiplied at each
+step by its monomial's value at `β`, one transposed Vandermonde system per degree in `x_v` solved in `O(t²)` and
+checked by one more equation; then Newton's interpolation in the parameter. A leading coefficient vanishing at a point,
+two skeleton monomials alike at `β`, a degree or a term the skeleton does not expect, or a failed check gives the
+prime up. Across primes, Garner's CRT combines images of equal degree and monomials (a smaller degree starts afresh, a
+larger one is skipped), and once the balanced value repeats or is well below the moduli, its primitive part in `x_v`
+is kept if it divides both. The points come from SplitMix64, the same on every run; the tests take primes from 1097
+down, where unlucky primes are easy to build, and drive each failure modulo 5, where `y⁴ − 1` vanishes at every
+point and `y⁵` equals `y`. Past the primes
+(never at `2^62`) the heuristic GCD of Char, Geddes and Gonnet answers (the last variable at a large integer `ξ`, the
+values' GCD read back from balanced digits in base `ξ`), then the primitive polynomial remainder sequence. Over Q the
+GCD is the integer multiples' made monic, over `Z/pZ` the remainder sequence's. Two products `f·u`, `f·w` of 3 060
+terms in four variables, `f` of degree 8: 0.20 s against SymPy's 2.4 s (the heuristic GCD alone, 0.62 s); two sparse
+products of 12 terms in six variables of degree up to 55: 2 ms against SymPy's 8.5 s (the heuristic alone, 4.8 s,
+its integers growing with each variable evaluated).
 
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;

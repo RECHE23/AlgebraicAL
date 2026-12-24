@@ -3,12 +3,13 @@
  * \brief The GCD of two \ref algebraical::mpolynomial "polynomials in several variables" over the integers, the
  *        rationals or a prime field, and the content and primitive part over the integers.
  *
- *        Its one key idea: over the integers, the heuristic GCD of Char, Geddes and Gonnet (SymPy's default) maps
- *        the problem to integers, a variable at a time evaluated at a large integer `ξ`, and reads the GCD back from
- *        the integer GCD's balanced digits in base `ξ`; a candidate is kept only when it divides both polynomials
- *        exactly, so the answer is never wrong, only sometimes not found. Then, as over the fields, the primitive
- *        polynomial remainder sequence in one variable, the others in the coefficients, whose contents are GCDs in
- *        fewer variables.
+ *        Its one key idea: over the integers, Zippel's sparse modular method. Modulo a word prime, the GCD scaled
+ *        so that its leading coefficient in the main variable is `γ`, the GCD of both leading coefficients, has
+ *        images that are known exactly (the monic univariate GCD times `γ`), so it is interpolated one parameter at
+ *        a time: the first image gives its monomials, and every later one is a small linear system (transposed
+ *        Vandermonde) at powers of one point; the primes then combine by the Chinese remainder theorem, and the
+ *        result is kept only if it divides both. Past the primes the heuristic GCD of Char, Geddes and Gonnet, then
+ *        the primitive polynomial remainder sequence.
  */
 #ifndef ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
 #define ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
@@ -17,14 +18,20 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
+#include "../ntheory/multimodular.hpp"
+#include "../ntheory/primes.hpp"
 #include "../rational/value.hpp"
+#include "modular.hpp"
 #include "multivariate.hpp"
 
 namespace algebraical {
@@ -269,46 +276,57 @@ namespace algebraical {
     //! \brief The number of evaluation points the heuristic GCD tries before it gives up.
     inline constexpr int heuristic_tries {6};
 
+    //! \brief The bound at or below which the modular GCD takes no more primes (\ref
+    //!        algebraical::detail::word_prime_below "word_prime_below" needs one above 1000; the last prime is 1009).
+    inline constexpr limb modular_floor {1010};
+
+    //! \brief The draws of an evaluation point the modular GCD makes before it gives the prime up.
+    inline constexpr int point_tries {16};
+
+    //! \brief The methods the GCD over the integers tries, in turn, before the primitive remainder sequence.
+    struct gcd_strategy
+    {
+      limb first_prime; //!< The odd bound below which the modular GCD takes its primes, 0 for none.
+      int  tries;       //!< The heuristic GCD's number of points, 0 for none.
+    };
+
+    //! \brief The strategy of \ref algebraical::gcd "gcd": primes below `2^62`, then six heuristic points.
+    inline constexpr gcd_strategy default_gcd_strategy {.first_prime = word_prime_start + 1, .tries = heuristic_tries};
+
     [[nodiscard]] constexpr mpolynomial<integer> integer_gcd(const mpolynomial<integer>& a,
                                                              const mpolynomial<integer>& b,
-                                                             int                         tries);
+                                                             const gcd_strategy&         strategy);
 
     /*!
      * \brief The heuristic GCD of Char, Geddes and Gonnet over the integers: the last variable that occurs evaluated
      *        at `ξ`, the GCD of the values (in one variable fewer), read back by \ref interpolate, its primitive part
-     *        kept when it divides both polynomials; at `tries` points `ξ`, each larger, as SymPy chooses them.
-     * \param[in] a,b The polynomials, nonzero. \param[in] tries The number of points.
+     *        kept when it divides both polynomials; at `strategy.tries` points `ξ`, each larger, as SymPy chooses them.
+     * \param[in] a,b The polynomials, neither a monomial. \param[in] strategy The methods, for the values' GCD too.
      * \return Their GCD, or nothing when no point succeeded.
      */
     [[nodiscard]] constexpr std::optional<mpolynomial<integer>> heuristic_gcd(const mpolynomial<integer>& a,
                                                                               const mpolynomial<integer>& b,
-                                                                              int                         tries)
+                                                                              const gcd_strategy&         strategy)
     {
-      std::size_t v {a.variables()};
-      for (std::size_t w {a.variables()}; w > 0; --w) {
-        if (a.degree(w - 1) > 0 || b.degree(w - 1) > 0) {
-          v = w - 1;
-          break;
-        }
+      std::size_t v {a.variables() - 1};
+      while (a.degree(v) == 0 && b.degree(v) == 0) {
+        --v;
       }
-      const integer common {gcd(content(a), content(b))};
-      if (v == a.variables()) {
-        return mpolynomial<integer>::constant(common, a.variables(), a.order());
-      }
-      const mpolynomial<integer> f     {primitive_part(a)};
-      const mpolynomial<integer> g     {primitive_part(b)};
-      const integer              fn    {max_norm(f)};
-      const integer              gn    {max_norm(g)};
-      const integer              bound {(std::min(fn, gn) << 1U) + integer {29}};
+      const integer              common {gcd(content(a), content(b))};
+      const mpolynomial<integer> f      {primitive_part(a)};
+      const mpolynomial<integer> g      {primitive_part(b)};
+      const integer              fn     {max_norm(f)};
+      const integer              gn     {max_norm(g)};
+      const integer              bound  {(std::min(fn, gn) << 1U) + integer {29}};
       // Twice a Cauchy bound on the roots of one of them, so that ξ is not a root of both.
-      const integer least              {(std::min(fn / abs(f.leading_coefficient()), gn / abs(g.leading_coefficient())) << 1U) +
-                                        integer {2}};
-      integer       xi                 {std::max(std::min(bound, integer {99} *isqrt(bound)), least)};
-      for (int attempt {0}; attempt < tries; ++attempt) {
+      const integer least               {(std::min(fn / abs(f.leading_coefficient()), gn / abs(g.leading_coefficient())) << 1U) +
+                                         integer {2}};
+      integer       xi                  {std::max(std::min(bound, integer {99} *isqrt(bound)), least)};
+      for (int attempt {0}; attempt < strategy.tries; ++attempt) {
         const mpolynomial<integer> fx {f.substitute(v, xi)};
         const mpolynomial<integer> gx {g.substitute(v, xi)};
         if (!fx.is_zero() && !gx.is_zero()) {
-          const mpolynomial<integer> h {primitive_part(interpolate(integer_gcd(fx, gx, tries), xi, v))};
+          const mpolynomial<integer> h {primitive_part(interpolate(integer_gcd(fx, gx, strategy), xi, v))};
           if (divide_if_exact(f, h).has_value() && divide_if_exact(g, h).has_value()) {
             return h * common;
           }
@@ -318,18 +336,645 @@ namespace algebraical {
       return std::nullopt;
     }
 
+    //! \brief `a + b mod p`. \param[in] a,b Residues. \param[in] p The modulus, below `2^63`. \return It.
+    [[nodiscard]] constexpr limb add_mod(limb a,
+                                         limb b,
+                                         limb p) noexcept
+    {
+      const limb sum {a + b};
+      return sum >= p ? sum - p : sum;
+    }
+
+    //! \brief `a^e mod p` by squaring. \param[in] a A residue. \param[in] e The exponent.
+    //! \param[in] modulus The prime. \return It.
+    [[nodiscard]] constexpr limb word_power(limb                              a,
+                                            std::uint64_t                     e,
+                                            const ntheory::detail::modulus64& modulus) noexcept
+    {
+      limb out {1};
+      while (e != 0) {
+        if ((e & 1U) != 0) {
+          out = modulus.mul(out, a);
+        }
+        a   = modulus.mul(a, a);
+        e >>= 1U;
+      }
+      return out;
+    }
+
+    //! \brief A polynomial modulo a word prime, sparse: `n` exponents per term, the monomials distinct, their order
+    //!        that of the function that made it.
+    struct word_mpoly
+    {
+      std::size_t                n {0};        //!< The number of variables.
+      std::vector<std::uint64_t> exponents;    //!< `n` per term.
+      std::vector<limb>          coefficients; //!< One per term, nonzero.
+
+      //! \brief Zero. \param[in] variables The number of variables.
+      constexpr explicit word_mpoly(std::size_t variables) :
+        n {variables}
+      {}
+
+      //! \brief The number of terms. \return It.
+      [[nodiscard]] constexpr std::size_t size() const noexcept
+      {
+        return coefficients.size();
+      }
+
+      //! \brief A term's monomial. \param[in] k The term. \return Its exponents.
+      [[nodiscard]] constexpr std::span<const std::uint64_t> monomial(std::size_t k) const
+      {
+        return std::span<const std::uint64_t> {exponents}.subspan(k * n, n);
+      }
+
+      //! \brief A term appended. \param[in] e Its exponents. \param[in] c Its coefficient.
+      constexpr void push(std::span<const std::uint64_t> e,
+                          limb                           c)
+      {
+        exponents.insert(exponents.end(), e.begin(), e.end());
+        coefficients.push_back(c);
+      }
+
+      //! \brief The degree in a variable, 0 for zero. \param[in] v The variable. \return It.
+      [[nodiscard]] constexpr std::uint64_t degree(std::size_t v) const
+      {
+        std::uint64_t out {0};
+        for (std::size_t k {0}; k < size(); ++k) {
+          out = std::max(out, exponents[(k * n) + v]);
+        }
+        return out;
+      }
+    };
+
+    //! \brief An integer polynomial modulo a prime, its zero terms dropped. \param[in] f The polynomial.
+    //! \param[in] p The prime. \return The image, in `f`'s order.
+    [[nodiscard]] constexpr word_mpoly word_image(const mpolynomial<integer>& f,
+                                                  limb                        p)
+    {
+      word_mpoly out {f.variables()};
+      for (std::size_t k {0}; k < f.term_count(); ++k) {
+        const limb c {word_residue(f.coefficient(k), p)};
+        if (c != 0) {
+          out.push(f.exponents(k), c);
+        }
+      }
+      return out;
+    }
+
+    //! \brief Terms with equal monomials added, in lexicographic order, the zero sums dropped.
+    //! \param[in] f The terms. \param[in] p The prime. \return The polynomial.
+    [[nodiscard]] constexpr word_mpoly word_combine(const word_mpoly& f,
+                                                    limb              p)
+    {
+      std::vector<std::size_t> order(f.size());
+      std::iota(order.begin(), order.end(), std::size_t {0});
+      std::ranges::sort(order, [&f](std::size_t i, std::size_t j) {
+                          return std::ranges::lexicographical_compare(f.monomial(i), f.monomial(j));
+                        });
+      word_mpoly sums {f.n};
+      for (const std::size_t k : order) {
+        if (sums.size() > 0 && std::ranges::equal(sums.monomial(sums.size() - 1), f.monomial(k))) {
+          sums.coefficients.back() = add_mod(sums.coefficients.back(), f.coefficients[k], p);
+        }
+        else {
+          sums.push(f.monomial(k), f.coefficients[k]);
+        }
+      }
+      word_mpoly out {f.n};
+      for (std::size_t k {0}; k < sums.size(); ++k) {
+        if (sums.coefficients[k] != 0) {
+          out.push(sums.monomial(k), sums.coefficients[k]);
+        }
+      }
+      return out;
+    }
+
+    //! \brief A polynomial modulo a prime with a value put for one variable. \param[in] f The polynomial.
+    //! \param[in] y The variable. \param[in] alpha The value. \param[in] modulus The prime. \return It, combined.
+    [[nodiscard]] constexpr word_mpoly word_substitute(const word_mpoly&                 f,
+                                                       std::size_t                       y,
+                                                       limb                              alpha,
+                                                       const ntheory::detail::modulus64& modulus)
+    {
+      word_mpoly                 moved {f.n};
+      std::vector<std::uint64_t> e(f.n);
+      for (std::size_t k {0}; k < f.size(); ++k) {
+        std::ranges::copy(f.monomial(k), e.begin());
+        const limb c {modulus.mul(f.coefficients[k], word_power(alpha, e[y], modulus))};
+        e[y] = 0;
+        moved.push(e, c);
+      }
+      return word_combine(moved, modulus.value);
+    }
+
     /*!
-     * \brief The GCD over the integers: the heuristic GCD at up to `tries` points, then the primitive remainder
-     *        sequence.
-     * \param[in] a,b The polynomials. \param[in] tries The heuristic's number of points.
+     * \brief The values of a polynomial at the powers `β^1, β^2, …` of a point for its parameters, as polynomials in
+     *        `x_v`: each term's value multiplied, at each step, by its monomial's value at `β` (Zippel's trick, one
+     *        product per term and step).
+     */
+    struct word_walk
+    {
+      std::vector<limb>          value;  //!< Each term's value at the last step.
+      std::vector<limb>          step;   //!< Each term's monomial at `β`.
+      std::vector<std::uint64_t> power;  //!< Each term's degree in `x_v`.
+      std::size_t                length; //!< The polynomial's degree in `x_v`, plus one.
+
+      /*!
+       * \brief The walk of a polynomial. \param[in] f The polynomial. \param[in] v The main variable.
+       * \param[in] params The parameters. \param[in] beta Their values. \param[in] modulus The prime.
+       */
+      constexpr word_walk(const word_mpoly&                 f,
+                          std::size_t                       v,
+                          std::span<const std::size_t>      params,
+                          std::span<const limb>             beta,
+                          const ntheory::detail::modulus64& modulus) :
+        value {f.coefficients},
+        length {static_cast<std::size_t>(f.degree(v)) + 1}
+      {
+        for (std::size_t k {0}; k < f.size(); ++k) {
+          limb s {1};
+          for (std::size_t i {0}; i < params.size(); ++i) {
+            s = modulus.mul(s, word_power(beta[i], f.exponents[(k * f.n) + params[i]], modulus));
+          }
+          step.push_back(s);
+          power.push_back(f.exponents[(k * f.n) + v]);
+        }
+      }
+
+      /*!
+       * \brief The value at the next power of `β`. \param[in] modulus The prime.
+       * \return Its coefficients in `x_v`, from the constant up, `length` of them (not trimmed).
+       */
+      [[nodiscard]] constexpr std::vector<limb> next(const ntheory::detail::modulus64& modulus)
+      {
+        std::vector<limb> out(length, 0);
+        for (std::size_t k {0}; k < value.size(); ++k) {
+          value[k]       = modulus.mul(value[k], step[k]);
+          out[power[k]]  = add_mod(out[power[k]], value[k], modulus.value);
+        }
+        return out;
+      }
+    };
+
+    /*!
+     * \brief The solution of Zippel's transposed Vandermonde system `Σ_l c_l r_l^s = a_s`, `s = 1 … q`, in `O(q²)`,
+     *        checked against one more equation, `s = q + 1`.
+     * \param[in] roots The `r_l`, distinct and nonzero. \param[in] values The `a_s`, at least `q + 1`.
+     * \param[in] modulus The prime. \return The `c_l`, or nothing when the check fails.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<limb>> transposed_vandermonde(std::span<const limb>             roots,
+                                                                                    std::span<const limb>             values,
+                                                                                    const ntheory::detail::modulus64& modulus)
+    {
+      const limb        p      {modulus.value};
+      const std::size_t q      {roots.size()};
+      // M(z) = Π (z − r_l), from the constant up; then for each l, M(z) / (z − r_l) by synthetic division.
+      std::vector<limb> master {1};
+      for (const limb r : roots) {
+        master.insert(master.begin(), 0);
+        for (std::size_t k {0}; k + 1 < master.size(); ++k) {
+          master[k] = sub_mod(master[k], modulus.mul(r, master[k + 1]), p);
+        }
+      }
+      std::vector<limb> out;
+      out.reserve(q);
+      std::vector<limb> quotient(q);
+      for (const limb r : roots) {
+        quotient[q - 1] = 1;
+        for (std::size_t k {q - 1}; k > 0; --k) {
+          quotient[k - 1] = add_mod(master[k], modulus.mul(r, quotient[k]), p);
+        }
+        limb sum   {0};
+        limb value {0}; // the quotient at r, by Horner's rule
+        for (std::size_t k {q}; k > 0; --k) {
+          sum   = add_mod(sum, modulus.mul(quotient[k - 1], values[k - 1]), p);
+          value = add_mod(modulus.mul(value, r), quotient[k - 1], p);
+        }
+        out.push_back(modulus.mul(sum, word_inverse(modulus.mul(r, value), p)));
+      }
+      limb check {0};
+      for (std::size_t l {0}; l < q; ++l) {
+        check = add_mod(check, modulus.mul(out[l], word_power(roots[l], q + 1, modulus)), p);
+      }
+      if (check != values[q]) {
+        return std::nullopt;
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The polynomial through points, by Newton's divided differences. \param[in] xs The abscissas, distinct.
+     * \param[in] ys The values. \param[in] modulus The prime. \return Its coefficients, from the constant up.
+     */
+    [[nodiscard]] constexpr std::vector<limb> newton_interpolation(std::span<const limb>             xs,
+                                                                   std::vector<limb>                 ys,
+                                                                   const ntheory::detail::modulus64& modulus)
+    {
+      const limb        p {modulus.value};
+      const std::size_t n {xs.size()};
+      for (std::size_t j {1}; j < n; ++j) {
+        for (std::size_t i {n - 1}; i >= j; --i) {
+          ys[i] = modulus.mul(sub_mod(ys[i], ys[i - 1], p), word_inverse(sub_mod(xs[i], xs[i - j], p), p));
+        }
+      }
+      std::vector<limb> out {ys[n - 1]};
+      for (std::size_t i {n - 1}; i > 0; --i) {
+        // out ← out · (z − x_{i−1}) + y_{i−1}
+        out.insert(out.begin(), 0);
+        for (std::size_t k {0}; k + 1 < out.size(); ++k) {
+          out[k] = sub_mod(out[k], modulus.mul(xs[i - 1], out[k + 1]), p);
+        }
+        out[0] = add_mod(out[0], ys[i - 1], p);
+      }
+      return out;
+    }
+
+    //! \brief The points of the modular GCD, from SplitMix64: the same sequence on every run and platform.
+    struct point_source
+    {
+      std::uint64_t state {0}; //!< The generator's state.
+
+      //! \brief The next point. \param[in] p The prime. \return It, in `[1, p)`.
+      [[nodiscard]] constexpr limb draw(limb p) noexcept
+      {
+        state           += 0x9E37'79B9'7F4A'7C15U;
+        std::uint64_t z {state};
+        z                = (z ^ (z >> 30U)) * 0xBF58'476D'1CE4'E5B9U;
+        z                = (z ^ (z >> 27U)) * 0x94D0'49BB'1331'11EBU;
+        z               ^= z >> 31U;
+        return 1 + (z % (p - 1));
+      }
+    };
+
+    //! \brief A polynomial in `x_v` alone as its dense coefficients, trimmed. \param[in] f The polynomial.
+    //! \param[in] v The variable. \return Them, from the constant up.
+    [[nodiscard]] constexpr std::vector<limb> word_dense(const word_mpoly& f,
+                                                         std::size_t       v)
+    {
+      std::vector<limb> out(static_cast<std::size_t>(f.degree(v)) + 1, 0);
+      for (std::size_t k {0}; k < f.size(); ++k) {
+        out[f.exponents[(k * f.n) + v]] = f.coefficients[k];
+      }
+      word_trim(out);
+      return out;
+    }
+
+    /*!
+     * \brief The image of the GCD at one more value of the last variable, from the skeleton (its monomials, known
+     *        from the first value): its coefficients at `q + 1` powers of a point `β` for the other parameters, the
+     *        univariate GCDs in `x_v` made monic and multiplied by `γ`, then one transposed Vandermonde system per
+     *        degree in `x_v`.
+     * \param[in] f,g The polynomials, the variable already put. \param[in] gamma `γ` so. \param[in] v The main variable.
+     * \param[in] params The other parameters. \param[in] skeleton The monomials. \param[in,out] points The points.
+     * \param[in] modulus The prime. \return The coefficients, one per skeleton term; nothing when the skeleton or the
+     *         point fails.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<limb>> sparse_image(const word_mpoly&                 f,
+                                                                          const word_mpoly&                 g,
+                                                                          const word_mpoly&                 gamma,
+                                                                          std::size_t                       v,
+                                                                          std::span<const std::size_t>      params,
+                                                                          const word_mpoly&                 skeleton,
+                                                                          point_source&                     points,
+                                                                          const ntheory::detail::modulus64& modulus)
+    {
+      const limb        p   {modulus.value};
+      const std::size_t top {static_cast<std::size_t>(skeleton.degree(v))};
+      std::vector<limb> beta;
+      for (std::size_t i {0}; i < params.size(); ++i) {
+        beta.push_back(points.draw(p));
+      }
+      // Each skeleton monomial's value at β, grouped by its degree in x_v; within a group they must differ.
+      std::vector<std::vector<std::size_t>> groups(top + 1);
+      std::vector<std::vector<limb>>        roots(top + 1);
+      for (std::size_t t {0}; t < skeleton.size(); ++t) {
+        limb r {1};
+        for (std::size_t i {0}; i < params.size(); ++i) {
+          r = modulus.mul(r, word_power(beta[i], skeleton.exponents[(t * skeleton.n) + params[i]], modulus));
+        }
+        const std::size_t d {static_cast<std::size_t>(skeleton.exponents[(t * skeleton.n) + v])};
+        groups[d].push_back(t);
+        roots[d].push_back(r);
+      }
+      std::size_t width {0};
+      for (const std::vector<limb>& group : roots) {
+        std::vector<limb> sorted {group};
+        std::ranges::sort(sorted);
+        if (std::ranges::adjacent_find(sorted) != sorted.end()) {
+          return std::nullopt;
+        }
+        width = std::max(width, group.size());
+      }
+      word_walk                      walk_f {f, v, params, beta, modulus};
+      word_walk                      walk_g {g, v, params, beta, modulus};
+      word_walk                      walk_c {gamma, v, params, beta, modulus};
+      std::vector<std::vector<limb>> samples(top + 1);
+      const std::size_t              df     {static_cast<std::size_t>(f.degree(v))};
+      const std::size_t              dg     {static_cast<std::size_t>(g.degree(v))};
+      for (std::size_t s {0}; s <= width; ++s) {
+        std::vector<limb> a     {walk_f.next(modulus)};
+        std::vector<limb> b     {walk_g.next(modulus)};
+        const limb        scale {walk_c.next(modulus).front()};
+        word_trim(a);
+        word_trim(b);
+        if (a.size() != df + 1 || b.size() != dg + 1) {
+          return std::nullopt; // a leading coefficient vanishes at β^s
+        }
+        const std::vector<limb> u {word_gcd(std::move(a), std::move(b), modulus)};
+        if (u.size() != top + 1) {
+          return std::nullopt;
+        }
+        for (std::size_t k {0}; k <= top; ++k) {
+          if (u[k] != 0 && groups[k].empty()) {
+            return std::nullopt; // a term the skeleton lacks
+          }
+          samples[k].push_back(modulus.mul(u[k], scale));
+        }
+      }
+      std::vector<limb> out(skeleton.size());
+      for (std::size_t k {0}; k <= top; ++k) {
+        if (!groups[k].empty()) {
+          const std::optional<std::vector<limb>> c {transposed_vandermonde(roots[k], samples[k], modulus)};
+          if (!c.has_value()) {
+            return std::nullopt;
+          }
+          for (std::size_t l {0}; l < groups[k].size(); ++l) {
+            out[groups[k][l]] = (*c)[l];
+          }
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The GCD modulo a prime of two polynomials in `x_v` and the parameters, scaled so that its leading
+     *        coefficient in `x_v` is `γ`, by Zippel's sparse interpolation: the last parameter put at a point, the
+     *        image found recursively gives the skeleton; at as many more points as the bound on its degree in that
+     *        parameter, \ref sparse_image; then Newton's interpolation in it.
+     * \param[in] f,g The polynomials, their degrees in `x_v` positive. \param[in] gamma `γ`, which divides both
+     *        leading coefficients. \param[in] v The main variable. \param[in] params The parameters.
+     * \param[in,out] points The points. \param[in] modulus The prime.
+     * \return The image, in lexicographic order; nothing when the points or the skeleton fail.
+     */
+    [[nodiscard]] constexpr std::optional<word_mpoly> zippel_gcd(const word_mpoly&                 f,
+                                                                 const word_mpoly&                 g,
+                                                                 const word_mpoly&                 gamma,
+                                                                 std::size_t                       v,
+                                                                 std::span<const std::size_t>      params,
+                                                                 point_source&                     points,
+                                                                 const ntheory::detail::modulus64& modulus)
+    {
+      if (params.empty()) {
+        const std::vector<limb>    u     {word_gcd(word_dense(f, v), word_dense(g, v), modulus)};
+        const limb                 scale {gamma.coefficients.front()};
+        word_mpoly                 out   {f.n};
+        std::vector<std::uint64_t> e(f.n, 0);
+        for (std::size_t k {0}; k < u.size(); ++k) {
+          if (u[k] != 0) {
+            e[v] = k;
+            out.push(e, modulus.mul(u[k], scale));
+          }
+        }
+        return out;
+      }
+      const std::size_t                  y     {params.back()};
+      const std::span<const std::size_t> rest  {params.first(params.size() - 1)};
+      const std::uint64_t                bound {std::min(f.degree(y), g.degree(y)) + gamma.degree(y)};
+      const std::uint64_t                df    {f.degree(v)};
+      const std::uint64_t                dg    {g.degree(v)};
+      std::vector<limb>                  alphas;
+      std::vector<std::vector<limb>>     values;
+      word_mpoly                         skeleton {f.n};
+      for (std::uint64_t j {0}; j <= bound; ++j) {
+        // A new point at which neither leading coefficient vanishes.
+        word_mpoly fa    {f.n};
+        word_mpoly ga    {f.n};
+        limb       alpha {0};
+        bool       found {false};
+        for (int attempt {0}; attempt < point_tries && !found; ++attempt) {
+          alpha = points.draw(modulus.value);
+          if (std::ranges::find(alphas, alpha) == alphas.end()) {
+            fa    = word_substitute(f, y, alpha, modulus);
+            ga    = word_substitute(g, y, alpha, modulus);
+            found = fa.degree(v) == df && ga.degree(v) == dg;
+          }
+        }
+        if (!found) {
+          return std::nullopt;
+        }
+        const word_mpoly gamma_a {word_substitute(gamma, y, alpha, modulus)};
+        if (j == 0) {
+          std::optional<word_mpoly> first {zippel_gcd(fa, ga, gamma_a, v, rest, points, modulus)};
+          if (!first.has_value()) {
+            return std::nullopt;
+          }
+          skeleton = std::move(*first);
+          values.push_back(skeleton.coefficients);
+        }
+        else {
+          std::optional<std::vector<limb>> image {sparse_image(fa, ga, gamma_a, v, rest, skeleton, points, modulus)};
+          if (!image.has_value()) {
+            return std::nullopt;
+          }
+          values.push_back(std::move(*image));
+        }
+        alphas.push_back(alpha);
+      }
+      word_mpoly                 out {f.n};
+      std::vector<limb>          column(alphas.size());
+      std::vector<std::uint64_t> e(f.n);
+      for (std::size_t t {0}; t < skeleton.size(); ++t) {
+        for (std::size_t j {0}; j < alphas.size(); ++j) {
+          column[j] = values[j][t];
+        }
+        const std::vector<limb> c {newton_interpolation(alphas, column, modulus)};
+        std::ranges::copy(skeleton.monomial(t), e.begin());
+        for (std::size_t k {0}; k < c.size(); ++k) {
+          if (c[k] != 0) {
+            e[y] = k;
+            out.push(e, c[k]);
+          }
+        }
+      }
+      return word_combine(out, modulus.value);
+    }
+
+    /*!
+     * \brief The content over the integers in one variable: the GCD of the coefficients in it, stopping at 1.
+     * \param[in] p The polynomial, nonzero. \param[in] v The variable. \param[in] strategy The GCD's methods.
+     * \return The content, its leading coefficient positive.
+     */
+    [[nodiscard]] constexpr mpolynomial<integer> integer_content_in(const mpolynomial<integer>& p,
+                                                                    std::size_t                 v,
+                                                                    const gcd_strategy&         strategy)
+    {
+      mpolynomial<integer> out {p.variables(), {}, p.order()};
+      for (const mpolynomial<integer>& c : p.coefficients_in(v)) {
+        if (!c.is_zero()) {
+          out = integer_gcd(out, c, strategy);
+          if (out.is_constant() && out.leading_coefficient() == integer {1}) {
+            break;
+          }
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The GCD of two integer polynomials primitive in `x_v` with leading coefficients' GCD `γ`, by primes
+     *        (each below the last, from `first_prime`): modulo each, \ref zippel_gcd; the images combined by the
+     *        Chinese remainder theorem while their degree in `x_v` and their monomials agree (a smaller degree starts
+     *        afresh, a larger one is skipped); once the balanced value repeats or falls well below the moduli, its
+     *        primitive part in `x_v` ends the search if it divides both.
+     * \param[in] f,g The polynomials. \param[in] v The main variable. \param[in] gamma `γ`.
+     * \param[in] strategy The methods, `first_prime` nonzero. \return The GCD, primitive; nothing past the primes.
+     */
+    [[nodiscard]] constexpr std::optional<mpolynomial<integer>> modular_gcd(const mpolynomial<integer>& f,
+                                                                            const mpolynomial<integer>& g,
+                                                                            std::size_t                 v,
+                                                                            const mpolynomial<integer>& gamma,
+                                                                            const gcd_strategy&         strategy)
+    {
+      const std::size_t        n {f.variables()};
+      std::vector<std::size_t> params;
+      for (std::size_t w {0}; w < n; ++w) {
+        if (w != v && (f.degree(w) > 0 || g.degree(w) > 0)) {
+          params.push_back(w);
+        }
+      }
+      const auto                 df     {static_cast<std::uint64_t>(f.degree(v))};
+      const auto                 dg     {static_cast<std::uint64_t>(g.degree(v))};
+      point_source               points {};
+      limb                       prime  {strategy.first_prime};
+      std::uint64_t              degree {std::numeric_limits<std::uint64_t>::max()};
+      std::vector<std::uint64_t> monomials;
+      std::vector<integer>       values;
+      std::vector<integer>       last;
+      integer                    product {1};
+      while (prime > modular_floor) {
+        prime = word_prime_below(prime);
+        const ntheory::detail::modulus64 modulus {prime};
+        const word_mpoly                 fp      {word_image(f, prime)};
+        const word_mpoly                 gp      {word_image(g, prime)};
+        if (fp.degree(v) != df || gp.degree(v) != dg) {
+          continue; // a leading coefficient vanishes modulo the prime
+        }
+        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, word_image(gamma, prime), v, params, points, modulus)};
+        if (!image.has_value()) {
+          continue;
+        }
+        const std::uint64_t d {image->degree(v)};
+        if (d == 0) {
+          return mpolynomial<integer>::constant(integer {1}, n, f.order());
+        }
+        if (d > degree) {
+          continue;                                        // the prime is unlucky
+        }
+        if (d < degree || image->exponents != monomials) { // the primes before were
+          degree    = d;
+          monomials = image->exponents;
+          values.assign(image->size(), integer {});
+          last.clear();
+          product = integer {1};
+        }
+        const limb inverse {word_inverse(ntheory::detail::residue(product, prime), prime)};
+        for (std::size_t t {0}; t < values.size(); ++t) {
+          garner_step(values[t], product, inverse, image->coefficients[t], modulus);
+        }
+        product *= integer {prime};
+        std::vector<integer> balanced {values};
+        std::size_t          bits     {0};
+        for (integer& c : balanced) {
+          balance(c, product);
+          bits = std::max(bits, c.bit_length());
+        }
+        if (balanced == last || bits + modular_gcd_margin < product.bit_length()) {
+          std::vector<monomial_term<integer>> terms;
+          for (std::size_t t {0}; t < balanced.size(); ++t) {
+            terms.push_back({.exponents   = std::vector<std::uint64_t>(image->monomial(t).begin(), image->monomial(t).end()),
+                             .coefficient = balanced[t]});
+          }
+          const mpolynomial<integer> scaled {mpolynomial<integer>::from_terms(n, terms, {}, f.order())};
+          const mpolynomial<integer> h      {exact_quotient(scaled, integer_content_in(scaled, v, strategy))};
+          if (divide_if_exact(f, h).has_value() && divide_if_exact(g, h).has_value()) {
+            return gcd_normal(h);
+          }
+        }
+        last = std::move(balanced);
+      }
+      return std::nullopt;
+    }
+
+    /*!
+     * \brief The GCD of a monomial and a polynomial: the GCD of the integer contents times each variable to its
+     *        least exponent in both. \param[in] a,b The polynomials, nonzero, one of them a monomial.
+     * \return The GCD, its coefficient positive.
+     */
+    [[nodiscard]] constexpr mpolynomial<integer> monomial_gcd(const mpolynomial<integer>& a,
+                                                              const mpolynomial<integer>& b)
+    {
+      std::vector<std::uint64_t> e(a.exponents(0).begin(), a.exponents(0).end());
+      for (const mpolynomial<integer>* p : {&a, &b}) {
+        for (std::size_t k {0}; k < p->term_count(); ++k) {
+          for (std::size_t v {0}; v < e.size(); ++v) {
+            e[v] = std::min(e[v], p->exponents(k)[v]);
+          }
+        }
+      }
+      return mpolynomial<integer>::from_terms(a.variables(),
+                                              {{.exponents = std::move(e), .coefficient = gcd(content(a), content(b))}},
+                                              {}, a.order());
+    }
+
+    /*!
+     * \brief The GCD of two integer polynomials by the modular method: the contents in the first variable `x_v` that
+     *        occurs taken out (their GCD a factor of the answer), `γ` the GCD of the leading coefficients in `x_v`,
+     *        then \ref modular_gcd.
+     * \param[in] a,b The polynomials, nonzero, neither a monomial. \param[in] strategy The methods.
+     * \return The GCD, its leading coefficient positive; nothing past the primes.
+     */
+    [[nodiscard]] constexpr std::optional<mpolynomial<integer>> modular_path(const mpolynomial<integer>& a,
+                                                                             const mpolynomial<integer>& b,
+                                                                             const gcd_strategy&         strategy)
+    {
+      const std::size_t          v  {main_variable(a, b)};
+      const mpolynomial<integer> ca {integer_content_in(a, v, strategy)};
+      const mpolynomial<integer> cb {integer_content_in(b, v, strategy)};
+      mpolynomial<integer>       c  {integer_gcd(ca, cb, strategy)};
+      const mpolynomial<integer> f  {exact_quotient(a, ca)};
+      const mpolynomial<integer> g  {exact_quotient(b, cb)};
+      if (f.degree(v) == 0 || g.degree(v) == 0) {
+        return c; // the primitive part free of x_v is ±1
+      }
+      const mpolynomial<integer>                gamma {integer_gcd(f.coefficients_in(v).back(), g.coefficients_in(v).back(), strategy)};
+      const std::optional<mpolynomial<integer>> h     {modular_gcd(f, g, v, gamma, strategy)};
+      if (!h.has_value()) {
+        return std::nullopt;
+      }
+      return gcd_normal(c * *h);
+    }
+
+    /*!
+     * \brief The GCD over the integers: of a monomial directly; otherwise by the modular method (\ref modular_path),
+     *        then the heuristic GCD, then the primitive remainder sequence, as `strategy` allows.
+     * \param[in] a,b The polynomials. \param[in] strategy The methods.
      * \return The GCD, its leading coefficient positive; zero for two zeros.
      */
     [[nodiscard]] constexpr mpolynomial<integer> integer_gcd(const mpolynomial<integer>& a,
                                                              const mpolynomial<integer>& b,
-                                                             int                         tries)
+                                                             const gcd_strategy&         strategy)
     {
       if (!a.is_zero() && !b.is_zero()) {
-        std::optional<mpolynomial<integer>> found {heuristic_gcd(a, b, tries)};
+        if (a.term_count() == 1 || b.term_count() == 1) {
+          return monomial_gcd(a, b);
+        }
+        if (strategy.first_prime != 0) {
+          std::optional<mpolynomial<integer>> found {modular_path(a, b, strategy)};
+          if (found.has_value()) {
+            return std::move(*found);
+          }
+        }
+        std::optional<mpolynomial<integer>> found {heuristic_gcd(a, b, strategy)};
         if (found.has_value()) {
           return std::move(*found);
         }
@@ -341,9 +986,9 @@ namespace algebraical {
   /*!
    * \brief The greatest common divisor of two polynomials in several variables over the integers or a field (the
    *        rationals, a prime field): over the integers with a positive leading coefficient, its content the GCD of
-   *        the contents; over a field monic; zero for two zeros. Over the integers the heuristic GCD first, then the
-   *        primitive remainder sequence; over the rationals that of the integer multiples; over a prime field the
-   *        primitive remainder sequence.
+   *        the contents; over a field monic; zero for two zeros. Over the integers Zippel's sparse modular method,
+   *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
+   *        multiples; over a prime field the primitive remainder sequence.
    * \param[in] a,b The polynomials, of the same ring, variables and order. \return The GCD.
    * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
    */
@@ -354,7 +999,7 @@ namespace algebraical {
   {
     static_cast<void>(a + b); // the same ring, variables and order
     if constexpr (std::same_as<R, integer>) {
-      return detail::integer_gcd(a, b, detail::heuristic_tries);
+      return detail::integer_gcd(a, b, detail::default_gcd_strategy);
     }
     else if constexpr (std::same_as<R, rational>) {
       // Over Q: the GCD of the integer multiples, made monic.

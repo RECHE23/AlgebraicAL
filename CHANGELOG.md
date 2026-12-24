@@ -20,10 +20,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `evaluate`, `to_string`). A C++ `std::overflow_error` now reaches Python as `OverflowError`.
 - **Exact division and GCDs in several variables**: `divide_if_exact` by Monagan and Pearce's heap division (the
   quotient's terms in order, stopping at the first term `b` does not divide), over Z, Q and a field `Z/pZ`; `gcd` over
-  the integers by the heuristic GCD of Char, Geddes and Gonnet (each candidate checked by division), then the
-  primitive remainder sequence, over Q through the integers, over `Z/pZ` by the remainder sequence; `content` and
-  `primitive_part` over Z. A GCD of two products of 3 060 terms: 0.62 s, SymPy 2.4 s. Python: `mpoly.divide` and
-  `mpoly.gcd`. The fuzzer checks both against SymPy.
+  the integers by Zippel's sparse modular method (primes below `2^62`, the images scaled by the GCD of the leading
+  coefficients, the parameters interpolated sparsely from a skeleton by transposed Vandermonde systems, the result
+  checked by division), then the heuristic GCD of Char, Geddes and Gonnet, then the primitive remainder sequence;
+  over Q through the integers, over `Z/pZ` by the remainder sequence; `content` and `primitive_part` over Z. A GCD
+  of two products of 3 060 terms in four variables: 0.20 s, SymPy 2.4 s; of two sparse products of 12 terms in six
+  variables, degree 55: 2 ms, SymPy 8.5 s. Python: `mpoly.divide` and `mpoly.gcd`. The fuzzer checks both against
+  SymPy.
 
 ### Changed
 

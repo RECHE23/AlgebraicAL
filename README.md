@@ -202,7 +202,7 @@ In `algebraical`:
 - **Several variables:** `mpolynomial`, sparse over Z, Q and Z/nZ in the `lex`, `grlex` or `grevlex` order: sums by
   merging, products in a dense array when the exponents' box is small and otherwise by Johnson's heap on monomials
   packed in one word, powers, evaluation, substitution, derivatives and the coefficients in one variable; exact
-  division by Monagan and Pearce's heap, and GCDs (the heuristic GCD over Z, the primitive remainder sequence). Fateman's
+  division by Monagan and Pearce's heap, and GCDs (over Z by Zippel's sparse modular method). Fateman's
   product `f·(f + 1)`, `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s).
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
