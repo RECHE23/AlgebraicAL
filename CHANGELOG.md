@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **Faster real roots**: the shift `g(x + 2^k)` of the continued fractions scales the coefficients, shifts by 1 with
+  additions in place and scales back, instead of a shifted copy per addition; and the sign of `f` at a point is first
+  sought in fixed point with a bound on the error, at twice the bits each time, the exact value only when that does
+  not decide. Mignotte's `x^300 − 2(1000x − 1)^2` 0.57 → 0.15 s (sympy 0.21 s), the Chebyshev polynomial T200
+  1.05 → 0.42 s (sympy 3.4 s), Legendre's P100 0.11 → 0.04 s, Wilkinson's degree 100 10 → 5 ms.
+
 ## 2026.12.13 — 2026-12-24
 
 ### Added

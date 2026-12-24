@@ -274,17 +274,21 @@ Strzeboński, on each part of the square-free decomposition apart, the positive 
 is `g = (cx + d)^n f(M(x))` for a Möbius map `M(x) = (ax + b)/(cx + d)` with nonnegative entries, whose positive roots
 are those of `f` in `M`'s interval; Descartes's rule counts them exactly when 0 or 1. Past 1, Kioustelidis's bound on
 the reversed polynomial gives a power of two `2^k` below every positive root, and when it is at least 1 the node moves
-past it (`g(x + 2^k)`); otherwise it splits at 1 into `g(x + 1)` and `(x + 1)^n g(1/(x + 1))`, a root at the split
+past it (`g(x + 2^k)`, computed as `h(x/2^k + 1)` for `h(y) = g(2^k y)`: the coefficients scaled, shifted by 1 with
+additions in place, then divided back exactly); otherwise it splits at 1 into `g(x + 1)` and `(x + 1)^n g(1/(x + 1))`, a root at the split
 found exactly. The bisection it replaces (Vincent, Collins and Akritas) doubled the coefficients' size at each level,
 so two close roots (Mignotte's `x^n − 2(1000x − 1)^2`, `2^-930` apart at degree 300) cost seconds and gigabytes; the
-continued fractions grow them with the partial quotients only (0.6 s and 55 MB there; sympy's, on rational intervals,
-0.24 s; Wilkinson's degree 100 in 10 ms, the Chebyshev polynomial T200 in 1 s against sympy's 3.7 s). Each root's
+continued fractions grow them with the partial quotients only (0.15 s and 55 MB there; sympy's, on rational
+intervals, 0.21 s; Wilkinson's degree 100 in 5 ms, the Chebyshev polynomial T200 in 0.42 s against sympy's 3.4 s).
+Each root's
 rational interval becomes a dyadic cell by the signs at grid points of half its width, galloping toward an end the
 root lies close to (an end of the continued fractions may sit between two close roots) with the gallop's exponent
 bisected once it overshoots; a rational root found at a split but not dyadic is isolated between lower bounds of the
 two sides' roots, then put in a cell. Evaluating `f` at a point of `d` bits splits the coefficients in halves
 (`low · 2^(d·|high|) + x^|low| · high`), so the products are balanced and Karatsuba's and Toom's apply where Horner's
-rule would cost `O(n² d²)`. An explicit stack replaces the recursion. Roots of different parts are distinct, so
+rule would cost `O(n² d²)`; but a sign is first sought in fixed point, Horner's rule with `P` bits after the point and
+a bound on its error, `P` doubling from 64 until the value lies past the bound (most points need far fewer bits than
+the exact value's `n d`), the exact value deciding only past that. An explicit stack replaces the recursion. Roots of different parts are distinct, so
 intervals that meet are bisected
 until they part, each bisection keeping the factor's sign between the lower end and the root (taken from the
 derivative where the end is itself a root). A ball of `p` bits comes from an interval refined until the end nearer

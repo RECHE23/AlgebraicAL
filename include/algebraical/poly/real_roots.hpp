@@ -152,12 +152,50 @@ namespace algebraical {
       return run_value(f, c, static_cast<std::size_t>(-e), 0, f.size(), false).value;
     }
 
-    //! \brief The sign of `f(c·2^e)`. \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point
-    //!        `c·2^e`. \return −1, 0 or 1.
+    /*!
+     * \brief The sign of `f(c·2^−s)` from Horner's rule in fixed point, `P` bits after the point, each product
+     *        rounded down, with a bound on the accumulated error in units of `2^−P`: `E' = ⌈E |c| 2^−s⌉ + 1`.
+     * \param[in] f The coefficients, of degree at least 0. \param[in] c,s The point `c·2^−s`, `s > 0`.
+     * \param[in] precision `P`. \return −1 or 1 when the value lies farther from 0 than the bound, 0 otherwise.
+     */
+    [[nodiscard]] constexpr int fixed_sign(const integer_coefficients& f,
+                                           const integer&              c,
+                                           std::size_t                 s,
+                                           std::size_t                 precision)
+    {
+      const integer size  {abs(c)};
+      integer       value {f.back() << precision};
+      integer       error {};
+      for (std::size_t k {f.size() - 1}; k > 0; --k) {
+        value = ((value * c) >> s) + (f[k - 1] << precision);
+        error = (((error * size) + ((integer {1} << s) - integer {1})) >> s) + integer {1};
+      }
+      if (error < abs(value)) {
+        return value.sign();
+      }
+      return 0;
+    }
+
+    /*!
+     * \brief The sign of `f(c·2^e)`: at a fractional point, first in fixed point (\ref fixed_sign) with twice the
+     *        bits until it decides or would cost as much as the exact value, which then decides (a root at the point
+     *        included).
+     * \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point `c·2^e`. \return −1, 0 or 1.
+     */
     [[nodiscard]] constexpr int sign_at(const integer_coefficients& f,
                                         const integer&              c,
                                         std::int64_t                e)
     {
+      if (e < 0) {
+        const auto        shift {static_cast<std::size_t>(-e)};
+        const std::size_t exact {(f.size() - 1) * (shift + c.bit_length())};
+        for (std::size_t precision {64}; precision < exact; precision *= 2) {
+          const int sign {fixed_sign(f, c, shift, precision)};
+          if (sign != 0) {
+            return sign;
+          }
+        }
+      }
       return value_at(f, c, e).sign();
     }
 
@@ -187,11 +225,18 @@ namespace algebraical {
     constexpr void taylor_shift(integer_coefficients& a,
                                 std::size_t           k = 0)
     {
+      // g(x + 2^k) = h(x / 2^k + 1) for h(y) = g(2^k y): scaled, shifted by 1 in place, scaled back exactly.
       const std::size_t size {a.size()};
+      for (std::size_t j {1}; j < size; ++j) {
+        a[j] <<= k * j;
+      }
       for (std::size_t i {0}; i + 1 < size; ++i) {
         for (std::size_t j {size - 1}; j > i; --j) {
-          a[j - 1] += a[j] << k;
+          a[j - 1] += a[j];
         }
+      }
+      for (std::size_t j {1}; j < size; ++j) {
+        a[j] >>= k * j;
       }
     }
 
