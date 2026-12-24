@@ -1,7 +1,7 @@
 /*!
  * \file algebraical/real/functions.hpp
  * \brief The elementary functions of `bigfloat`, correctly rounded: the constants π and ln 2, `exp`, `log`, `sin`,
- *        `cos`, `tan` and `atan`.
+ *        `cos`, `tan`, `atan`, `asin`, `acos`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh`.
  *
  * Each result is the exact value rounded once, in any of the modes. Each function computes a bracket, a lower and an
  * upper bound of the exact value, at a working precision: every operation of the bracket is rounded toward the bound
@@ -10,7 +10,11 @@
  * that is the exact value's rounding (rounding is monotonic); otherwise the working precision grows by half and the
  * bracket is computed again (Ziv's strategy). The loop ends because the values are transcendental: `exp(x)` for a
  * nonzero `x` and `log(x)` for an `x` other than 1 are not rational (Lindemann), so they are not a rounding boundary,
- * and the exact cases (`exp(0)`, `log(1)`) are answered before it.
+ * and the exact cases (`exp(0)`, `log(1)`) are answered before it. The same theorem covers the others, each built from
+ * `exp` and `log` of an algebraic value: `sin`, `cos`, `tan`, `sinh`, `cosh` and `tanh` of a nonzero dyadic `x`, and
+ * `asin`, `acos`, `atan`, `asinh`, `acosh` and `atanh` of an `x` other than their exact points (0 for `asin`, `atan`,
+ * `asinh` and `atanh`; 1 for `acos` and `acosh`), are transcendental, and those exact points are answered first too. A tiny argument, where the value
+ * is `x` plus or minus far less than a unit, is settled without the loop (see `tiny_on_grid`).
  */
 #ifndef ALGEBRAICAL_REAL_FUNCTIONS_HPP
 #define ALGEBRAICAL_REAL_FUNCTIONS_HPP
@@ -1037,7 +1041,7 @@ namespace algebraical::real {
     [[nodiscard]] constexpr bool tiny_on_grid(const bigfloat& x,
                                               std::size_t     precision)
     {
-      return x.mantissa().bit_length() <= precision && leading(x) < -(signed_bits(precision) / 2) - 4;
+      return leading(x) < -(signed_bits(std::max(precision, x.mantissa().bit_length())) / 2) - 4;
     }
 
     /*!
@@ -1052,7 +1056,8 @@ namespace algebraical::real {
                                             std::size_t     precision,
                                             rounding_mode   mode)
     {
-      const bigfloat tiny {bigfloat::from_parts(integer {1}, leading(x) - (2 * signed_bits(precision)) - 16)};
+      const std::size_t held {std::max(precision, x.mantissa().bit_length())};
+      const bigfloat    tiny {bigfloat::from_parts(integer {1}, leading(x) - (2 * signed_bits(held)) - 16)};
       if (away != x.is_negative()) {
         return add(x, tiny, precision, mode);
       }
@@ -1445,7 +1450,8 @@ namespace algebraical::real {
    * \brief The inverse hyperbolic sine, correctly rounded: NaN for NaN, ±∞ for ±∞, ±0 for ±0.
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `asinh x`.
-   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
+   *         `|x| ≥ 2^(2^61)`, the range's last binade, where the bracket doubles its argument.
    */
   [[nodiscard]] constexpr bigfloat asinh(const bigfloat& x,
                                          std::size_t     precision,
@@ -1465,7 +1471,8 @@ namespace algebraical::real {
    * \brief The inverse hyperbolic cosine, correctly rounded: NaN for NaN and below 1, +∞ for +∞, +0 for 1.
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `acosh x`.
-   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
+   *         `x ≥ 2^(2^61)`, the range's last binade, where the bracket doubles its argument.
    */
   [[nodiscard]] constexpr bigfloat acosh(const bigfloat& x,
                                          std::size_t     precision,

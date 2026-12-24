@@ -190,6 +190,13 @@ class TestBigFloat(unittest.TestCase):
             int(BigFloat("inf"))
         with self.assertRaises(ValueError):
             int(BigFloat("nan"))
+        # Decimal text is read at the precision asked, as a Fraction is, not at 53 bits first.
+        self.assertEqual(real.exp("0.1", 200), real.exp(Fraction(1, 10), 200))
+        self.assertEqual(real.exp("0.1", 200).to_string(30), "1.10517091807564762481170782649e0")
+        self.assertEqual(real.add("0.1", "0.2", 200), real.add(Fraction(1, 10), Fraction(1, 5), 200))
+        self.assertTrue(real.sqrt("nan", 100).is_nan())
+        self.assertEqual(real.exp("-inf", 100), BigFloat(0))
+        self.assertEqual(real.add("inf", "1", 80), BigFloat("inf"))
         # The precision is checked on every path.
         for make in (lambda: BigFloat(0.0, precision=0), lambda: BigFloat(Decimal(0), precision=0),
                      lambda: Ball.indeterminate(0), lambda: Ball(BigFloat(1), precision=0),

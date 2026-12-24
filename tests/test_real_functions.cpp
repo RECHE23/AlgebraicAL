@@ -703,3 +703,41 @@ TEST(real_functions_inverse_hyperbolic)
   EXPECT(atanh(sub(bigfloat {integer {1}}, epsilon, 300), p) ==
          round(mul(bigfloat {integer {201}}, algebraical::real::log_two(100), 100) * bigfloat::from_parts(integer {1}, -1), 53));
 }
+
+TEST(real_functions_tiny_long)
+{
+  // A tiny argument of more bits than the result: no rounding boundary of the result lies between x and f(x) on x's
+  // own grid, so the direct answer holds whatever the exponent. sin, atan, tanh and asinh fall a hair below |x|;
+  // tan, asin, sinh and atanh a hair above. Halfway cases whose tie goes down (2^53 + 1) and up (2^53 + 3).
+  const std::size_t  p {opaque(53)};
+  const std::int64_t e {-1000000};
+  using function = bigfloat (*)(const bigfloat&, std::size_t, rounding_mode);
+  const function below[] {[](const bigfloat& x, std::size_t q, rounding_mode m) { return sin(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return atan(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return tanh(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return asinh(x, q, m); }};
+  const function above[] {[](const bigfloat& x, std::size_t q, rounding_mode m) { return tan(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return asin(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return sinh(x, q, m); },
+                          [](const bigfloat& x, std::size_t q, rounding_mode m) { return atanh(x, q, m); }};
+  const integer  two53       {integer {1} << 53U};
+  const bigfloat tie_down    {bigfloat::from_parts(two53 + integer {1}, e, 54)};
+  const bigfloat tie_up      {bigfloat::from_parts(two53 + integer {3}, e, 54)};
+  const bigfloat off_tie     {bigfloat::from_parts((integer {1} << 54U) + integer {1}, e, 55)};
+  const bigfloat low_down    {bigfloat::from_parts(integer {1}, e + 53)};
+  const bigfloat high_down   {bigfloat::from_parts((integer {1} << 52U) + integer {1}, e + 1)};
+  const bigfloat low_up      {bigfloat::from_parts((integer {1} << 52U) + integer {1}, e + 1)};
+  const bigfloat high_up     {bigfloat::from_parts((integer {1} << 51U) + integer {1}, e + 2)};
+  const bigfloat off_nearest {bigfloat::from_parts(integer {1}, e + 54)};
+  const bigfloat off_above   {bigfloat::from_parts((integer {1} << 52U) + integer {1}, e + 2)};
+  for (const function f : below) {
+    EXPECT(f(tie_down, p, rounding_mode::nearest_even) == low_down && f(tie_up, p, rounding_mode::nearest_even) == low_up);
+    EXPECT(f(off_tie, p, rounding_mode::nearest_even) == off_nearest && f(off_tie, p, rounding_mode::toward_zero) == off_nearest);
+    EXPECT(f(-tie_down, p, rounding_mode::nearest_even) == -low_down);
+  }
+  for (const function f : above) {
+    EXPECT(f(tie_down, p, rounding_mode::nearest_even) == high_down && f(tie_up, p, rounding_mode::nearest_even) == high_up);
+    EXPECT(f(off_tie, p, rounding_mode::nearest_even) == off_nearest && f(off_tie, p, rounding_mode::away_from_zero) == off_above);
+    EXPECT(f(-tie_up, p, rounding_mode::nearest_even) == -high_up);
+  }
+}

@@ -715,7 +715,7 @@ namespace algebraical::real {
     // 1 / cosh² μ, or 1 (a bound of sech² everywhere) where cosh μ would leave the range.
     const bigfloat least  {detail::smallest_magnitude(x)};
     bigfloat       cosine {bigfloat {integer {1}}};
-    if (least.is_zero() || detail::leading(least) < 60) {
+    if (least.is_zero() || detail::leading(least) < 59) {
       cosine = cosh(least, radius_precision, rounding_mode::toward_negative);
     }
     return ball::propagated(x, value, precision,

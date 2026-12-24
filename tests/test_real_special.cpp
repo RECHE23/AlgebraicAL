@@ -347,6 +347,29 @@ TEST(real_special_gamma)
   }
 }
 
+TEST(real_special_powers_of_two)
+{
+  // Γ(±2^−k) = ±2^k − γ + … and ψ(±2^−k) = ∓2^k − γ + …, within 1 of a power of two, a rounding boundary: past
+  // k = p + 4 the result is ±2^k nudged by less than a quarter of a unit, without Ziv's loop (which needed about k bits
+  // to part them); just below, the loop gives the same.
+  const std::size_t p {opaque(53)};
+  for (const std::int64_t k : {std::int64_t {56}, std::int64_t {57}, std::int64_t {58}, std::int64_t {60}, std::int64_t {30000},
+                               std::int64_t {1} << 40}) {
+    const bigfloat x     {dyadic(1, -k)};
+    const bigfloat exact {bigfloat::from_parts(integer {1}, k)};
+    const bigfloat up    {bigfloat::from_parts((integer {1} << 52U) + integer {1}, k - 52)};
+    const bigfloat down  {bigfloat::from_parts((integer {1} << 53U) - integer {1}, k - 53)};
+    EXPECT(gamma(x, p) == exact && gamma(x, p, rounding_mode::toward_zero) == down);
+    EXPECT(gamma(x, p, rounding_mode::away_from_zero) == exact && gamma(-x, p, rounding_mode::toward_zero) == -exact);
+    EXPECT(gamma(-x, p, rounding_mode::away_from_zero) == -up && gamma(-x, p, rounding_mode::toward_positive) == -exact);
+    EXPECT(digamma(x, p, rounding_mode::away_from_zero) == -up && digamma(x, p, rounding_mode::toward_zero) == -exact);
+    EXPECT(digamma(-x, p, rounding_mode::toward_zero) == down && digamma(-x, p, rounding_mode::away_from_zero) == exact);
+    EXPECT(digamma(-x, p, rounding_mode::toward_negative) == down && digamma(x, p) == -exact);
+  }
+  // Another mantissa is not dyadic's reciprocal, and stays clear of the boundary: 3·2^−100000.
+  EXPECT(gamma(dyadic(3, -100000), p, rounding_mode::toward_zero) < bigfloat::from_parts(integer {1}, 100000));
+}
+
 TEST(real_special_error_functions)
 {
   const std::size_t p {opaque(53)};

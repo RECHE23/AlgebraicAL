@@ -802,6 +802,12 @@ namespace algebraical::real {
       return leading(x) >= 32 ||
              !(mul(x, x, 2 * x.mantissa().bit_length()) < exactly(integer {static_cast<std::uint64_t>(precision) + 3}));
     }
+
+    [[nodiscard]] constexpr bool reciprocal_settled(const bigfloat& x,
+                                                    std::size_t     precision)
+    {
+      return x.mantissa().bit_length() == 1 && leading(x) < -signed_bits(precision) - 4;
+    }
   } // namespace detail
 
   /*!
@@ -903,16 +909,21 @@ namespace algebraical::real {
         return round(detail::exactly(factorial(m)), precision, mode);
       }
     }
+    if (detail::reciprocal_settled(x, checked)) { // Γ(x) = 1/x − γ + …
+      return detail::nudged(bigfloat::from_parts(integer {x.is_negative() ? -1 : 1}, -detail::leading(x)), x.is_negative(),
+                            precision, mode);
+    }
     return detail::special_ziv(detail::special::gamma, x, precision, mode);
   }
 
   /*!
    * \brief The logarithm of the gamma function's magnitude, `ln |Γ(x)|`, correctly rounded: NaN for NaN, +∞ for ±∞
-   *        and at the poles (0 and the negative integers), +0 at 1 and 2. It has no range to leave: `x ln x` is held
-   *        whatever `x`.
+   *        and at the poles (0 and the negative integers), +0 at 1 and 2. The result stays in range, but Stirling's
+   *        series squares its argument: from `|x| = 2^(2^60 + 1)` on, that square leaves the exponents' range.
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `ln |Γ(x)|`.
-   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
+   *         `|x| ≥ 2^(2^60 + 1)` (see above).
    */
   [[nodiscard]] constexpr bigfloat lgamma(const bigfloat& x,
                                           std::size_t     precision,
@@ -936,7 +947,8 @@ namespace algebraical::real {
    *        +∞ for +∞, ∓∞ for ±0.
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `ψ(x)`.
-   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
+   *         `|x| ≥ 2^(2^60 − 1)`, where Stirling's series squares its argument past the exponents' range.
    */
   [[nodiscard]] constexpr bigfloat digamma(const bigfloat& x,
                                            std::size_t     precision,
@@ -947,6 +959,10 @@ namespace algebraical::real {
     }
     if (x.is_infinite() || x.is_zero()) {
       return bigfloat::infinity(!x.is_infinite() && !x.is_negative(), precision);
+    }
+    if (detail::reciprocal_settled(x, detail::checked_precision(precision))) { // ψ(x) = −1/x − γ + …
+      return detail::nudged(bigfloat::from_parts(integer {x.is_negative() ? 1 : -1}, -detail::leading(x)), !x.is_negative(),
+                            precision, mode);
     }
     return detail::special_ziv(detail::special::digamma, x, precision, mode);
   }

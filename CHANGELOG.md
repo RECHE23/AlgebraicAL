@@ -40,6 +40,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   2^63 − 1 (it said 2^64 − 1), with the `std::overflow_error` of `from_terms`, `from_integers` and, over `Z/nZ`,
   `divide_if_exact`; `mpoly`'s docstrings mention `OverflowError`, and say that an integral `Fraction` counts as an
   integer, as the code has it.
+- **Decimal text** given to `algebraical.real` (`real.exp("0.1", 200)`) was rounded to 53 bits whatever the
+  precision asked (since 2026.12.9); it is now read at that precision, as a `Fraction` is.
+- **`gamma` and `digamma` at `±2^−k`** in a directed rounding did not end for large `k` (since 2026.12.10 and .11):
+  `±2^k − γ` lies within 1 of a power of two, which Ziv's loop parted only at about `k` bits. Past `k = p + 4` the
+  result is now `±2^k` nudged, at once.
+- **Eight elementary functions** (`sin`, `tan`, `atan`, `asin`, `sinh`, `tanh`, `asinh`, `atanh`) at a tiny argument
+  of more bits than the result went through Ziv's loop, which did not end for a halfway case far down (since
+  2026.12.9): the direct answer `x ± δ` now holds on the grid of `max(p, x's bits)`.
+- **`tanh` of a ball** near `3·2^58` threw `std::range_error` (`cosh²` leaves the range though `cosh` does not); the
+  bound 1 now takes over a binade earlier. `lgamma`, `digamma`, `asinh` and `acosh` document the `std::range_error`
+  (`OverflowError` in Python) they throw at the top of the exponent range.
 
 ## 2026.12.14 — 2026-12-24
 

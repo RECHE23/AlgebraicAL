@@ -4,7 +4,8 @@ A :class:`BigFloat` ``±m·2^e`` has a precision of its own, 1 to 2^31 − 1 bit
 ±0). :func:`add`, :func:`sub`, :func:`mul`, :func:`div`, :func:`sqrt`, :func:`rounded` and the elementary functions take
 the result's precision and a rounding, one of :data:`ROUNDINGS`, and are correctly rounded (as are the special
 functions :func:`gamma`, :func:`lgamma`, :func:`digamma`, :func:`erf` and :func:`erfc`): the exact result rounded
-once (a fraction that is not dyadic, such as 1/3, is first rounded to nearest at that precision, or at 53 bits). The
+once (a fraction that is not dyadic, such as 1/3, and decimal text, such as ``"0.1"``, are first rounded to nearest at
+that precision, or at 53 bits, whatever the rounding asked). The
 precision defaults to the largest of the operands'. A Python number becomes a BigFloat of 53 bits, or more
 to hold an ``int`` or a dyadic fraction exactly (another fraction is rounded to nearest at 53 bits). The operators
 round to nearest at the larger precision of two BigFloats, or at the BigFloat's when a Python number is mixed in
@@ -476,6 +477,8 @@ def _as_bigfloat(x: Number, precision: Optional[int]) -> BigFloat:
     exact = _inexact(x)
     if exact is not None:
         return BigFloat(exact, _DOUBLE if precision is None else precision)
+    if isinstance(x, str):
+        return BigFloat(x, precision)
     return BigFloat(x)
 
 
@@ -645,7 +648,8 @@ def asinh(x: Ball, precision: Optional[int] = None, rounding: Rounding = "neares
 def asinh(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
 def asinh(x: Union[Ball, Number], precision: Optional[int] = None,
           rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
-    """Return the inverse hyperbolic sine, correctly rounded, or a ball of it."""
+    """Return the inverse hyperbolic sine, correctly rounded, or a ball of it (``OverflowError`` for |x| ≥ 2^(2^61),
+    the range's last binade)."""
     return _unary("asinh", x, precision, rounding)
 
 
@@ -655,7 +659,8 @@ def acosh(x: Ball, precision: Optional[int] = None, rounding: Rounding = "neares
 def acosh(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
 def acosh(x: Union[Ball, Number], precision: Optional[int] = None,
           rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
-    """Return the inverse hyperbolic cosine, correctly rounded (NaN below 1), or a ball of it."""
+    """Return the inverse hyperbolic cosine, correctly rounded (NaN below 1), or a ball of it (``OverflowError`` for
+    x ≥ 2^(2^61), the range's last binade)."""
     return _unary("acosh", x, precision, rounding)
 
 
@@ -686,8 +691,9 @@ def lgamma(x: Ball, precision: Optional[int] = None, rounding: Rounding = "neare
 def lgamma(x: Number, precision: Optional[int] = None, rounding: Rounding = "nearest_even") -> BigFloat: ...
 def lgamma(x: Union[Ball, Number], precision: Optional[int] = None,
            rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
-    """Return ln |Γ(x)|, correctly rounded (+∞ at ±∞ and at the poles 0, −1, −2, …, +0 at 1 and 2; no overflow,
-    whatever x), or a ball of it (indeterminate when it meets a pole)."""
+    """Return ln |Γ(x)|, correctly rounded (+∞ at ±∞ and at the poles 0, −1, −2, …, +0 at 1 and 2), or a ball of it
+    (indeterminate when it meets a pole). ``OverflowError`` for |x| ≥ 2^(2^60 + 1), where Stirling's series squares
+    its argument past the exponents' range."""
     return _unary("lgamma", x, precision, rounding)
 
 
@@ -698,7 +704,8 @@ def digamma(x: Number, precision: Optional[int] = None, rounding: Rounding = "ne
 def digamma(x: Union[Ball, Number], precision: Optional[int] = None,
             rounding: Rounding = "nearest_even") -> Union[Ball, BigFloat]:
     """Return the digamma function ψ(x) = Γ'(x)/Γ(x), correctly rounded (NaN at −∞ and the negative integers, ∓∞ at
-    ±0), or a ball of it (indeterminate when it meets a pole)."""
+    ±0), or a ball of it (indeterminate when it meets a pole). ``OverflowError`` for |x| ≥ 2^(2^60 − 1), where
+    Stirling's series squares its argument past the exponents' range."""
     return _unary("digamma", x, precision, rounding)
 
 

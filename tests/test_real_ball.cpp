@@ -160,6 +160,9 @@ TEST(real_ball_functions)
   EXPECT(tanh(ball {bigfloat {}, bigfloat {integer {1}}}, p).contains(tanh(bigfloat {integer {-1}}, 300)));
   const ball far {two_to(61), bigfloat {integer {1}}}; // cosh μ past the range: the bound 1
   EXPECT(tanh(far, p).contains(bigfloat {integer {1}}) && tanh(far, p).radius() <= bigfloat {integer {2}});
+  // cosh μ within the range but not cosh² μ: 3·2^58 ± 1.
+  const ball square_far {bigfloat::from_parts(integer {3}, 58), bigfloat {integer {1}}};
+  EXPECT(tanh(square_far, p).contains(bigfloat {integer {1}}) && tanh(square_far, p).radius() <= bigfloat {integer {2}});
   EXPECT(asinh(rough, p).contains(asinh(lowest, 300)) && atanh(rough, p).contains(atanh(highest, 300)));
   EXPECT(asinh(ball {bigfloat {}, bigfloat {integer {1}}}, p).contains(asinh(bigfloat {integer {1}}, 300)));
   // The domains of asin, acos, atanh and acosh: exact ends, balls inside, balls reaching past.
