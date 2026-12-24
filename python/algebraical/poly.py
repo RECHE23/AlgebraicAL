@@ -36,7 +36,7 @@ Polynomial = list[Any]  # list[int] over the integers and the residues, list[Fra
 Factorisation = tuple[Any, list[tuple[Polynomial, int]]]
 
 __all__ = ["mul", "div_rem", "gcd", "gcdext", "resultant", "discriminant", "square_free", "factor", "roots",
-           "real_roots", "is_irreducible"]
+           "real_roots", "complex_roots", "is_irreducible"]
 
 _INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
 
@@ -180,7 +180,7 @@ def real_roots(a: Coefficients, precision: Optional[SupportsIndex] = None) \
 
     Without a precision, each root comes as ``(lower, upper, multiplicity)``: the open interval ``(lower, upper)``, its
     ends dyadic ``Fraction``, holds that root and no other, or ``lower == upper`` is the root itself (the intervals are
-    disjoint, found by Descartes's rule of signs on bisected intervals). With one, as ``(ball, multiplicity)``: an
+    disjoint, found by continued fractions and Descartes's rule of signs). With one, as ``(ball, multiplicity)``: an
     :class:`algebraical.real.Ball` of ``precision`` bits holding the root, within a few units of its last place; roots
     closer together than that precision resolves get balls of more bits, so that the balls are disjoint.
 
@@ -195,6 +195,25 @@ def real_roots(a: Coefficients, precision: Optional[SupportsIndex] = None) \
     if bits < 1:
         raise ValueError("real_roots: the precision must be positive")
     return [(Ball._of(b), m) for b, m in _algebraical.poly_real_roots(ring.kind, ring.inputs[0], bits)]
+
+
+def complex_roots(a: Coefficients, precision: SupportsIndex) -> list[tuple[Ball, Ball, int]]:
+    """Return the complex roots of an integer or rational polynomial with their multiplicities.
+
+    Each root comes as ``(real, imaginary, multiplicity)``, two :class:`algebraical.real.Ball` of ``precision`` bits
+    whose rectangle holds that root and no other: a real root's imaginary part is exactly 0 (its real part as
+    :func:`real_roots` gives it); a non-real root is found by Aberth's iteration and proven by an inclusion disk
+    within ``2^-precision`` of its larger part. The roots come by increasing real part, then imaginary part.
+
+    Raises:
+        ValueError: ``a`` is zero, or ``precision`` is not positive.
+    """
+    ring = _Ring((a,), None)
+    bits = operator.index(precision)
+    if bits < 1:
+        raise ValueError("complex_roots: the precision must be positive")
+    return [(Ball._of(re), Ball._of(im), m)
+            for re, im, m in _algebraical.poly_complex_roots(ring.kind, ring.inputs[0], bits)]
 
 
 def is_irreducible(a: Coefficients, modulus: SupportsIndex) -> bool:

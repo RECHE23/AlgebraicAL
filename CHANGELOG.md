@@ -7,6 +7,18 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Complex roots**: `complex_roots(p, precision)` encloses every root of a polynomial over Z or Q in a
+  `real::complex_ball` of `precision` bits, with its multiplicity, by increasing real part then imaginary part. Real
+  roots come from `real_roots`, with an imaginary part of exactly 0; the others are found by Aberth's iteration and
+  proven by Weierstrass's inclusion disks computed in complex balls, the working precision doubling until the disks
+  are apart and narrow enough (Arb's `acb_poly_find_roots` scheme). Python: `poly.complex_roots(a, precision)`, a list
+  of `(real, imaginary, multiplicity)`. Every root mpmath's `polyroots` finds at 400 bits lies in exactly one ball,
+  10 to 15 times faster than it.
+- **Complex balls**: `real::complex_ball`, a rectangle of two `real::ball`s, with negation, the conjugate, the four
+  operations at a precision (a divisor that may be 0 giving the indeterminate ball), containment, overlap and text.
+
 ## 2026.12.12 — 2026-12-24
 
 ### Changed

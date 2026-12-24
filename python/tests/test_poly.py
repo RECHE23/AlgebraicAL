@@ -125,6 +125,23 @@ class TestPoly(unittest.TestCase):
         with self.assertRaises(ValueError):
             poly.real_roots([1, 1], 0)
 
+    def test_complex_roots(self):
+        found = poly.complex_roots([-2, 0, 0, 1], 64)  # x^3 − 2
+        self.assertEqual([m for _, _, m in found], [1, 1, 1])
+        cube = found[2][0] * found[2][0] * found[2][0]
+        self.assertTrue(cube.contains(2) and found[2][1].midpoint == 0 and found[2][1].radius == 0)
+        self.assertTrue(found[0][1].midpoint < 0 < found[1][1].midpoint and found[0][0].overlaps(found[1][0]))
+        self.assertEqual(found[0][0].precision, 64)
+        repeated = poly.complex_roots([0, 1, 0, 2, 0, 1], 53)  # x (x^2 + 1)^2
+        self.assertEqual([m for _, _, m in repeated], [2, 1, 2])
+        halves = poly.complex_roots([Fraction(1, 4), 0, 1], 53)  # ±i/2
+        self.assertTrue(halves[1][1].contains(real.BigFloat(Fraction(1, 2))))
+        self.assertEqual(poly.complex_roots([3], 53), [])
+        with self.assertRaises(ValueError):
+            poly.complex_roots([], 53)
+        with self.assertRaises(ValueError):
+            poly.complex_roots([1, 0, 1], 0)
+
     def test_roots_irreducible(self):
         self.assertEqual(poly.roots([-2, 3, 1, 2]), [(Fraction(1, 2), 1)])
         self.assertEqual(poly.roots([-4, 8, -5, 1], modulus=5), [(1, 1), (2, 2)])

@@ -9,6 +9,7 @@
 #define ALGEBRAICAL_POLY_POLY_HPP
 
 #include "algebraic.hpp"
+#include "complex_roots.hpp"
 #include "factor.hpp"
 #include "functions.hpp"
 #include "modular.hpp"

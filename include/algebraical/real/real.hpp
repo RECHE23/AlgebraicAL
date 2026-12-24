@@ -8,6 +8,7 @@
 #define ALGEBRAICAL_REAL_REAL_HPP
 
 #include "ball.hpp"
+#include "complex.hpp"
 #include "functions.hpp"
 #include "special.hpp"
 #include "value.hpp"

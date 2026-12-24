@@ -1590,6 +1590,35 @@ namespace {
                       });
   }
 
+  // [(real ball, imaginary ball, multiplicity), ...]: the complex roots of an integer (ring 0) or rational (ring 1)
+  // polynomial, each part a ball as ball_tuple gives it.
+  PyObject* poly_complex_roots(int         ring,
+                               PyObject*   a,
+                               std::size_t precision)
+  {
+    return translated([&] {
+                        if (ring == 2) {
+                          throw std::invalid_argument {"poly: complex roots need integer or rational coefficients"};
+                        }
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+                                           return static_cast<PyObject*>(nullptr); // refused above
+                                         }
+                                         else {
+                                           const auto x {Ring::read(a, integer {})};
+                                           const auto out {computed(true, [&] {
+                                                                      return algebraical::complex_roots(x, precision);
+                                                                    })};
+                                           return list_of(out, [](const algebraical::complex_root& root) {
+                                                            return tuple_of(owned {ball_tuple(root.value.real())},
+                                                                            owned {ball_tuple(root.value.imaginary())},
+                                                                            owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
+                                                          });
+                                         }
+                                       });
+                      });
+  }
+
   // ------------------------------------------------------------------------------------------------------------------
   // Real algebraic numbers. One crosses as (minimal polynomial's coefficients, (p, q) lower end, (r, s) upper end), the
   // ends equal for a rational; the Python module algebraical.algebraic wraps it in RealAlgebraic.
@@ -1768,6 +1797,8 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&algebraic_double>("algebraic_double", "algebraic_double(x) -> float", sb::arg("x"));
   m.def<&poly_real_roots>("poly_real_roots", "poly_real_roots(ring, a, precision) -> list", sb::arg("ring"),
                           sb::arg("a"), sb::arg("precision"));
+  m.def<&poly_complex_roots>("poly_complex_roots", "poly_complex_roots(ring, a, precision) -> list",
+                             sb::arg("ring"), sb::arg("a"), sb::arg("precision"));
   m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),
                               sb::arg("a"));
   m.def<&mat_mul>("mat_mul", "mat_mul(ring, modulus, a, b) -> list[list]", sb::arg("ring"), sb::arg("modulus"),

@@ -297,6 +297,20 @@ bits until they part, as Arb's root isolation raises its working precision, so t
 fuzzer checks the intervals and balls against SymPy's count and multiplicities and Sturm's count on each, on
 products of nearby linear factors and on Mignotte's polynomials, whose two roots lie a hair apart.
 
+The complex roots (`poly/complex_roots.hpp`) follow Arb's `acb_poly_find_roots`: an approximation without proof, then
+a proof. On each square-free part `f` of degree `n`, Aberth's iteration (each point moved by `N / (1 − N S)`,
+`N = f/f'`, `S` the sum of `1/(z − z_j)` over the others) runs in `bigfloat` pairs at a working precision from `n`
+points on a circle of the roots' geometric mean, at angles offset from the real axis. The proof is Weierstrass's
+correction `W_i = f(z_i) / (a_n ∏ (z_i − z_j))`, computed in complex balls (`real/complex.hpp`, a rectangle of two
+real balls): the disks of centre `z_i` and radius `n |W_i|` hold every root, and a union of `k` of them apart from the
+others holds `k` (Braess and Hadeler). A disk that misses the real axis and every other disk holds one non-real root;
+when such disks number `n` less the real roots, counted exactly by the isolation above, they are all of them, and the
+real roots come from `real_roots`, so a cluster of real roots whose disks meet needs no separation in the plane.
+Otherwise, or when a disk is wider than `2^(−p − 1)` of its centre's larger part, the working precision doubles and
+the iteration resumes from its points. A non-real root's ball is the disk's square, the centre rounded to `p` bits.
+Checked against mpmath's `polyroots` at 400 bits (every one of its roots in exactly one ball), 10 to 15 times
+faster than it: 100 random roots at 64 bits in 1.1 s, against 14 s.
+
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
 an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial
