@@ -23,6 +23,10 @@
 //                                               ` ; `, increasing; `none` when there is none (Z and Q)
 //   realballs R a P                             each root's ball of P bits as midpoint,radius^multiplicity (both
 //                                               rationals), increasing; `none` when there is none (Z and Q)
+//   mmul R O n a b                              the product of two polynomials in n variables in the monomial order O
+//                                               (lex, grlex or grevlex); a polynomial is its terms e1.e2…en:c
+//                                               separated by `|` (`0` for zero), and the product is printed so, its
+//                                               terms in the order, the greatest first
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
 //                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
@@ -284,10 +288,65 @@ namespace {
            b.radius().to_rational().to_string();
   }
 
+  // A multivariate polynomial: its terms e1.e2…en:c separated by `|`, `0` for zero.
+  template <class Ring>
+  algebraical::mpolynomial<typename Ring::type> parse_mpoly(const Ring&                  ring,
+                                                            std::size_t                  variables,
+                                                            algebraical::monomial_order  order,
+                                                            const std::string&           text)
+  {
+    std::vector<algebraical::monomial_term<typename Ring::type>> terms;
+    if (text != "0") {
+      for (const std::string& term : split(text, '|')) {
+        const std::vector<std::string> parts {split(term, ':')};
+        std::vector<std::uint64_t>     exponents;
+        for (const std::string& e : split(parts.at(0), '.')) {
+          exponents.push_back(std::stoull(e));
+        }
+        terms.push_back({.exponents = std::move(exponents), .coefficient = ring.parse(parts.at(1))});
+      }
+    }
+    return algebraical::mpolynomial<typename Ring::type>::from_terms(variables, terms, ring.context, order);
+  }
+
+  template <class Ring>
+  std::string mmul(const Ring&                     ring,
+                   const std::vector<std::string>& f)
+  {
+    algebraical::monomial_order order {algebraical::monomial_order::lex};
+    if (f.at(2) == "grlex") {
+      order = algebraical::monomial_order::grlex;
+    }
+    else if (f.at(2) == "grevlex") {
+      order = algebraical::monomial_order::grevlex;
+    }
+    const std::size_t variables {std::stoul(f.at(3))};
+    const auto        product   {parse_mpoly(ring, variables, order, f.at(4)) * parse_mpoly(ring, variables, order, f.at(5))};
+    std::string       out;
+    for (std::size_t k {0}; k < product.term_count(); ++k) {
+      std::string monomial;
+      for (const std::uint64_t e : product.exponents(k)) {
+        monomial += (monomial.empty() ? "" : ".") + std::to_string(e);
+      }
+      out += (out.empty() ? "" : "|") + monomial + ":" + Ring::print(product.coefficient(k));
+    }
+    return out.empty() ? std::string {"0"} : out;
+  }
+
   std::string answer(const std::vector<std::string>& f)
   {
     if (f.at(0) == "alg") {
       return algebraic(f);
+    }
+    if (f.at(0) == "mmul") {
+      const std::string& name {f.at(1)};
+      if (name == "Z") {
+        return mmul(integers {}, f);
+      }
+      if (name == "Q") {
+        return mmul(rationals {}, f);
+      }
+      return mmul(residues {integer {name}}, f);
     }
     const std::string& ring {f.at(1)};
     if (ring == "Z") {

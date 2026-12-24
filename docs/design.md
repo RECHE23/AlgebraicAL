@@ -315,6 +315,25 @@ the iteration resumes from its points. A non-real root's ball is the disk's squa
 Checked against mpmath's `polyroots` at 400 bits (every one of its roots in exactly one ball), 10 to 15 times
 faster than it: 100 random roots at 64 bits in 1.1 s, against 14 s.
 
+A polynomial in several variables (`poly/multivariate.hpp`, `mpolynomial`) is sparse, as FLINT's `fmpz_mpoly` and
+Singular's are: its terms sorted in its monomial order, the greatest first, their exponents in one flat array of
+`n` per term. The order is the polynomial's own (`lex`, `grlex` or `grevlex`), so that a Gröbner basis can choose it;
+two polynomials of different orders, numbers of variables or rings do not mix. A sum merges two sorted lists. A
+product takes one of three paths. When the box of the product's exponents (each variable from 0 to the sum of its
+degrees in the factors) holds at most `2^22` cells and four per pair of terms, as for dense factors, each pair adds
+its product into the cell of its monomial, numbered in mixed radix with `x_0` the most significant digit, which is
+`lex` order (the graded orders sort the result); over the residues the cells hold the representatives' products as
+integers, reduced once each. Otherwise Johnson's heap (as Monagan and Pearce use it) yields the product's terms in
+order, one pending product per term of the shorter factor, each row entering when the row above pops its first. Its
+monomials are packed one per word when they fit: fields that are linear in the exponents and compare, from the first,
+as the order does (the exponents for `lex`; the total degree then the exponents for `grlex`; the total degree then the
+partial sums `x_0 + … + x_k`, `k` from `n − 2` down, for `grevlex`, since between equal degrees the monomial whose
+last differing exponent is smaller has the larger sum before it), so the heap compares words and a product's key is
+the sum of its factors'. Past one word the heap compares the exponent vectors. Exponents and total degrees are kept
+below `2^63`, checked before a product. Fateman's benchmark, `f·(f + 1)` for `f = (1 + x + y + z + t)^n`: `n = 15`
+(3876 terms each, 46 376 in the product) in 0.32 s against SymPy's 4.9 s, `n = 20` in 2.5 s. The fuzzer compares
+products with SymPy's, term by term in each order, over Z, Q and residues, dense and sparse.
+
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
 an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial

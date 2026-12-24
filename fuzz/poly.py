@@ -541,9 +541,44 @@ def parse(ring, part):
     return [int(c) for c in part.split(",")]
 
 
+def mpoly_text(ring, terms):
+    return "|".join(".".join(map(str, e)) + ":" + ring.text(c) for e, c in terms) or "0"
+
+
+def mpoly_case(rng):
+    """A product of two polynomials in one to four variables, dense or sparse, its terms in a random order."""
+    kind = rng.choice(["Z", "Z", "Q", "P", "C"])
+    ring = Ring(kind, rng.choice(PRIMES) if kind == "P" else rng.choice(COMPOSITES) if kind == "C" else None)
+    n = rng.randint(1, 4)
+    order = rng.choice(["lex", "grlex", "grevlex"])
+    reach = rng.choice([2, 4, 8, 60, 2000])  # small boxes go to the dense array, wide ones to the heap
+
+    def draw():
+        out = {}
+        for _ in range(rng.choice([0, 1, 3, 10, 40])):
+            e = tuple(rng.randint(0, reach) for _ in range(n))
+            c = coefficient(rng, ring, rng.choice([4, 64, 200]))
+            if ring.reduce(c) != 0:
+                out[e] = ring.reduce(c)
+        return out
+
+    a, b = draw(), draw()
+    symbols = sympy.symbols(f"y0:{n}")
+    domain = sympy.QQ if kind == "Q" else sympy.ZZ
+    product = (sympy.Poly.from_dict(a or {(0,) * n: 0}, *symbols, domain=domain) *
+               sympy.Poly.from_dict(b or {(0,) * n: 0}, *symbols, domain=domain))
+    terms = [(e, ring.reduce(Fraction(int(c.numerator), int(c.denominator)) if kind == "Q" else int(c)))
+             for e, c in product.terms(order=order)]
+    terms = [(e, c) for e, c in terms if c != 0]
+    line = f"mmul {ring.name()} {order} {n} {mpoly_text(ring, a.items())} {mpoly_text(ring, b.items())}"
+    return line, mpoly_text(ring, terms)
+
+
 def make_case(rng):
     if rng.randrange(20) == 0:
         return algebraic_case(rng)
+    if rng.randrange(10) == 0:
+        return mpoly_case(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs"])

@@ -199,6 +199,10 @@ In `algebraical`:
 - **Complex roots:** `complex_roots` encloses every root of a polynomial over Z or Q in a `real::complex_ball` (a
   rectangle of two balls) of a chosen precision, with its multiplicity: the real ones from `real_roots`, the others
   found by Aberth's iteration and proven by inclusion disks, the working precision doubling until they part.
+- **Several variables:** `mpolynomial`, sparse over Z, Q and Z/nZ in the `lex`, `grlex` or `grevlex` order: sums by
+  merging, products in a dense array when the exponents' box is small and otherwise by Johnson's heap on monomials
+  packed in one word, powers, evaluation, substitution, derivatives and the coefficients in one variable. Fateman's
+  product `f·(f + 1)`, `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s).
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
   operations (by resultants), and conversions to a ball, a `double` and text.
@@ -291,7 +295,7 @@ Python (3.11 and later, one abi3 wheel per platform, free-threaded wheels for 3.
 and `fractions.Fraction`:
 
 ```python
-from algebraical import integer, matrix, ntheory, poly, rational
+from algebraical import integer, matrix, mpoly, ntheory, poly, rational
 
 ntheory.factor(2**64 + 1)                      # {274177: 1, 67280421310721: 1}
 ntheory.is_prime(2**127 - 1)                   # True
@@ -303,6 +307,7 @@ poly.factor([-1, 0, 0, 0, 1])                  # (1, [([-1, 1], 1), ([1, 1], 1),
 poly.roots([-4, 8, -5, 1], modulus=5)          # [(1, 1), (2, 2)]: (x − 1)(x − 2)² modulo 5
 poly.real_roots([-2, 0, 1], 64)                # ±√2, each in a Ball of 64 bits, with its multiplicity
 poly.complex_roots([-2, 0, 0, 1], 64)          # ∛2 and ∛2·e^(±2πi/3), each as (real Ball, imaginary Ball, 1)
+mpoly.mul({(1, 0): 1, (0, 1): 1}, {(1, 0): 1, (0, 1): -1})   # {(2, 0): 1, (0, 2): -1}: (x + y)(x − y)
 matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
 matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
 matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]

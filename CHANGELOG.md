@@ -7,6 +7,18 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Polynomials in several variables**: `mpolynomial<R>`, sparse over the integers, the rationals and the residues,
+  its terms sorted in the monomial order it carries (`lex`, `grlex` or `grevlex`). Construction from terms (like
+  monomials added), constants and variables, a univariate polynomial in one variable; the terms, the coefficient of a
+  monomial, the leading term, the total degree and the degree in a variable; evaluation, substitution of one variable,
+  derivatives, the coefficients in one variable, a change of order and text. Products in a dense array when the
+  exponents' box is small, otherwise by Johnson's heap on monomials packed in one word (the exponent vectors past
+  it). Fateman's `f·(f + 1)`, `f = (1 + x + y + z + t)^15`: 0.32 s, SymPy 4.9 s. Python: the module
+  `algebraical.mpoly`, polynomials as `dict`s from exponent tuples to coefficients (`mul`, `power`, `derivative`,
+  `evaluate`, `to_string`). A C++ `std::overflow_error` now reaches Python as `OverflowError`.
+
 ### Changed
 
 - **Faster real roots**: the shift `g(x + 2^k)` of the continued fractions scales the coefficients, shifts by 1 with

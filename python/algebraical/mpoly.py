@@ -1,0 +1,138 @@
+"""Sparse polynomials in several variables over the integers, the rationals or the residues modulo ``n``.
+
+A polynomial is a ``dict`` from exponent tuples, one exponent per variable, to nonzero coefficients:
+``{(2, 0): 3, (0, 1): -1}`` is ``3·x1² − x2`` (the form of SymPy's ``Poly.as_dict()``). Coefficients are ``int`` or
+``Fraction``; a ``Fraction`` anywhere puts the call over the rationals, and ``modulus=n`` over the residues modulo ``n``
+(results then in ``[0, n)``). The empty ``dict`` is zero. Results drop zero coefficients.
+
+Example::
+
+    from algebraical import mpoly
+    x_plus_y = {(1, 0): 1, (0, 1): 1}
+    mpoly.mul(x_plus_y, x_plus_y)        # {(2, 0): 1, (1, 1): 2, (0, 2): 1}
+    mpoly.to_string(mpoly.power(x_plus_y, 7, modulus=7), ["x", "y"], modulus=7)   # 'x^7 + y^7 (mod 7)'
+"""
+
+import operator
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+from typing import Any, Optional, SupportsIndex, Union
+
+from . import _algebraical
+from .poly import _exact
+
+__all__ = ["mul", "power", "derivative", "evaluate", "to_string"]
+
+Coefficient = Union[int, Fraction]
+Polynomial = dict[tuple[int, ...], Coefficient]
+
+_INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
+
+
+class _Ring:
+    """The ring and number of variables of a call, its polynomials in the engine's form, and its results back."""
+
+    def __init__(self, polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]],
+                 modulus: Optional[SupportsIndex], extra: Sequence[Coefficient] = ()):
+        lengths = {len(e) for p in polynomials for e in p}
+        if len(lengths) > 1:
+            raise ValueError("mpoly: exponent tuples of different lengths")
+        self.variables = lengths.pop() if lengths else 0
+        for p in polynomials:
+            for e in p:
+                if any(operator.index(k) < 0 for k in e):
+                    raise ValueError("mpoly: a negative exponent")
+        self.modulus = 0
+        if modulus is not None:
+            self.kind, self.modulus = _RESIDUES, operator.index(modulus)
+            self.inputs: list[list[tuple[tuple[int, ...], Any]]] = [
+                [(tuple(map(operator.index, e)), operator.index(c)) for e, c in p.items()]  # type: ignore[arg-type]
+                for p in polynomials]
+            self.extra: list[Any] = [operator.index(c) for c in extra]  # type: ignore[arg-type]
+            return
+        values = [{e: _exact(c) for e, c in p.items()} for p in polynomials]
+        extras = [_exact(c) for c in extra]
+        if any(c.denominator != 1 for p in values for c in p.values()) or any(c.denominator != 1 for c in extras):
+            self.kind = _RATIONALS
+            self.inputs = [[(tuple(map(operator.index, e)), (c.numerator, c.denominator)) for e, c in p.items()]
+                           for p in values]
+            self.extra = [(c.numerator, c.denominator) for c in extras]
+        else:
+            self.kind = _INTEGERS
+            self.inputs = [[(tuple(map(operator.index, e)), c.numerator) for e, c in p.items()] for p in values]
+            self.extra = [c.numerator for c in extras]
+
+    def value(self, c: Any) -> Coefficient:
+        return Fraction(*c) if self.kind == _RATIONALS else c
+
+    def polynomial(self, terms: list[tuple[tuple[int, ...], Any]]) -> Polynomial:
+        return {e: self.value(c) for e, c in terms}
+
+
+def mul(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Coefficient],
+        modulus: Optional[SupportsIndex] = None) -> Polynomial:
+    """Return the product ``a · b`` (by Johnson's heap, the terms produced in order).
+
+    Raises:
+        ValueError: the exponent tuples differ in length, or an exponent is negative.
+    """
+    ring = _Ring((a, b), modulus)
+    return ring.polynomial(_algebraical.mpoly_mul(ring.kind, ring.modulus, ring.variables, *ring.inputs))
+
+
+def power(a: Mapping[tuple[int, ...], Coefficient], e: SupportsIndex,
+          modulus: Optional[SupportsIndex] = None) -> Polynomial:
+    """Return ``a^e`` (1 for ``e = 0``, in ``a``'s variables).
+
+    Raises:
+        ValueError: ``e`` is negative, or the exponent tuples are not valid.
+    """
+    exponent = operator.index(e)
+    if exponent < 0:
+        raise ValueError("mpoly.power: a negative exponent")
+    ring = _Ring((a,), modulus)
+    return ring.polynomial(_algebraical.mpoly_pow(ring.kind, ring.modulus, ring.variables, ring.inputs[0], exponent))
+
+
+def derivative(a: Mapping[tuple[int, ...], Coefficient], variable: SupportsIndex,
+               modulus: Optional[SupportsIndex] = None) -> Polynomial:
+    """Return the derivative of ``a`` in the variable ``variable``, from 0.
+
+    Raises:
+        ValueError: there is no such variable, or the exponent tuples are not valid.
+    """
+    ring = _Ring((a,), modulus)
+    index = operator.index(variable)
+    if not 0 <= index < ring.variables:
+        raise ValueError("mpoly.derivative: no such variable")
+    return ring.polynomial(_algebraical.mpoly_derivative(ring.kind, ring.modulus, ring.variables, ring.inputs[0], index))
+
+
+def evaluate(a: Mapping[tuple[int, ...], Coefficient], point: Sequence[Coefficient],
+             modulus: Optional[SupportsIndex] = None) -> Coefficient:
+    """Return the value of ``a`` at ``point``, one value per variable.
+
+    Raises:
+        ValueError: ``point`` has not one value per variable, or the exponent tuples are not valid.
+    """
+    ring = _Ring((a,), modulus, point)
+    if a and len(point) != ring.variables:
+        raise ValueError("mpoly.evaluate: not one value per variable")
+    variables = ring.variables if a else len(point)
+    return ring.value(_algebraical.mpoly_evaluate(ring.kind, ring.modulus, variables, ring.inputs[0], ring.extra))
+
+
+def to_string(a: Mapping[tuple[int, ...], Coefficient], names: Optional[Sequence[str]] = None,
+              modulus: Optional[SupportsIndex] = None) -> str:
+    """Return ``a`` in text, the greatest term first in the lexicographic order: ``3*x^2*y - z + 1``, the variables
+    named ``x1``, ``x2``… unless ``names`` gives one name per variable; over the residues `` (mod n)`` follows.
+
+    Raises:
+        ValueError: ``names`` is not one per variable, or the exponent tuples are not valid.
+    """
+    ring = _Ring((a,), modulus)
+    given = list(names) if names is not None else []
+    if given and a and len(given) != ring.variables:
+        raise ValueError("mpoly.to_string: not one name per variable")
+    variables = ring.variables if a else len(given)
+    return str(_algebraical.mpoly_text(ring.kind, ring.modulus, variables, ring.inputs[0], given))

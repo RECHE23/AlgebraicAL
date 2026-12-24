@@ -150,7 +150,7 @@ namespace {
 
   // ------------------------------------------------------------------------------------------------------------------
   // Errors: no C++ exception crosses the C API. The library's domain_error (a modulus that is not prime, a root of a
-  // negative number) and invalid_argument become ValueError, a size past a limit OverflowError, bad_alloc
+  // negative number) and invalid_argument become ValueError, a size or an exponent past a limit OverflowError, bad_alloc
   // MemoryError, anything else algebraical.error.
   // ------------------------------------------------------------------------------------------------------------------
 
@@ -183,7 +183,10 @@ namespace {
     catch (const std::out_of_range& refused) {
       PyErr_SetString(PyExc_OverflowError, refused.what());
     }
-    catch (const std::range_error& refused) { // a bigfloat's exponent past ±2^61
+    catch (const std::range_error& refused) {    // a bigfloat's exponent past ±2^61
+      PyErr_SetString(PyExc_OverflowError, refused.what());
+    }
+    catch (const std::overflow_error& refused) { // a polynomial's exponent past 2^63 − 1
       PyErr_SetString(PyExc_OverflowError, refused.what());
     }
     catch (...) {
@@ -1620,6 +1623,148 @@ namespace {
   }
 
   // ------------------------------------------------------------------------------------------------------------------
+  // Multivariate polynomials, as lists of (exponent tuple, coefficient) pairs, the coefficient as the ring's `entry`
+  // reads it, in `variables` variables; the Python module algebraical.mpoly turns them into dicts.
+
+  // The context of the ring numbered as Ring: the modulus for residues, none otherwise.
+  template <class Ring>
+  typename algebraical::ring_traits<typename Ring::type>::context_type mpoly_context(const integer& modulus)
+  {
+    if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+      return modulus;
+    }
+    else {
+      return {};
+    }
+  }
+
+  template <class Ring>
+  algebraical::mpolynomial<typename Ring::type> read_mpoly(PyObject*      terms,
+                                                           std::size_t    variables,
+                                                           const integer& modulus)
+  {
+    std::vector<algebraical::monomial_term<typename Ring::type>> out;
+    integer_ring::for_each_item(terms, [&](PyObject* item) {
+                                  if (PyTuple_Check(item) == 0 || PyTuple_Size(item) != 2) {
+                                    throw sb::cast_error {"expected (exponents, coefficient) pairs, got " + sb::py_type_name(item)};
+                                  }
+                                  std::vector<std::uint64_t> exponents;
+                                  integer_ring::for_each_item(PyTuple_GetItem(item, 0), [&](PyObject* e) {
+                                                                exponents.push_back(sb::caster<std::size_t>::from_python(e));
+                                                              });
+                                  out.push_back({.exponents   = std::move(exponents),
+                                                 .coefficient = Ring::entry(PyTuple_GetItem(item, 1), modulus)});
+                                });
+    return algebraical::mpolynomial<typename Ring::type>::from_terms(variables, out, mpoly_context<Ring>(modulus));
+  }
+
+  template <class Ring>
+  PyObject* terms_of_mpoly(const algebraical::mpolynomial<typename Ring::type>& p)
+  {
+    owned out {PyList_New(static_cast<Py_ssize_t>(p.term_count()))};
+    for (std::size_t k {0}; k < p.term_count(); ++k) {
+      const std::span<const std::uint64_t> e         {p.exponents(k)};
+      owned                                exponents {PyTuple_New(static_cast<Py_ssize_t>(e.size()))};
+      for (std::size_t v {0}; v < e.size(); ++v) {
+        PyTuple_SetItem(exponents.get(), static_cast<Py_ssize_t>(v), owned {PyLong_FromUnsignedLongLong(e[v])}.release());
+      }
+      PyList_SetItem(out.get(), static_cast<Py_ssize_t>(k),
+                     tuple_of(owned {exponents.release()}, owned {Ring::write(p.coefficient(k))})); // steals
+    }
+    return out.release();
+  }
+
+  // A polynomial large enough that the work on it outlasts releasing and taking back the GIL.
+  template <class R>
+  bool heavy(const algebraical::mpolynomial<R>& p)
+  {
+    constexpr std::size_t terms {16};
+    return p.term_count() > terms;
+  }
+
+  PyObject* mpoly_mul(int            ring,
+                      const integer& modulus,
+                      std::size_t    variables,
+                      PyObject*      a,
+                      PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {read_mpoly<Ring>(a, variables, modulus)};
+                                         const auto y {read_mpoly<Ring>(b, variables, modulus)};
+                                         return terms_of_mpoly<Ring>(computed(heavy(x) || heavy(y), [&] { return x * y; }));
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_pow(int            ring,
+                      const integer& modulus,
+                      std::size_t    variables,
+                      PyObject*      a,
+                      std::uint64_t  e)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {read_mpoly<Ring>(a, variables, modulus)};
+                                         return terms_of_mpoly<Ring>(computed(x.term_count() > 1 && e > 2, [&] {
+                                                                                return pow(x, e);
+                                                                              }));
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_derivative(int            ring,
+                             const integer& modulus,
+                             std::size_t    variables,
+                             PyObject*      a,
+                             std::size_t    index)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         return terms_of_mpoly<Ring>(read_mpoly<Ring>(a, variables, modulus).derivative(index));
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_evaluate(int            ring,
+                           const integer& modulus,
+                           std::size_t    variables,
+                           PyObject*      a,
+                           PyObject*      point)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         using R = typename Ring::type;
+                                         const auto     x {read_mpoly<Ring>(a, variables, modulus)};
+                                         std::vector<R> values;
+                                         integer_ring::for_each_item(point, [&](PyObject* item) {
+                                                                       values.push_back(Ring::entry(item, modulus));
+                                                                     });
+                                         return Ring::write(x(std::span<const R> {values}));
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_text(int            ring,
+                       const integer& modulus,
+                       std::size_t    variables,
+                       PyObject*      a,
+                       PyObject*      names)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         std::vector<std::string> held;
+                                         integer_ring::for_each_item(names, [&](PyObject* item) {
+                                                                       held.push_back(sb::caster<std::string>::from_python(item));
+                                                                     });
+                                         const std::vector<std::string_view> views(held.begin(), held.end());
+                                         const std::string text {read_mpoly<Ring>(a, variables, modulus).to_string(views)};
+                                         return PyUnicode_FromStringAndSize(text.data(), static_cast<Py_ssize_t>(text.size()));
+                                       });
+                      });
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------
   // Real algebraic numbers. One crosses as (minimal polynomial's coefficients, (p, q) lower end, (r, s) upper end), the
   // ends equal for a rational; the Python module algebraical.algebraic wraps it in RealAlgebraic.
   // ------------------------------------------------------------------------------------------------------------------
@@ -1799,6 +1944,16 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                           sb::arg("a"), sb::arg("precision"));
   m.def<&poly_complex_roots>("poly_complex_roots", "poly_complex_roots(ring, a, precision) -> list",
                              sb::arg("ring"), sb::arg("a"), sb::arg("precision"));
+  m.def<&mpoly_mul>("mpoly_mul", "mpoly_mul(ring, modulus, variables, a, b) -> list", sb::arg("ring"),
+                    sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
+  m.def<&mpoly_pow>("mpoly_pow", "mpoly_pow(ring, modulus, variables, a, e) -> list", sb::arg("ring"),
+                    sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("e"));
+  m.def<&mpoly_derivative>("mpoly_derivative", "mpoly_derivative(ring, modulus, variables, a, index) -> list",
+                           sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("index"));
+  m.def<&mpoly_evaluate>("mpoly_evaluate", "mpoly_evaluate(ring, modulus, variables, a, point) -> object",
+                         sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("point"));
+  m.def<&mpoly_text>("mpoly_text", "mpoly_text(ring, modulus, variables, a, names) -> str", sb::arg("ring"),
+                     sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("names"));
   m.def<&poly_is_irreducible>("poly_is_irreducible", "poly_is_irreducible(modulus, a) -> bool", sb::arg("modulus"),
                               sb::arg("a"));
   m.def<&mat_mul>("mat_mul", "mat_mul(ring, modulus, a, b) -> list[list]", sb::arg("ring"), sb::arg("modulus"),

@@ -97,7 +97,21 @@ namespace {
            factors[0] == ipoly {1, 1} && factors[1] == ipoly {-1, 1};
   }
 
+  // Polynomials in two variables: (x + y)(x − y) = x² − y² in a dense array, (x^50 + y)(x^50 − y) by the packed heap
+  // (its box is far larger than its four pairs), in graded reverse lexicographic order, and a derivative.
+  constexpr bool multivariate()
+  {
+    using mpoly = algebraical::mpolynomial<integer>;
+    constexpr auto order {algebraical::monomial_order::grevlex};
+    const mpoly    x     {mpoly::variable(0, 2, {}, order)};
+    const mpoly    y     {mpoly::variable(1, 2, {}, order)};
+    const mpoly    far   {pow(x, 50)};
+    return (x + y) * (x - y) == (x * x) - (y * y) && (far + y) * (far - y) == (far * far) - (y * y) &&
+           ((x * x) * y).derivative(0) == (x * y) * integer {2};
+  }
+
   static_assert(arithmetic());
+  static_assert(multivariate());
   static_assert(functions());
   static_assert(factorisation());
   static_assert(square_free());
@@ -110,6 +124,7 @@ namespace {
 TEST(poly_compile_time)
 {
   EXPECT(arithmetic());
+  EXPECT(multivariate());
   EXPECT(functions());
   EXPECT(factorisation());
   EXPECT(square_free());

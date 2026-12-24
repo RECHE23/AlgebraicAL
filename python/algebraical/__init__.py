@@ -3,7 +3,7 @@ r"""AlgebraicAL — exact and algebraic computation, exposed to Python.
 AlgebraicAL is a header-only C++20 library whose every algorithm also runs during compilation: arbitrary-precision
 integers and rationals, number theory, finite fields, polynomials, exact linear algebra and correctly rounded
 multiprecision floats, and real algebraic numbers. This package carries the headers (:func:`get_include`) and the
-compiled extension, ``algebraical._algebraical``, under seven modules that take and return Python's own ``int`` and
+compiled extension, ``algebraical._algebraical``, under eight modules that take and return Python's own ``int`` and
 ``fractions.Fraction`` (and, for the last two, numbers of their own):
 
 * :mod:`algebraical.integer` — integer roots, the extended GCD, perfect squares;
@@ -12,6 +12,8 @@ compiled extension, ``algebraical._algebraical``, under seven modules that take 
   the Chinese remainder theorem;
 * :mod:`algebraical.poly` — polynomials over the integers, the rationals and the residues: products, division, GCDs,
   resultants, factorisation and roots;
+* :mod:`algebraical.mpoly` — sparse polynomials in several variables over the same rings, as ``dict`` from exponent
+  tuples to coefficients: products, powers, derivatives, evaluation and text;
 * :mod:`algebraical.matrix` — matrices over the same rings: determinants (Bareiss), ranks, reduced row echelon
   forms, kernels, inverses, linear systems and characteristic polynomials; over the integers, Hermite and Smith
   normal forms and LLL reduction;
@@ -36,7 +38,8 @@ import typing as _typing
 from algebraical import _algebraical
 from algebraical._algebraical import error
 
-__all__ = ["error", "get_include", "__version__", "integer", "rational", "ntheory", "poly", "matrix", "real", "algebraic"]
+__all__ = ["error", "get_include", "__version__", "integer", "rational", "ntheory", "poly", "mpoly", "matrix", "real",
+           "algebraic"]
 
 __version__ = "2026.12.13"
 
@@ -44,14 +47,14 @@ if _algebraical.version() != __version__:  # pragma: no cover - a stale in-place
     raise ImportError(f"algebraical: the extension was built as {_algebraical.version()}, the package is "
                       f"{__version__}: rebuild it (make python)")
 
-_SUBMODULES = ("integer", "rational", "ntheory", "poly", "matrix", "real", "algebraic")
+_SUBMODULES = ("integer", "rational", "ntheory", "poly", "mpoly", "matrix", "real", "algebraic")
 
 if _typing.TYPE_CHECKING:  # the type checker sees the submodules themselves, and no catch-all attribute
-    from algebraical import algebraic, integer, matrix, ntheory, poly, rational, real  # noqa: F401
+    from algebraical import algebraic, integer, matrix, mpoly, ntheory, poly, rational, real  # noqa: F401
 else:
     def __getattr__(name: str) -> _types.ModuleType:
         """Loads algebraical.integer, algebraical.rational, algebraical.ntheory, algebraical.poly,
-        algebraical.matrix, algebraical.real and algebraical.algebraic on first use."""
+        algebraical.mpoly, algebraical.matrix, algebraical.real and algebraical.algebraic on first use."""
         if name in _SUBMODULES:
             import importlib  # pylint: disable=import-outside-toplevel
 
