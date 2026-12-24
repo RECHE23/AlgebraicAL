@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.12 — 2026-12-24
+
 ### Changed
 
 - **Real roots by continued fractions**: `real_root_intervals`, `real_roots` and `real_algebraic` isolate the real roots
