@@ -150,6 +150,8 @@ TEST(poly_algebraic_conversions)
                             }()};
   EXPECT(two.to_ball(200).contains(sqrt(bigfloat {integer {2}, 400}, 400)));
   EXPECT(real_algebraic {rational(1, 3)}.to_ball(64).contains(bigfloat {rational(1, 3), 64}));
+  // A precision past the limit is refused before the interval is refined to it.
+  EXPECT_THROWS(static_cast<void>(two.to_ball(algebraical::real::max_precision + 1)), std::invalid_argument);
   EXPECT(two.to_string() == "1.414213562373095e0" && two.to_string(30) == "1.41421356237309504880168872421e0");
   EXPECT(real_algebraic {rational(-7, 3)}.to_string() == "-7/3");
   constexpr double third {0.33333333333333331};

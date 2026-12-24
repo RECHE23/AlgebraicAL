@@ -51,6 +51,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **`tanh` of a ball** near `3·2^58` threw `std::range_error` (`cosh²` leaves the range though `cosh` does not); the
   bound 1 now takes over a binade earlier. `lgamma`, `digamma`, `asinh` and `acosh` document the `std::range_error`
   (`OverflowError` in Python) they throw at the top of the exponent range.
+- **`real_algebraic`**: `to_ball` with a precision past the limit refined the interval to it before refusing (it did
+  not end; since 2026.12.10); the precision is checked first. Its `noexcept` moves allocated the polynomial `x` for
+  the moved-from number, so that a failed allocation ended the program: the moved-from number now keeps an empty
+  polynomial, read as `x`. `minimal_polynomial()` returns a copy.
 
 ## 2026.12.14 — 2026-12-24
 

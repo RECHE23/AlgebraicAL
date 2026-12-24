@@ -305,10 +305,11 @@ namespace algebraical {
     //! \brief A copy. \param[in] other The number.
     constexpr real_algebraic(const real_algebraic& other) = default;
 
-    //! \brief Takes `other`'s value, leaving it zero (minimal polynomial `x`, never the zero polynomial).
+    //! \brief Takes `other`'s value, leaving it zero. Nothing is allocated (which a `noexcept` move could not report):
+    //!        `other` keeps an empty polynomial, which reads as the minimal polynomial `x`.
     //! \param[in,out] other The number.
     constexpr real_algebraic(real_algebraic&& other) noexcept
-      : minimal_ {std::exchange(other.minimal_, polynomial<integer> {integer {}, integer {1}})}
+      : minimal_ {std::exchange(other.minimal_, polynomial<integer> {})}
         , value_ {std::move(other.value_)}
         , root_ {std::exchange(other.root_, detail::isolated_root {})}
     {}
@@ -316,11 +317,12 @@ namespace algebraical {
     //! \brief A copy. \param[in] other The number. \return This number.
     constexpr real_algebraic& operator=(const real_algebraic& other) = default;
 
-    //! \brief Takes `other`'s value, leaving it zero. \param[in,out] other The number. \return This number.
+    //! \brief Takes `other`'s value, leaving it zero, without allocating (as the move constructor does).
+    //! \param[in,out] other The number. \return This number.
     constexpr real_algebraic& operator=(real_algebraic&& other) noexcept
     {
       if (this != &other) {
-        minimal_ = std::exchange(other.minimal_, polynomial<integer> {integer {}, integer {1}});
+        minimal_ = std::exchange(other.minimal_, polynomial<integer> {});
         value_   = std::move(other.value_);
         root_    = std::exchange(other.root_, detail::isolated_root {});
       }
@@ -431,16 +433,20 @@ namespace algebraical {
                                                        .factor = 0, .grid = 2}};
     }
 
-    //! \brief The minimal polynomial: irreducible, primitive, its leading coefficient positive. \return It.
-    [[nodiscard]] constexpr const polynomial<integer>& minimal_polynomial() const noexcept
+    //! \brief The minimal polynomial: irreducible, primitive, its leading coefficient positive. \return It (a copy:
+    //!        a moved-from number holds none, and answers `x`).
+    [[nodiscard]] constexpr polynomial<integer> minimal_polynomial() const
     {
+      if (minimal_.is_zero()) {
+        return polynomial<integer> {integer {}, integer {1}};
+      }
       return minimal_;
     }
 
     //! \brief The degree, the minimal polynomial's. \return It, 1 for a rational.
     [[nodiscard]] constexpr std::size_t degree() const noexcept
     {
-      return static_cast<std::size_t>(minimal_.degree());
+      return minimal_.is_zero() ? 1 : static_cast<std::size_t>(minimal_.degree());
     }
 
     //! \brief Whether the number is rational. \return Whether its degree is 1.
@@ -493,6 +499,7 @@ namespace algebraical {
       if (is_rational()) {
         return real::ball {value_, precision};
       }
+      static_cast<void>(real::detail::checked_precision(precision));
       detail::isolated_root r {root_};
       return detail::enclose(minimal_.coefficients(), r, precision);
     }
@@ -672,7 +679,7 @@ namespace algebraical {
       return order;
     }
 
-    polynomial<integer>   minimal_;  //!< The minimal polynomial.
+    polynomial<integer>   minimal_;  //!< The minimal polynomial; empty (read as `x`) in a moved-from number.
     rational              value_;    //!< The number, when rational.
     detail::isolated_root root_  {}; //!< The isolating interval, when irrational.
   };
