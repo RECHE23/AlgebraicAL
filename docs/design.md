@@ -269,12 +269,23 @@ The roots over `GF(p)` need no factorisation: for each square-free part `f`, `gc
 linear factors, which the equal-degree splitting separates. The rational roots over Z and Q come from the linear
 factors of the factorisation over Z, `a·x + b` giving `−b/a`.
 
-The real roots (`poly/real_roots.hpp`) are isolated by Descartes's rule of signs on bisected intervals, the method of
-Vincent, Collins and Akritas, on each part of the square-free decomposition apart: Cauchy's bound `2^K` maps the
-positive and the negative roots into `(0, 1)`; a node `[c, c + 1] / 2^k` keeps `2^(k·n) q((x + c) / 2^k)`, whose
-reversed Taylor shift by 1 has as many sign changes as roots in the interval when that count is 0 or 1; past 1 it is
-halved (`2^n q(x / 2)`, then shifted by 1 for the right half), a root at the midpoint found exactly and divided out.
-An explicit stack replaces the recursion. Roots of different parts are distinct, so intervals that meet are bisected
+The real roots (`poly/real_roots.hpp`) are isolated by continued fractions, the method of Vincent, Akritas and
+Strzeboński, on each part of the square-free decomposition apart, the positive roots of `f(x)` and of `f(−x)`. A node
+is `g = (cx + d)^n f(M(x))` for a Möbius map `M(x) = (ax + b)/(cx + d)` with nonnegative entries, whose positive roots
+are those of `f` in `M`'s interval; Descartes's rule counts them exactly when 0 or 1. Past 1, Kioustelidis's bound on
+the reversed polynomial gives a power of two `2^k` below every positive root, and when it is at least 1 the node moves
+past it (`g(x + 2^k)`); otherwise it splits at 1 into `g(x + 1)` and `(x + 1)^n g(1/(x + 1))`, a root at the split
+found exactly. The bisection it replaces (Vincent, Collins and Akritas) doubled the coefficients' size at each level,
+so two close roots (Mignotte's `x^n − 2(1000x − 1)^2`, `2^-930` apart at degree 300) cost seconds and gigabytes; the
+continued fractions grow them with the partial quotients only (0.6 s and 55 MB there; sympy's, on rational intervals,
+0.24 s; Wilkinson's degree 100 in 10 ms, the Chebyshev polynomial T200 in 1 s against sympy's 3.7 s). Each root's
+rational interval becomes a dyadic cell by the signs at grid points of half its width, galloping toward an end the
+root lies close to (an end of the continued fractions may sit between two close roots) with the gallop's exponent
+bisected once it overshoots; a rational root found at a split but not dyadic is isolated between lower bounds of the
+two sides' roots, then put in a cell. Evaluating `f` at a point of `d` bits splits the coefficients in halves
+(`low · 2^(d·|high|) + x^|low| · high`), so the products are balanced and Karatsuba's and Toom's apply where Horner's
+rule would cost `O(n² d²)`. An explicit stack replaces the recursion. Roots of different parts are distinct, so
+intervals that meet are bisected
 until they part, each bisection keeping the factor's sign between the lower end and the root (taken from the
 derivative where the end is itself a root). A ball of `p` bits comes from an interval refined until the end nearer
 0 has `p + 2` bits more than its width, its midpoint rounded to `p` bits. The refinement is Abbott's quadratic interval

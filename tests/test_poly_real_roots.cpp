@@ -17,6 +17,7 @@ namespace {
   using algebraical::polynomial;
   using algebraical::rational;
   using algebraical::real_root_interval;
+  namespace detail = algebraical::detail;
   using algebraical::real::ball;
   using algebraical::real::bigfloat;
   using ipoly = polynomial<integer>;
@@ -85,13 +86,15 @@ TEST(poly_real_roots_isolation)
   // x^3 − x: −1 and 1 in intervals ending at 0, which is exact.
   const auto three {real_root_intervals(ipoly {0, -1, 0, 1})};
   EXPECT(encloses(three, {rational {-1}, rational {0}, rational {1}}));
-  EXPECT((three[0] == real_root_interval {.lower = rational {-4}, .upper = rational {0}, .multiplicity = 1}));
+  EXPECT((three[0] == real_root_interval {.lower = rational {-2}, .upper = rational {0}, .multiplicity = 1}));
   EXPECT((three[1] == real_root_interval {.lower = rational {0}, .upper = rational {0}, .multiplicity = 1}));
-  // (2x − 1)(3x − 1)(x − 1)(4x − 1)(x − 3): 1/2, 1/4 and 1 exact at midpoints, 1/3 in an interval starting at 1/4.
+  // (2x − 1)(3x − 1)(x − 1)(4x − 1)(x − 3): 1/2, 1/4 and 1 exact where the continued fractions split; 1/3 found there
+  // too but not dyadic, so isolated between bounds of its neighbours' roots, then in a dyadic cell.
   const ipoly five   {ipoly {-1, 2} *ipoly {-1, 3} *ipoly {-1, 1} *ipoly {-1, 4} *ipoly {-3, 1}};
   const auto  fifths {real_root_intervals(five)};
   EXPECT(encloses(fifths, {rational(1, 4), rational(1, 3), rational(1, 2), rational {1}, rational {3}}));
-  EXPECT(fifths[0].upper == rational(1, 4) && fifths[1].lower == rational(1, 4) && fifths[1].upper == rational(1, 2));
+  EXPECT(fifths[0].lower == rational(1, 4) && fifths[0].upper == rational(1, 4));
+  EXPECT(fifths[1].lower == rational(5, 16) && fifths[1].upper == rational(11, 32));
   // The mirror, (2x + 1)(3x + 1)(x + 1)(4x + 1)(x + 3): −1/2, −1/4 and −1 exact on the negative side.
   const ipoly mirror {ipoly {1, 2} *ipoly {1, 3} *ipoly {1, 1} *ipoly {1, 4} *ipoly {3, 1}};
   EXPECT(encloses(real_root_intervals(mirror),
@@ -132,6 +135,38 @@ TEST(poly_real_roots_multiplicities)
   // x^2 (x − 1/2) over Q: 0 twice, 1/2 once.
   const auto q {real_root_intervals(qpoly {rational {0}, rational {0}, rational(-1, 2), rational {1}})};
   EXPECT(encloses(q, {rational {0}, rational(1, 2)}) && q[0].multiplicity == 2 && q[1].multiplicity == 1);
+}
+
+TEST(poly_real_roots_continued_fractions)
+{
+  // 2/3 found at a split of a node whose map increases, not dyadic: isolated between its neighbours' bounds.
+  const ipoly rational_pair {ipoly {-2, 3} *ipoly {-9, 10}};
+  EXPECT(encloses(real_root_intervals(rational_pair), {rational(2, 3), rational(9, 10)}));
+  // Degree 40: the evaluation splits its coefficients twice over.
+  std::vector<integer> c(41, integer {});
+  c.front() = integer {-3};
+  c.back()  = integer {1};
+  const ipoly forty     {c};
+  const auto  two_roots {real_root_intervals(forty)};
+  EXPECT(two_roots.size() == 2 && isolates(forty, two_roots));
+  // A grid point on the root itself.
+  const detail::isolated_root hit {detail::dyadic_cell({integer {-1}, integer {1}}, rational {0}, rational {2}, -1, 0)};
+  EXPECT(hit.exact && detail::lower_end(hit) == rational {1});
+}
+
+TEST(poly_real_roots_refinement)
+{
+  // Abbott's refinement: both ends roots (no secant, a bisection lands on 1); the secant's grid point on the root; its
+  // neighbour on the root.
+  detail::isolated_root between {.c = integer {}, .e = 1, .exact = false, .left_sign = 1, .factor = 0, .grid = 2};
+  detail::refine({integer {}, integer {2}, integer {-3}, integer {1}}, between);
+  EXPECT(between.exact && detail::lower_end(between) == rational {1});
+  detail::isolated_root secant {.c = integer {}, .e = 1, .exact = false, .left_sign = -1, .factor = 0, .grid = 2};
+  detail::refine({integer {-1}, integer {1}}, secant);
+  EXPECT(secant.exact && detail::lower_end(secant) == rational {1});
+  detail::isolated_root next {.c = integer {}, .e = 1, .exact = false, .left_sign = -1, .factor = 0, .grid = 2};
+  detail::refine({integer {-1}, integer {}, integer {1}}, next);
+  EXPECT(next.exact && detail::lower_end(next) == rational {1});
 }
 
 TEST(poly_real_roots_hard)

@@ -1,8 +1,8 @@
 /*!
  * \file algebraical/poly/real_roots.hpp
  * \brief The real roots of a polynomial over the integers or the rationals: isolated in disjoint intervals with
- *        dyadic endpoints by Descartes's rule of signs on bisected intervals (the method of Vincent, Collins and
- *        Akritas), each part of the square-free decomposition apart, then refined by bisection to a
+ *        dyadic endpoints by continued fractions and Descartes's rule of signs (the method of Vincent, Akritas and
+ *        Strzeboński), each part of the square-free decomposition apart, then refined to a
  *        \ref algebraical::real::ball "ball" of any precision.
  */
 #ifndef ALGEBRAICAL_POLY_REAL_ROOTS_HPP
@@ -11,10 +11,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
 #include "../integer/value.hpp"
+#include "../rational/functions.hpp"
 #include "../rational/value.hpp"
 #include "../real/ball.hpp"
 #include "factor.hpp"
@@ -88,9 +90,55 @@ namespace algebraical {
       return dyadic(r.c + integer {1}, r.e);
     }
 
+    //! \brief A value of a run of coefficients and the power of the point over that run.
+    struct partial_value
+    {
+      integer value; //!< `Σ f_i x^(i − from) 2^(d (to − 1 − i))` over the run `[from, to)`.
+      integer power; //!< `x^(to − from)`, when asked for.
+    };
+
+    //! \brief The runs evaluated by Horner's rule; longer ones are split.
+    inline constexpr std::size_t horner_run {16};
+
+    /*!
+     * \brief The value of the run `[from, to)` of `f` at `x / 2^d`, scaled by `2^(d (to − from − 1))`: Horner's rule on
+     *        a short run; a long one splits in halves, `low · 2^(d · |high|) + x^|low| · high`, so the products are
+     *        balanced and the fast multiplications apply (Horner's rule multiplies a value of `n·d` bits by `x` `n`
+     *        times, `O(n² d²)`).
+     * \param[in] f The coefficients. \param[in] x The point's numerator. \param[in] d The point's exponent, `−e`.
+     * \param[in] from,to The run, nonempty. \param[in] power Whether its power is needed (the last run's is not).
+     * \return Its value, and its power when needed.
+     */
+    [[nodiscard]] constexpr partial_value run_value(const integer_coefficients& f,
+                                                    const integer&              x,
+                                                    std::size_t                 d,
+                                                    std::size_t                 from,
+                                                    std::size_t                 to,
+                                                    bool                        power)
+    {
+      if (to - from <= horner_run) {
+        partial_value out {.value = f[to - 1], .power = {}};
+        for (std::size_t i {to - 1}; i > from; --i) {
+          out.value = (out.value * x) + (f[i - 1] << (d * (to - i)));
+        }
+        if (power) {
+          out.power = pow(x, static_cast<std::uint64_t>(to - from));
+        }
+        return out;
+      }
+      const std::size_t   middle {from + ((to - from) / 2)};
+      const partial_value low    {run_value(f, x, d, from, middle, true)};
+      const partial_value high   {run_value(f, x, d, middle, to, power)};
+      partial_value       out    {.value = (low.value << (d * (to - middle))) + (low.power * high.value), .power = {}};
+      if (power) {
+        out.power = low.power * high.power;
+      }
+      return out;
+    }
+
     /*!
      * \brief The value `f(c·2^e)`, exactly, scaled by `2^(d·n)` for a negative exponent `e = −d` (so that values at
-     *        one exponent compare): Horner's rule on `2^(d·n) f(c / 2^d)`.
+     *        one exponent compare), by \ref run_value.
      * \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point `c·2^e`.
      * \return The value, scaled.
      */
@@ -98,20 +146,10 @@ namespace algebraical {
                                              const integer&              c,
                                              std::int64_t                e)
     {
-      const std::size_t n     {f.size() - 1};
-      integer           value {f[n]};
       if (e >= 0) {
-        const integer x {c << static_cast<std::size_t>(e)};
-        for (std::size_t i {n}; i > 0; --i) {
-          value = value * x + f[i - 1];
-        }
-        return value;
+        return run_value(f, c << static_cast<std::size_t>(e), 0, 0, f.size(), false).value;
       }
-      const auto d {static_cast<std::size_t>(-e)};
-      for (std::size_t i {n}; i > 0; --i) {
-        value = value * c + (f[i - 1] << (d * (n - i + 1)));
-      }
-      return value;
+      return run_value(f, c, static_cast<std::size_t>(-e), 0, f.size(), false).value;
     }
 
     //! \brief The sign of `f(c·2^e)`. \param[in] f The coefficients, of degree at least 0. \param[in] c,e The point
@@ -124,8 +162,9 @@ namespace algebraical {
     }
 
     /*!
-     * \brief The number of sign changes of a sequence, its zeros skipped, counted up to 2.
-     * \param[in] a The sequence. \return 0, 1 or 2 (2 for two or more).
+     * \brief The number of sign changes of a sequence, its zeros skipped: Descartes's bound on the positive roots of
+     *        the polynomial of those coefficients, exact when 0 or 1.
+     * \param[in] a The sequence. \return The count.
      */
     [[nodiscard]] constexpr std::size_t sign_variations(const integer_coefficients& a)
     {
@@ -140,94 +179,280 @@ namespace algebraical {
           last = sign;
         }
       }
-      return std::min(count, std::size_t {2});
+      return count;
     }
 
-    //! \brief `q(x + 1)` in place, by the classic `n²/2` additions. \param[in,out] a The coefficients of `q`.
-    constexpr void taylor_shift(integer_coefficients& a)
+    //! \brief `q(x + 2^k)` in place, by the classic `n²/2` additions. \param[in,out] a The coefficients of `q`.
+    //! \param[in] k The shift's exponent.
+    constexpr void taylor_shift(integer_coefficients& a,
+                                std::size_t           k = 0)
     {
       const std::size_t size {a.size()};
       for (std::size_t i {0}; i + 1 < size; ++i) {
         for (std::size_t j {size - 1}; j > i; --j) {
-          a[j - 1] += a[j];
+          a[j - 1] += a[j] << k;
+        }
+      }
+    }
+
+    //! \brief `x^n q(1 / x)`: the coefficients reversed. \param[in] a The coefficients of `q`. \return Them.
+    [[nodiscard]] constexpr integer_coefficients reversed(const integer_coefficients& a)
+    {
+      integer_coefficients out(a.rbegin(), a.rend());
+      return out;
+    }
+
+    //! \brief `⌈a / b⌉` for a positive `b`. \param[in] a,b The operands. \return It.
+    [[nodiscard]] constexpr std::int64_t ceiling_quotient(std::int64_t a,
+                                                          std::int64_t b) noexcept
+    {
+      return a >= 0 ? (a + b - 1) / b : -((-a) / b);
+    }
+
+    /*!
+     * \brief An exponent `B` with every positive root of `q` below `2^B`, by Kioustelidis's bound
+     *        `2 max (|a_i| / |a_n|)^(1/(n − i))` over the coefficients of the sign opposite to the leading one, each
+     *        ratio bounded by a power of two from the bit lengths (`|a_i| < 2^L_i`, `|a_n| ≥ 2^(L_n − 1)`), so the
+     *        bound is strict.
+     * \param[in] q The coefficients, of degree at least 1, with a sign change.
+     * \return The exponent.
+     */
+    [[nodiscard]] constexpr std::int64_t positive_root_bound(const integer_coefficients& q)
+    {
+      const std::size_t  n       {q.size() - 1};
+      const int          leading {q[n].sign()};
+      const auto         top     {static_cast<std::int64_t>(q[n].bit_length())};
+      std::int64_t       largest {std::numeric_limits<std::int64_t>::min()};
+      for (std::size_t i {0}; i < n; ++i) {
+        if (q[i].sign() == -leading) {
+          const auto excess {static_cast<std::int64_t>(q[i].bit_length()) - top + 1};
+          largest = std::max(largest, ceiling_quotient(excess, static_cast<std::int64_t>(n - i)));
+        }
+      }
+      return largest + 1;
+    }
+
+    /*!
+     * \brief The Möbius map `x ↦ (a x + b) / (c x + d)` of a node of the continued fractions, its entries
+     *        nonnegative and `d` positive, from `(0, ∞)` onto the node's interval: increasing when `ad − bc > 0`.
+     */
+    struct mobius
+    {
+      integer a; //!< The numerator's slope.
+      integer b; //!< The numerator's constant.
+      integer c; //!< The denominator's slope.
+      integer d; //!< The denominator's constant.
+
+      //! \brief Whether the map increases. \return Whether `ad − bc > 0`.
+      [[nodiscard]] constexpr bool increasing() const
+      {
+        return b * c < a * d;
+      }
+
+      //! \brief The image of a positive rational. \param[in] x The point. \return `(a x + b) / (c x + d)`.
+      [[nodiscard]] constexpr rational at(const rational& x) const
+      {
+        return rational {(a * x.numerator()) + (b * x.denominator()), (c * x.numerator()) + (d * x.denominator())};
+      }
+    };
+
+    //! \brief `⌊log2 w⌋` for a positive rational. \param[in] w The rational. \return It.
+    [[nodiscard]] constexpr std::int64_t floor_log2(const rational& w)
+    {
+      auto k {static_cast<std::int64_t>(w.numerator().bit_length()) -
+              static_cast<std::int64_t>(w.denominator().bit_length())};
+      if (w < dyadic(integer {1}, k)) {
+        --k;
+      }
+      return k;
+    }
+
+    /*!
+     * \brief A dyadic cell `[c·2^e, (c + 1)·2^e]` within `[low, high]` that holds the root of `f` in `(low, high)`, or
+     *        that root itself when dyadic. On the grid of `2^e ≤ (high − low) / 2`, the signs at the points inside
+     *        find the cell between two grid points of `[low, high]` around the root, or else an interval half as wide
+     *        with a grid point for an end (which stays one on the finer grids). An end of the continued fractions may
+     *        lie far closer to the root than the interval's width (between two close roots): when one end has moved
+     *        twice in a row, the root is sought near the other with a single point at `2^(e − 2), 2^(e − 4), …` from
+     *        it, galloping, so a root at `δ` from an end costs `O(log log(1/δ))` points instead of `log(1/δ)`.
+     * \param[in] f The factor, square-free. \param[in] low,high The ends, nonnegative: `[low, high]` holds no other
+     *        root but at its ends. \param[in] left The factor's sign between `low` and the root.
+     * \param[in] factor The factor's index.
+     * \return The root.
+     */
+    [[nodiscard]] constexpr isolated_root dyadic_cell(const integer_coefficients& f,
+                                                      rational                    low,
+                                                      rational                    high,
+                                                      int                         left,
+                                                      std::size_t                 factor)
+    {
+      constexpr std::size_t widest    {30}; // the largest doubling of the gallop's gap, 2^30 bits
+      std::size_t           near_low  {0};  // how many times in a row `high` has moved: the root near `low`
+      std::size_t           near_high {0};
+      // The exponent of the last gallop's point that overshot (the root lay farther from the end): the next gallops
+      // go halfway there, a bisection of the exponent. A guess that only saves points: any point inside will do.
+      std::int64_t deepest {std::numeric_limits<std::int64_t>::max()}; // none yet
+      while (true) {
+        std::int64_t      e      {floor_log2(high - low) - 1};
+        const std::size_t streak {std::max(near_low, near_high)};
+        const bool        gallop {streak >= 2};
+        if (gallop) {
+          const auto gap {static_cast<std::int64_t>(std::uint64_t {1} << std::min(streak - 1, widest))};
+          e = deepest < e ? e - ((e - deepest + 1) / 2) : e - gap;
+        }
+        const rational unit {dyadic(integer {1}, -e)};
+        // The grid points inside, tested in turn (one, at the end the root is near, when galloping); the root lies
+        // above each of the left sign.
+        integer from {floor(low * unit) + integer {1}};
+        integer to   {ceil(high * unit) - integer {1}};
+        if (near_low >= 2) {
+          to = from;
+        }
+        else if (near_high >= 2) {
+          from = to;
+        }
+        integer j      {from};
+        bool    behind {dyadic(from - integer {1}, e) == low}; // a grid point at or below the root, j − 1
+        bool    broke  {false};
+        for (; j <= to; ++j) {
+          const int sign {sign_at(f, j, e)};
+          if (sign == 0) {
+            return {.c = j, .e = e, .exact = true, .left_sign = 0, .factor = factor, .grid = 2};
+          }
+          if (sign != left) {
+            broke = true;
+            break;
+          }
+          behind = true;
+        }
+        // The root lies below j when the sign broke there, or when j is `high` itself.
+        if (behind && (broke || dyadic(j, e) == high)) {
+          return {.c = j - integer {1}, .e = e, .exact = false, .left_sign = 0, .factor = factor, .grid = 2};
+        }
+        if (gallop && broke == (near_high >= 2)) {
+          deepest = e; // the point lay on the near side of the root
+        }
+        if (broke) {
+          high = dyadic(j, e);
+          ++near_low;
+          near_high = 0;
+        }
+        else {
+          low = dyadic(j - integer {1}, e);
+          ++near_high;
+          near_low = 0;
         }
       }
     }
 
     /*!
-     * \brief Descartes's bound on the roots of `q` in `(0, 1)`: the sign changes of `(x + 1)^n q(1 / (x + 1))`, which
-     *        is the exact count when 0 or 1.
-     * \param[in] q The coefficients. \return 0, 1 or 2 (2 for two or more changes).
+     * \brief The positive roots of a square-free polynomial without a root at 0, by continued fractions (the method of
+     *        Vincent, Akritas and Strzeboński): each node is `g = (cx + d)^n f(M(x))`, whose positive roots are those of
+     *        `f` in the map `M`'s interval; Descartes's rule counts them, a node of one gives its interval, and a node
+     *        of more moves past a lower bound of its roots when it is at least 1, then splits at 1 into `g(x + 1)` and
+     *        `(x + 1)^n g(1 / (x + 1))`. A root at a split is rational: dyadic, it is exact; otherwise it is isolated
+     *        between lower bounds of the two sides' roots. The bisection this replaces doubled the coefficients' size
+     *        at each level; here they grow with the partial quotients only.
+     * \param[in] f The coefficients. \param[in] scale The exponent `K` of a bound `2^K` of the roots.
+     * \param[in] factor The factor's index. \param[out] out Receives the roots, in the cells of \ref dyadic_cell.
      */
-    [[nodiscard]] constexpr std::size_t descartes_bound(const integer_coefficients& q)
-    {
-      integer_coefficients reversed(q.rbegin(), q.rend());
-      taylor_shift(reversed);
-      return sign_variations(reversed);
-    }
-
-    /*!
-     * \brief The roots in `(0, 1)` of a polynomial without a root at 0 or 1, as intervals `[c / 2^k, (c + 1) / 2^k]`
-     *        or exact midpoints: Descartes's bound on each interval, halved while it exceeds 1. Each node keeps
-     *        `2^(k·n) q((x + c) / 2^k)`, divided by `x` when an exact root was found at its lower end.
-     * \param[in] q The coefficients. \param[in] scale The exponent `K` of the bound `2^K` the unit interval stands
-     *        for. \param[in] negative Whether the unit interval stands for `(−2^K, 0)`.
-     * \param[in] factor The factor's index. \param[out] out Receives the roots, in `(−2^K, 2^K)`.
-     */
-    constexpr void isolate_unit(integer_coefficients        q,
-                                std::int64_t                scale,
-                                bool                        negative,
-                                std::size_t                 factor,
-                                std::vector<isolated_root>& out)
+    constexpr void isolate_positive(const integer_coefficients& f,
+                                    std::int64_t                scale,
+                                    std::size_t                 factor,
+                                    std::vector<isolated_root>& out)
     {
       struct node
       {
-        integer_coefficients q;
-        integer              c;
-        std::int64_t         k;
+        integer_coefficients g;
+        mobius               m;
       };
 
+      const rational    one {integer {1}};
       std::vector<node> pending;
-      pending.push_back({.q = std::move(q), .c = integer {}, .k = 0});
+      pending.push_back({.g = f, .m = {.a = integer {1}, .b = integer {}, .c = integer {}, .d = integer {1}}});
       while (!pending.empty()) {
         node current            {std::move(pending.back())};
         pending.pop_back();
-        const std::size_t count {descartes_bound(current.q)};
-        if (count == 1) {
-          // [c, c + 1]·2^(K − k), or its mirror [−(c + 1), −c]·2^(K − k).
-          integer c {std::move(current.c)};
-          if (negative) {
-            c = -(c + integer {1});
-          }
-          out.push_back({.c = std::move(c), .e = scale - current.k, .exact = false, .left_sign = 0, .factor = factor, .grid = 2});
+        integer_coefficients& g {current.g};
+        mobius&               m {current.m};
+        const std::size_t     v {sign_variations(g)};
+        if (v == 1) {
+          // The root lies between M(0) and M(∞), ∞ being the bound when c = 0; f's sign next to the lower end is g's
+          // near 0 when M increases, near ∞ otherwise.
+          const rational at_zero     {m.b, m.d};
+          const rational at_infinity {m.c.is_zero() ? dyadic(integer {1}, scale) : rational {m.a, m.c}};
+          const bool     up          {m.increasing()};
+          out.push_back(dyadic_cell(f, up ? at_zero : at_infinity, up ? at_infinity : at_zero,
+                                    up ? g.front().sign() : g.back().sign(), factor));
+          continue;
         }
-        else if (count > 1) {
-          const std::size_t    n    {current.q.size() - 1};
-          integer_coefficients left {std::move(current.q)};
-          for (std::size_t i {0}; i < n; ++i) {
-            left[i] <<= n - i;
+        if (v == 0) {
+          continue;
+        }
+        // Every positive root above 2^k ≥ 1: move past it (no root there, the bound being strict) and count again.
+        const std::int64_t bound {positive_root_bound(reversed(g))};
+        if (bound <= 0) {
+          const auto k {static_cast<std::size_t>(-bound)};
+          taylor_shift(g, k);
+          m.b += m.a << k;
+          m.d += m.c << k;
+          pending.push_back(std::move(current));
+          continue;
+        }
+        integer_coefficients right {g};
+        taylor_shift(right);
+        const bool at_one          {right.front().is_zero()};
+        if (at_one) {
+          right.erase(right.begin());
+        }
+        const std::size_t    beyond {sign_variations(right)};
+        integer_coefficients left;
+        // Descartes's counts add up to at most the parent's: when the right side and the root at 1 take them all, the
+        // left side has none.
+        if (beyond + static_cast<std::size_t>(at_one) < v) {
+          left = reversed(g);
+          taylor_shift(left);
+          if (at_one) {
+            left.erase(left.begin());
           }
-          integer_coefficients right {left};
-          taylor_shift(right);
-          const integer twice        {current.c << 1U};
-          if (right.front().is_zero()) {
-            integer middle {twice + integer {1}};
-            if (negative) {
-              middle = -middle;
+        }
+        if (at_one) {
+          const rational root {m.a + m.b, m.c + m.d};
+          const integer& q    {root.denominator()};
+          if (q == (integer {1} << (q.bit_length() - 1))) {
+            out.push_back({.c         = root.numerator(), .e = 1 - static_cast<std::int64_t>(q.bit_length()), .exact = true,
+                           .left_sign = 0, .factor = factor, .grid = 2});
+          }
+          else {
+            // Between 1/(1 + ℓ) and 1 + r, ℓ and r lower bounds of the two sides' roots (1 for a side without), g has
+            // no other root; f's sign left of the root is −g's right of 1 when M increases.
+            const auto gap = [&](const integer_coefficients& side) {
+                               return sign_variations(side) == 0 ? one
+                                                                 : dyadic(integer {1}, -positive_root_bound(reversed(side)));
+                             };
+            const rational ell       {gap(left)};
+            const rational r         {gap(right)};
+            const rational left_end  {m.at(one / (one + ell))};
+            const rational right_end {m.at(one + r)};
+            const int      sign      {right.front().sign()};
+            if (m.increasing()) {
+              out.push_back(dyadic_cell(f, left_end, right_end, -sign, factor));
             }
-            out.push_back({.c      = std::move(middle), .e = scale - current.k - 1, .exact = true, .left_sign = 0,
-                           .factor = factor, .grid = 2});
-            right.erase(right.begin());
+            else {
+              out.push_back(dyadic_cell(f, right_end, left_end, sign, factor));
+            }
           }
-          pending.push_back({.q = std::move(right), .c = twice + integer {1}, .k = current.k + 1});
-          pending.push_back({.q = std::move(left), .c = twice, .k = current.k + 1});
         }
+        if (!left.empty()) {
+          pending.push_back({.g = std::move(left), .m = {.a = m.b, .b = m.a + m.b, .c = m.d, .d = m.c + m.d}});
+        }
+        pending.push_back({.g = std::move(right), .m = {.a = m.a, .b = m.a + m.b, .c = m.c, .d = m.c + m.d}});
       }
     }
 
     /*!
-     * \brief The roots of a square-free factor: 0 when it divides, then the positive and the negative ones, in
-     *        `(−2^K, 2^K)` for Cauchy's bound `1 + max |a_i| / |a_n| ≤ 2^K`.
+     * \brief The roots of a square-free factor: 0 when it divides, then the positive ones and the negative ones (the
+     *        positive roots of `f(−x)`, mirrored), within Cauchy's bound `1 + max |a_i| / |a_n| ≤ 2^K`.
      * \param[in] f The factor's coefficients, square-free, of degree at least 1. \param[in] factor Its index.
      * \param[out] out Receives the roots.
      */
@@ -247,20 +472,18 @@ namespace algebraical {
       for (std::size_t i {0}; i < n; ++i) {
         largest = std::max(largest, f[i].bit_length());
       }
-      const auto           excess {static_cast<std::int64_t>(largest) - static_cast<std::int64_t>(f[n].bit_length()) + 1};
-      const auto           scale  {std::max(excess, std::int64_t {0}) + 1};
-      const auto           shift  {static_cast<std::size_t>(scale)};
-      integer_coefficients positive(f.size());
-      integer_coefficients negative(f.size());
-      for (std::size_t i {0}; i <= n; ++i) {
-        positive[i] = f[i] << (shift * i);
-        negative[i] = positive[i];
-        if (i % 2U != 0U) {
-          negative[i] = -negative[i];
-        }
+      const auto excess {static_cast<std::int64_t>(largest) - static_cast<std::int64_t>(f[n].bit_length()) + 1};
+      const auto scale  {std::max(excess, std::int64_t {0}) + 1};
+      isolate_positive(f, scale, factor, out);
+      for (std::size_t i {1}; i <= n; i += 2) {
+        f[i] = -f[i];
       }
-      isolate_unit(std::move(positive), scale, false, factor, out);
-      isolate_unit(std::move(negative), scale, true, factor, out);
+      const std::size_t from {out.size()};
+      isolate_positive(f, scale, factor, out);
+      for (std::size_t i {from}; i < out.size(); ++i) {
+        isolated_root& r {out[i]};
+        r.c = r.exact ? -r.c : -(r.c + integer {1});
+      }
     }
 
     //! \brief Halves an isolated root's interval toward the root, or lands on it. \param[in] f Its factor.

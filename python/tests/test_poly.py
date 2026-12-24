@@ -107,7 +107,7 @@ class TestPoly(unittest.TestCase):
 
     def test_real_roots(self):
         F = Fraction
-        self.assertEqual(poly.real_roots([-2, 0, 1]), [(F(-8), F(0), 1), (F(0), F(8), 1)])
+        self.assertEqual(poly.real_roots([-2, 0, 1]), [(F(-4), F(0), 1), (F(0), F(4), 1)])
         self.assertEqual(poly.real_roots([0, -1, 0, 1])[1], (F(0), F(0), 1))
         self.assertEqual(poly.real_roots([1, 0, 1]), [])
         found = poly.real_roots([0, 0, F(1, 9), F(2, 3), 1])  # x^2 (x + 1/3)^2 over Q

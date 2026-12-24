@@ -9,6 +9,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
+- **Real roots by continued fractions**: `real_root_intervals`, `real_roots` and `real_algebraic` isolate the real roots
+  by the method of Vincent, Akritas and Strzeboński (Möbius maps, Kioustelidis's bound, splits at 1) instead of
+  Descartes's rule on bisected intervals, whose coefficients doubled in size at each level. Two close roots no longer
+  cost seconds and gigabytes: Mignotte's `x^200 − 2(1000x − 1)^2` 92 s and 719 MB → 0.15 s and 55 MB (its degree
+  300, beyond 2 GB before, 0.6 s), Wilkinson's degree 100 7.7 s → 10 ms, the Chebyshev polynomial T200 3.7 → 1 s
+  (sympy 3.7 s). Each root still comes in a dyadic cell, found by signs on a grid that gallops toward the end the
+  root lies close to; the polynomial is evaluated at a point by splitting its coefficients in halves, so its products
+  are balanced. The intervals themselves differ from the earlier ones.
 - **Faster Γ, `lgamma` and ψ at high precision**: the tangent numbers of Stirling's series are computed on limbs in
   place (a product by a limb, then a product added) instead of through integer temporaries, 3 times faster, and the
   balls of Γ and `lgamma` evaluate the function at the midpoint once instead of twice: Γ, `lgamma` and ψ about twice

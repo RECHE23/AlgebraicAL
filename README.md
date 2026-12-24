@@ -194,7 +194,7 @@ In `algebraical`:
 - **Roots:** `roots` over GF(p) (each square-free part's linear factors, split out of `gcd(f, x^p − x)`, without
   factoring the rest) and the rational roots of a polynomial over Z or Q, each with its multiplicity, increasing.
 - **Real roots:** `real_root_intervals` isolates the real roots of a polynomial over Z or Q in disjoint intervals
-  with dyadic ends (Descartes's rule of signs on bisected intervals, each square-free part apart), and `real_roots`
+  with dyadic ends (continued fractions and Descartes's rule of signs, each square-free part apart), and `real_roots`
   encloses each in a `real::ball` of a chosen precision, with more bits where roots lie closer than it resolves.
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
