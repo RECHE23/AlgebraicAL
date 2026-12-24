@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.13 — 2026-12-24
+
 ### Added
 
 - **Complex roots**: `complex_roots(p, precision)` encloses every root of a polynomial over Z or Q in a
