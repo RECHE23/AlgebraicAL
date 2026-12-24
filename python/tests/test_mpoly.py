@@ -82,6 +82,8 @@ class TestMpoly(unittest.TestCase):
             mpoly.to_string({(1, 0): 1}, ["x"])
         with self.assertRaises(OverflowError):
             mpoly.mul({(2**62,): 1}, {(2**62,): 1})
+        with self.assertRaises(OverflowError):
+            mpoly.mul({(2**64,): 1}, {(1,): 1})
         with self.assertRaises(ValueError):
             mpoly.mul({(1,): 1}, {(1,): 1}, modulus=0)
 

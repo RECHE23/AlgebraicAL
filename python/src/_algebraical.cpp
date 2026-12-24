@@ -1638,6 +1638,16 @@ namespace {
     }
   }
 
+  // An exponent, a nonnegative int, as 64 bits even where std::size_t has 32 (past them OverflowError).
+  std::uint64_t exponent_of(PyObject* e)
+  {
+    const unsigned long long value {PyLong_AsUnsignedLongLong(e)};
+    if (value == ~0ULL && PyErr_Occurred() != nullptr) {
+      throw sb::error_already_set {};
+    }
+    return value;
+  }
+
   template <class Ring>
   algebraical::mpolynomial<typename Ring::type> read_mpoly(PyObject*      terms,
                                                            std::size_t    variables,
@@ -1650,7 +1660,7 @@ namespace {
                                   }
                                   std::vector<std::uint64_t> exponents;
                                   integer_ring::for_each_item(PyTuple_GetItem(item, 0), [&](PyObject* e) {
-                                                                exponents.push_back(sb::caster<std::size_t>::from_python(e));
+                                                                exponents.push_back(exponent_of(e));
                                                               });
                                   out.push_back({.exponents   = std::move(exponents),
                                                  .coefficient = Ring::entry(PyTuple_GetItem(item, 1), modulus)});
