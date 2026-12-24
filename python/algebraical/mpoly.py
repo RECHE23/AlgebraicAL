@@ -11,6 +11,7 @@ Example::
     x_plus_y = {(1, 0): 1, (0, 1): 1}
     mpoly.mul(x_plus_y, x_plus_y)        # {(2, 0): 1, (1, 1): 2, (0, 2): 1}
     mpoly.to_string(mpoly.power(x_plus_y, 7, modulus=7), ["x", "y"], modulus=7)   # 'x^7 + y^7 (mod 7)'
+    mpoly.gcd({(2, 0): 1, (0, 2): -1}, mpoly.power(x_plus_y, 2))                    # {(1, 0): 1, (0, 1): 1}
 """
 
 import operator
@@ -21,7 +22,7 @@ from typing import Any, Optional, SupportsIndex, Union
 from . import _algebraical
 from .poly import _exact
 
-__all__ = ["mul", "power", "derivative", "evaluate", "to_string"]
+__all__ = ["mul", "divide", "gcd", "power", "derivative", "evaluate", "to_string"]
 
 Coefficient = Union[int, Fraction]
 Polynomial = dict[tuple[int, ...], Coefficient]
@@ -78,6 +79,38 @@ def mul(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     """
     ring = _Ring((a, b), modulus)
     return ring.polynomial(_algebraical.mpoly_mul(ring.kind, ring.modulus, ring.variables, *ring.inputs))
+
+
+def divide(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Coefficient],
+           modulus: Optional[SupportsIndex] = None) -> Optional[Polynomial]:
+    """Return the quotient ``a / b`` when ``b`` divides ``a``, else ``None`` (Monagan and Pearce's heap division).
+
+    Over the integers every quotient coefficient must be an integer: ``divide({(1,): 3}, {(1,): 2})`` is ``None``.
+
+    Raises:
+        ZeroDivisionError: ``b`` is zero.
+        ValueError: the exponent tuples differ in length, an exponent is negative, or modulo ``n`` the leading
+            coefficient of ``b`` is not a unit.
+    """
+    ring = _Ring((a, b), modulus)
+    terms = _algebraical.mpoly_divide(ring.kind, ring.modulus, ring.variables, *ring.inputs)
+    return None if terms is None else ring.polynomial(terms)
+
+
+def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Coefficient],
+        modulus: Optional[SupportsIndex] = None) -> Polynomial:
+    """Return the greatest common divisor of ``a`` and ``b``; ``{}`` when both are zero.
+
+    Over the integers its leading coefficient (in lexicographic order) is positive and its content the GCD of the
+    contents (the heuristic GCD of Char, Geddes and Gonnet, then the primitive remainder sequence); over the rationals
+    and modulo a prime it is monic.
+
+    Raises:
+        ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime and a
+            coefficient met is not a unit.
+    """
+    ring = _Ring((a, b), modulus)
+    return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
 
 
 def power(a: Mapping[tuple[int, ...], Coefficient], e: SupportsIndex,

@@ -1,4 +1,5 @@
 // The polynomial layer during compilation: results checked by the compiler.
+#include <optional>
 #include <vector>
 
 #include <algebraical/field/field.hpp>
@@ -102,16 +103,27 @@ namespace {
   constexpr bool multivariate()
   {
     using mpoly = algebraical::mpolynomial<integer>;
-    constexpr auto order {algebraical::monomial_order::grevlex};
-    const mpoly    x     {mpoly::variable(0, 2, {}, order)};
-    const mpoly    y     {mpoly::variable(1, 2, {}, order)};
-    const mpoly    far   {pow(x, 50)};
-    return (x + y) * (x - y) == (x * x) - (y * y) && (far + y) * (far - y) == (far * far) - (y * y) &&
+    constexpr auto order  {algebraical::monomial_order::grevlex};
+    const mpoly    x      {mpoly::variable(0, 2, {}, order)};
+    const mpoly    y      {mpoly::variable(1, 2, {}, order)};
+    const mpoly    high   {pow(x, 50)};
+    return (x + y) * (x - y) == (x * x) - (y * y) && (high + y) * (high - y) == (high * high) - (y * y) &&
            ((x * x) * y).derivative(0) == (x * y) * integer {2};
+  }
+
+  constexpr bool multivariate_gcd()
+  {
+    using mpoly = algebraical::mpolynomial<integer>;
+    const mpoly x   {mpoly::variable(0, 2)};
+    const mpoly y   {mpoly::variable(1, 2)};
+    const mpoly sum {x + y};
+    return divide_if_exact((x * x) - (y * y), x - y) == std::optional {sum} && !divide_if_exact(x * x, y).has_value() &&
+           gcd((x * x) - (y * y), sum * sum) == sum;
   }
 
   static_assert(arithmetic());
   static_assert(multivariate());
+  static_assert(multivariate_gcd());
   static_assert(functions());
   static_assert(factorisation());
   static_assert(square_free());
@@ -125,6 +137,7 @@ TEST(poly_compile_time)
 {
   EXPECT(arithmetic());
   EXPECT(multivariate());
+  EXPECT(multivariate_gcd());
   EXPECT(functions());
   EXPECT(factorisation());
   EXPECT(square_free());

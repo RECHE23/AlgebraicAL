@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -27,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/error.hpp"
 #include "../core/size.hpp"
 #include "../field/ring.hpp"
 #include "../integer/value.hpp"
@@ -777,6 +779,116 @@ namespace algebraical {
       return result;
     }
 
+    /*!
+     * \brief The quotient when it is exact, by Monagan and Pearce's heap division: the quotient's terms come in order,
+     *        each the current term (the dividend's next, less the pending products `b_i q_j`, which the heap holds,
+     *        one per quotient term) divided by `b`'s leading term. The remainder of a division by one polynomial is
+     *        unique, so the division is exact only when no current term is left over: it stops at the first that
+     *        `b`'s leading monomial or coefficient does not divide.
+     * \param[in] a The dividend. \param[in] b The divisor, of the same ring, variables and order.
+     * \return `a / b` when `b` divides `a`, nothing otherwise.
+     * \throws algebraical::division_by_zero when `b` is zero. \throws std::domain_error when they differ, or over
+     *         `Z/nZ` when `b`'s leading coefficient is not a unit.
+     */
+    [[nodiscard]] friend constexpr std::optional<mpolynomial> divide_if_exact(const mpolynomial& a,
+                                                                              const mpolynomial& b)
+    requires std::same_as<R, integer> || field<R>
+    {
+      a.same_shape(b);
+      if (b.is_zero()) {
+        throw division_by_zero {"mpolynomial: division by zero"};
+      }
+      const std::size_t                    n    {a.variables_};
+      const std::span<const std::uint64_t> lead {b.exponents(0)};
+      mpolynomial                          q    {n, a.context_, a.order_};
+      // Column j holds the pending product b_row[j] · q_j, its monomial and total degree.
+      std::vector<std::size_t>   row;
+      std::vector<std::uint64_t> pending;
+      std::vector<std::uint64_t> pending_degree;
+      std::vector<std::uint64_t> b_degree;
+      b_degree.reserve(b.term_count());
+      for (std::size_t i {0}; i < b.term_count(); ++i) {
+        b_degree.push_back(detail::total_degree_of(b.exponents(i)));
+      }
+      const auto column_monomial = [&](std::size_t j) {
+                                     return std::span<const std::uint64_t> {pending}.subspan(j * n, n);
+                                   };
+      const auto place = [&](std::size_t j) {
+                           const std::span<const std::uint64_t> x {b.exponents(row[j])};
+                           const std::span<const std::uint64_t> y {q.exponents(j)};
+                           for (std::size_t v {0}; v < n; ++v) {
+                             pending[(j * n) + v] = x[v] + y[v];
+                           }
+                           pending_degree[j] = detail::exponent_sum(b_degree[row[j]], detail::total_degree_of(y));
+                         };
+      const auto below = [&](std::size_t i, std::size_t j) {
+                           return detail::compare_monomials(a.order_, column_monomial(i), pending_degree[i], column_monomial(j),
+                                                            pending_degree[j]) == std::strong_ordering::less;
+                         };
+      std::vector<std::size_t>   heap;
+      std::vector<std::uint64_t> current(n, 0);
+      std::size_t                next {0}; // the dividend's next term
+      while (next < a.term_count() || !heap.empty()) {
+        // The current monomial: the greater of the dividend's next and the heap's top.
+        bool from_a {heap.empty()};
+        if (!from_a && next < a.term_count()) {
+          const std::span<const std::uint64_t> y   {a.exponents(next)};
+          const std::size_t                    top {heap.front()};
+          from_a = detail::compare_monomials(a.order_, y, detail::total_degree_of(y), column_monomial(top),
+                                             pending_degree[top]) != std::strong_ordering::less;
+        }
+        R c {a.zero()};
+        if (from_a) {
+          std::ranges::copy(a.exponents(next), current.begin());
+          c = a.coefficients_[next];
+          ++next;
+        }
+        else {
+          std::ranges::copy(column_monomial(heap.front()), current.begin());
+        }
+        const std::uint64_t degree {detail::total_degree_of(current)};
+        while (!heap.empty() && pending_degree[heap.front()] == degree &&
+               std::ranges::equal(column_monomial(heap.front()), current)) {
+          std::ranges::pop_heap(heap, below);
+          const std::size_t j {heap.back()};
+          heap.pop_back();
+          c -= b.coefficients_[row[j]] * q.coefficients_[j];
+          ++row[j];
+          if (row[j] < b.term_count()) {
+            place(j);
+            heap.push_back(j);
+            std::ranges::push_heap(heap, below);
+          }
+        }
+        if (c.is_zero()) {
+          continue;
+        }
+        // A term left over: the division is not exact unless b's leading term divides it.
+        std::vector<std::uint64_t> e(n, 0);
+        for (std::size_t v {0}; v < n; ++v) {
+          if (current[v] < lead[v]) {
+            return std::nullopt;
+          }
+          e[v] = current[v] - lead[v];
+        }
+        std::optional<R> quotient {coefficient_quotient(c, b.coefficients_.front())};
+        if (!quotient.has_value()) {
+          return std::nullopt;
+        }
+        q.push_term(e, std::move(*quotient));
+        row.push_back(1);
+        pending.resize(pending.size() + n, 0);
+        pending_degree.push_back(0);
+        if (b.term_count() > 1) {
+          const std::size_t j {q.term_count() - 1};
+          place(j);
+          heap.push_back(j);
+          std::ranges::push_heap(heap, below);
+        }
+      }
+      return q;
+    }
+
     //! \brief Equality of variables, order, ring and terms. \param[in] a,b The polynomials. \return Whether equal.
     [[nodiscard]] friend constexpr bool operator==(const mpolynomial& a,
                                                    const mpolynomial& b)
@@ -1168,6 +1280,27 @@ namespace algebraical {
 
     //! \brief The most cells of \ref dense_product's array.
     static constexpr std::size_t dense_limit {std::size_t {1} << 22U};
+
+    /*!
+     * \brief The quotient of two coefficients when it is exact: over the integers when the remainder is zero, over a
+     *        field always.
+     * \param[in] c The dividend. \param[in] d The divisor, nonzero. \return `c / d`, or nothing.
+     * \throws std::domain_error over `Z/nZ` when `d` is not a unit.
+     */
+    [[nodiscard]] static constexpr std::optional<R> coefficient_quotient(const R& c,
+                                                                         const R& d)
+    {
+      if constexpr (std::same_as<R, integer>) {
+        quotient_remainder step {div_rem(c, d, rounding::toward_zero)};
+        if (!step.remainder.is_zero()) {
+          return std::nullopt;
+        }
+        return std::move(step.quotient);
+      }
+      else {
+        return c / d;
+      }
+    }
 
     //! \brief A packed monomial pending in Johnson's heap: its key and its row.
     struct packed_entry

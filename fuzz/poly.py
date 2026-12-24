@@ -574,11 +574,73 @@ def mpoly_case(rng):
     return line, mpoly_text(ring, terms)
 
 
+def mpoly_exact_case(rng):
+    """An exact quotient (of a product, or of one plus a term: then often none) or a GCD (of two products with a
+    common factor), in one to three variables, over Z, Q or a prime field."""
+    op = rng.choice(["mdiv", "mgcd"])
+    kind = rng.choice(["Z", "Z", "Q", "P"])
+    ring = Ring(kind, rng.choice(PRIMES) if kind == "P" else None)
+    n = rng.randint(1, 3)
+    order = rng.choice(["lex", "grlex", "grevlex"])
+    reach = rng.choice([1, 2, 3, 6])
+    symbols = sympy.symbols(f"y0:{n}")
+    domain = sympy.QQ if kind == "Q" else sympy.ZZ
+
+    def draw(terms):
+        out = {}
+        for _ in range(terms):
+            e = tuple(rng.randint(0, reach) for _ in range(n))
+            c = ring.reduce(coefficient(rng, ring, rng.choice([4, 4, 64])))
+            if c != 0:
+                out[e] = c
+        return out or {(0,) * n: 1}
+
+    def poly_of(d):
+        if kind == "P":
+            return sympy.Poly.from_dict({e: int(c) for e, c in d.items()}, *symbols, modulus=ring.modulus)
+        return sympy.Poly.from_dict(d, *symbols, domain=domain)
+
+    def terms_of(p):
+        out = []
+        for e, c in p.terms(order=order):
+            c = Fraction(int(c.numerator), int(c.denominator)) if kind == "Q" else ring.reduce(int(c))
+            if c != 0:
+                out.append((e, c))
+        return out
+
+    if op == "mdiv":
+        a, b = draw(rng.randint(1, 6)), draw(rng.randint(1, 4))
+        product = poly_of(a) * poly_of(b)
+        if rng.randrange(3) == 0:
+            product += poly_of(draw(1))
+        if kind == "Z" and rng.randrange(4) == 0:
+            b = {e: c * rng.choice([2, 3]) for e, c in b.items()}
+        dividend = terms_of(product)
+        quotient, remainder = poly_of(dict(dividend) or {(0,) * n: 0}).div(poly_of(b))
+        exact = remainder.is_zero and (kind != "Z" or all(c.denominator == 1 for c in quotient.as_dict().values()))
+        expected = mpoly_text(ring, terms_of(quotient)) if exact else "none"
+        line = f"mdiv {ring.name()} {order} {n} {mpoly_text(ring, dividend)} {mpoly_text(ring, b.items())}"
+        return line, expected
+    g, a, b = draw(rng.randint(1, 4)), draw(rng.randint(1, 4)), draw(rng.randint(1, 4))
+    f1, f2 = terms_of(poly_of(g) * poly_of(a)), terms_of(poly_of(g) * poly_of(b))
+    h = terms_of(poly_of(dict(f1) or {(0,) * n: 0}).gcd(poly_of(dict(f2) or {(0,) * n: 0})))
+    # Normalised in the order: over Z its leading coefficient positive, over a field monic.
+    if h:
+        lead = h[0][1]
+        if kind == "Z":
+            h = [(e, -c) for e, c in h] if lead < 0 else h
+        else:
+            inverse = Fraction(1) / lead if kind == "Q" else pow(lead, -1, ring.modulus)
+            h = [(e, ring.reduce(c * inverse)) for e, c in h]
+    line = f"mgcd {ring.name()} {order} {n} {mpoly_text(ring, f1)} {mpoly_text(ring, f2)}"
+    return line, mpoly_text(ring, h)
+
+
 def make_case(rng):
     if rng.randrange(20) == 0:
         return algebraic_case(rng)
     if rng.randrange(10) == 0:
-        return mpoly_case(rng)
+        return mpoly_case(rng) if rng.randrange(2) == 0 else mpoly_exact_case(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs"])

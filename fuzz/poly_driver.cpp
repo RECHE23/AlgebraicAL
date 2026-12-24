@@ -27,6 +27,8 @@
 //                                               (lex, grlex or grevlex); a polynomial is its terms e1.e2…en:c
 //                                               separated by `|` (`0` for zero), and the product is printed so, its
 //                                               terms in the order, the greatest first
+//   mdiv R O n a b                              the exact quotient a / b so (`none` when b does not divide a)
+//   mgcd R O n a b                              their GCD so (Z, Q or a prime)
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
 //                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
@@ -37,6 +39,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -309,9 +312,24 @@ namespace {
     return algebraical::mpolynomial<typename Ring::type>::from_terms(variables, terms, ring.context, order);
   }
 
+  // A multivariate polynomial in text: its terms e1.e2…en:c separated by `|`, `0` for zero.
+  template <class R, class Ring>
+  std::string mpoly_text(const algebraical::mpolynomial<R>& p)
+  {
+    std::string out;
+    for (std::size_t k {0}; k < p.term_count(); ++k) {
+      std::string monomial;
+      for (const std::uint64_t e : p.exponents(k)) {
+        monomial += (monomial.empty() ? "" : ".") + std::to_string(e);
+      }
+      out += (out.empty() ? "" : "|") + monomial + ":" + Ring::print(p.coefficient(k));
+    }
+    return out.empty() ? std::string {"0"} : out;
+  }
+
   template <class Ring>
-  std::string mmul(const Ring&                     ring,
-                   const std::vector<std::string>& f)
+  std::string mpoly_op(const Ring&                     ring,
+                       const std::vector<std::string>& f)
   {
     algebraical::monomial_order order {algebraical::monomial_order::lex};
     if (f.at(2) == "grlex") {
@@ -321,16 +339,17 @@ namespace {
       order = algebraical::monomial_order::grevlex;
     }
     const std::size_t variables {std::stoul(f.at(3))};
-    const auto        product   {parse_mpoly(ring, variables, order, f.at(4)) * parse_mpoly(ring, variables, order, f.at(5))};
-    std::string       out;
-    for (std::size_t k {0}; k < product.term_count(); ++k) {
-      std::string monomial;
-      for (const std::uint64_t e : product.exponents(k)) {
-        monomial += (monomial.empty() ? "" : ".") + std::to_string(e);
-      }
-      out += (out.empty() ? "" : "|") + monomial + ":" + Ring::print(product.coefficient(k));
+    const auto        a         {parse_mpoly(ring, variables, order, f.at(4))};
+    const auto        b         {parse_mpoly(ring, variables, order, f.at(5))};
+    using R = typename Ring::type;
+    if (f.at(0) == "mdiv") {
+      const std::optional<algebraical::mpolynomial<R>> q {divide_if_exact(a, b)};
+      return q ? mpoly_text<R, Ring>(*q) : std::string {"none"};
     }
-    return out.empty() ? std::string {"0"} : out;
+    if (f.at(0) == "mgcd") {
+      return mpoly_text<R, Ring>(gcd(a, b));
+    }
+    return mpoly_text<R, Ring>(a * b);
   }
 
   std::string answer(const std::vector<std::string>& f)
@@ -338,15 +357,15 @@ namespace {
     if (f.at(0) == "alg") {
       return algebraic(f);
     }
-    if (f.at(0) == "mmul") {
+    if (f.at(0) == "mmul" || f.at(0) == "mdiv" || f.at(0) == "mgcd") {
       const std::string& name {f.at(1)};
       if (name == "Z") {
-        return mmul(integers {}, f);
+        return mpoly_op(integers {}, f);
       }
       if (name == "Q") {
-        return mmul(rationals {}, f);
+        return mpoly_op(rationals {}, f);
       }
-      return mmul(residues {integer {name}}, f);
+      return mpoly_op(residues {integer {name}}, f);
     }
     const std::string& ring {f.at(1)};
     if (ring == "Z") {

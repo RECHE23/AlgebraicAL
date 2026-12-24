@@ -334,6 +334,19 @@ below `2^63`, checked before a product. Fateman's benchmark, `f·(f + 1)` for `f
 (3876 terms each, 46 376 in the product) in 0.32 s against SymPy's 4.9 s, `n = 20` in 2.5 s. The fuzzer compares
 products with SymPy's, term by term in each order, over Z, Q and residues, dense and sparse.
 
+Exact division (`divide_if_exact`) is Monagan and Pearce's heap division: the quotient's terms come in order, each the
+current term (the dividend's next, less the pending products `b_i·q_j`, one per quotient term in the heap) divided by
+the divisor's leading term; since the remainder of a division by one polynomial is unique, the division is exact only
+if no term is left over, and it stops at the first. The GCD (`poly/multivariate_gcd.hpp`) is, over the integers,
+the heuristic GCD of Char, Geddes and Gonnet, as SymPy's default: the last variable evaluated at a large integer `ξ`,
+the GCD of the values taken in one variable fewer, the result read back from its balanced digits in base `ξ` and
+kept only if it divides both polynomials, at up to six points `ξ`; the values' GCD is itself the full GCD, so only the
+top level can fail, and then the primitive polynomial remainder sequence in the first variable answers, the contents
+in it (polynomials in the others) by GCDs in fewer variables. Over Q the GCD is the integer multiples' made monic,
+over `Z/pZ` the remainder sequence's. Two products `f·u`, `f·w` of 3 060 terms in four variables, `f` of degree 8:
+0.62 s against SymPy's 2.4 s. The next step is Zippel's sparse modular GCD, which the heuristic's bound on the
+values' size limits less.
+
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
 an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial
@@ -559,8 +572,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
    isolation (Descartes, VCA) with Abbott's quadratic refinement, and real algebraic numbers with exact comparison
-   and arithmetic by resultants are in). After those: sparse multivariate polynomials and Gröbner bases (Buchberger,
-   then F4).
+   and arithmetic by resultants are in), and sparse multivariate polynomials with exact division and GCDs. After
+   those: Zippel's sparse GCD, multivariate factorisation, and Gröbner bases (Buchberger, then F4).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass

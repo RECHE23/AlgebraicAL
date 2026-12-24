@@ -1707,6 +1707,37 @@ namespace {
                       });
   }
 
+  PyObject* mpoly_divide(int            ring,
+                         const integer& modulus,
+                         std::size_t    variables,
+                         PyObject*      a,
+                         PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {read_mpoly<Ring>(a, variables, modulus)};
+                                         const auto y {read_mpoly<Ring>(b, variables, modulus)};
+                                         const auto q {computed(heavy(x), [&] { return divide_if_exact(x, y); })};
+                                         return q ? terms_of_mpoly<Ring>(*q) : Py_NewRef(Py_None);
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_gcd(int            ring,
+                      const integer& modulus,
+                      std::size_t    variables,
+                      PyObject*      a,
+                      PyObject*      b)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) {
+                                         const auto x {read_mpoly<Ring>(a, variables, modulus)};
+                                         const auto y {read_mpoly<Ring>(b, variables, modulus)};
+                                         return terms_of_mpoly<Ring>(computed(heavy(x) || heavy(y), [&] { return gcd(x, y); }));
+                                       });
+                      });
+  }
+
   PyObject* mpoly_pow(int            ring,
                       const integer& modulus,
                       std::size_t    variables,
@@ -1955,6 +1986,10 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
   m.def<&poly_complex_roots>("poly_complex_roots", "poly_complex_roots(ring, a, precision) -> list",
                              sb::arg("ring"), sb::arg("a"), sb::arg("precision"));
   m.def<&mpoly_mul>("mpoly_mul", "mpoly_mul(ring, modulus, variables, a, b) -> list", sb::arg("ring"),
+                    sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
+  m.def<&mpoly_divide>("mpoly_divide", "mpoly_divide(ring, modulus, variables, a, b) -> list | None",
+                       sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
+  m.def<&mpoly_gcd>("mpoly_gcd", "mpoly_gcd(ring, modulus, variables, a, b) -> list", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
   m.def<&mpoly_pow>("mpoly_pow", "mpoly_pow(ring, modulus, variables, a, e) -> list", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("e"));

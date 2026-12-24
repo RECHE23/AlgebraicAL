@@ -56,6 +56,32 @@ class TestMpoly(unittest.TestCase):
         self.assertEqual(mpoly.evaluate(cube, [5, 2], modulus=7), 6)
         self.assertEqual(mpoly.evaluate({}, [1, 2]), 0)
 
+    def test_division_and_gcd(self):
+        x_plus_y = {(1, 0): 1, (0, 1): 1}
+        square = mpoly.power(x_plus_y, 2)
+        self.assertEqual(mpoly.divide(square, x_plus_y), x_plus_y)
+        self.assertIsNone(mpoly.divide({(1, 0): 3}, {(1, 0): 2}))
+        self.assertEqual(mpoly.divide({(1, 0): 3}, {(1, 0): 2, (0, 0): 0}), None)
+        self.assertEqual(mpoly.divide({(1, 0): Fraction(3, 2)}, {(1, 0): 2}), {(0, 0): Fraction(3, 4)})
+        self.assertIsNone(mpoly.divide({(1, 1): 1, (0, 0): 1}, {(1, 0): 1}))
+        self.assertEqual(mpoly.divide({}, x_plus_y), {})
+        self.assertEqual(mpoly.gcd({(2, 0): 1, (0, 2): -1}, square), x_plus_y)
+        self.assertEqual(mpoly.gcd({(1, 0): -6, (0, 0): -6}, {(1, 0): 4, (0, 0): 4}), {(1, 0): 2, (0, 0): 2})
+        self.assertEqual(mpoly.gcd({(1, 0): Fraction(1, 2)}, {(1, 1): 3}), {(1, 0): 1})
+        self.assertEqual(mpoly.gcd({(1, 0): 3, (0, 0): 1}, {(1, 0): 2, (0, 0): 4}, modulus=5), {(1, 0): 1, (0, 0): 2})
+        self.assertEqual(mpoly.gcd({}, {}), {})
+        rng = random.Random(9)
+        for _ in range(20):
+            g, a, b = ({(rng.randint(0, 2), rng.randint(0, 2), rng.randint(0, 2)): rng.randint(-5, 5)
+                        for _ in range(rng.randint(1, 4))} for _ in range(3))
+            g, a, b = ({e: c for e, c in p.items() if c} or {(0, 0, 0): 1} for p in (g, a, b))
+            ga, gb = mpoly.mul(g, a), mpoly.mul(g, b)
+            h = mpoly.gcd(ga, gb)
+            self.assertIsNotNone(mpoly.divide(ga, h))
+            self.assertIsNotNone(mpoly.divide(gb, h))
+            self.assertIsNotNone(mpoly.divide(h, g))
+            self.assertEqual(mpoly.divide(ga, g), a)
+
     def test_against_sympy(self):
         try:
             import sympy  # pylint: disable=import-outside-toplevel
@@ -66,6 +92,11 @@ class TestMpoly(unittest.TestCase):
         g = sympy.Poly((y - x + z) ** 3 - 7, x, y, z)
         ours = mpoly.mul({e: int(c) for e, c in f.as_dict().items()}, {e: int(c) for e, c in g.as_dict().items()})
         self.assertEqual(ours, {e: int(c) for e, c in (f * g).as_dict().items()})
+        h = sympy.Poly((x * y - z + 2) ** 2 * (x - 3), x, y, z)
+        theirs = (f * h).gcd(g * h)
+        ours = mpoly.gcd(mpoly.mul({e: int(c) for e, c in f.as_dict().items()}, {e: int(c) for e, c in h.as_dict().items()}),
+                         mpoly.mul({e: int(c) for e, c in g.as_dict().items()}, {e: int(c) for e, c in h.as_dict().items()}))
+        self.assertEqual(ours, {e: int(c) for e, c in theirs.as_dict().items()})
 
     def test_errors(self):
         with self.assertRaises(ValueError):
@@ -86,6 +117,10 @@ class TestMpoly(unittest.TestCase):
             mpoly.mul({(2**64,): 1}, {(1,): 1})
         with self.assertRaises(ValueError):
             mpoly.mul({(1,): 1}, {(1,): 1}, modulus=0)
+        with self.assertRaises(ZeroDivisionError):
+            mpoly.divide({(1,): 1}, {})
+        with self.assertRaises(ValueError):
+            mpoly.divide({(1,): 1}, {(1,): 2}, modulus=6)
 
 
 if __name__ == "__main__":

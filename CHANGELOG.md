@@ -18,6 +18,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   it). Fateman's `f·(f + 1)`, `f = (1 + x + y + z + t)^15`: 0.32 s, SymPy 4.9 s. Python: the module
   `algebraical.mpoly`, polynomials as `dict`s from exponent tuples to coefficients (`mul`, `power`, `derivative`,
   `evaluate`, `to_string`). A C++ `std::overflow_error` now reaches Python as `OverflowError`.
+- **Exact division and GCDs in several variables**: `divide_if_exact` by Monagan and Pearce's heap division (the
+  quotient's terms in order, stopping at the first term `b` does not divide), over Z, Q and a field `Z/pZ`; `gcd` over
+  the integers by the heuristic GCD of Char, Geddes and Gonnet (each candidate checked by division), then the
+  primitive remainder sequence, over Q through the integers, over `Z/pZ` by the remainder sequence; `content` and
+  `primitive_part` over Z. A GCD of two products of 3 060 terms: 0.62 s, SymPy 2.4 s. Python: `mpoly.divide` and
+  `mpoly.gcd`. The fuzzer checks both against SymPy.
 
 ### Changed
 
