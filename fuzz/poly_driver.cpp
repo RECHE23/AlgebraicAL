@@ -29,6 +29,8 @@
 //                                               terms in the order, the greatest first
 //   mdiv R O n a b                              the exact quotient a / b so (`none` when b does not divide a)
 //   mgcd R O n a b                              their GCD so (Z, Q or a prime)
+//   mgb R O n f1;f2;…                           the reduced Gröbner basis of the polynomials (Q or a prime), its
+//                                               elements so, separated by ` ; ` (`none` for the zero ideal)
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
 //                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
@@ -352,10 +354,39 @@ namespace {
     return mpoly_text<R, Ring>(a * b);
   }
 
+  template <class Ring>
+  std::string groebner_op(const Ring&                     ring,
+                          const std::vector<std::string>& f)
+  {
+    algebraical::monomial_order order {algebraical::monomial_order::lex};
+    if (f.at(2) == "grlex") {
+      order = algebraical::monomial_order::grlex;
+    }
+    else if (f.at(2) == "grevlex") {
+      order = algebraical::monomial_order::grevlex;
+    }
+    const std::size_t                                          variables {std::stoul(f.at(3))};
+    std::vector<algebraical::mpolynomial<typename Ring::type>> generators;
+    for (const std::string& text : split(f.at(4), ';')) {
+      generators.push_back(parse_mpoly(ring, variables, order, text));
+    }
+    std::string out;
+    for (const auto& g : algebraical::groebner_basis<typename Ring::type>(generators)) {
+      out += (out.empty() ? "" : " ; ") + mpoly_text<typename Ring::type, Ring>(g);
+    }
+    return out.empty() ? std::string {"none"} : out;
+  }
+
   std::string answer(const std::vector<std::string>& f)
   {
     if (f.at(0) == "alg") {
       return algebraic(f);
+    }
+    if (f.at(0) == "mgb") {
+      if (f.at(1) == "Q") {
+        return groebner_op(rationals {}, f);
+      }
+      return groebner_op(residues {integer {f.at(1)}}, f);
     }
     if (f.at(0) == "mmul" || f.at(0) == "mdiv" || f.at(0) == "mgcd") {
       const std::string& name {f.at(1)};

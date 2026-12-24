@@ -636,11 +636,51 @@ def mpoly_exact_case(rng):
     return line, mpoly_text(ring, h)
 
 
+def groebner_case(rng):
+    """The reduced Gröbner basis of one to three small polynomials in one to three variables, over Q or a prime
+    field, in a random order, its elements sorted by leading monomial (the greatest first), each monic."""
+    kind = rng.choice(["Q", "P"])
+    ring = Ring(kind, rng.choice(PRIMES) if kind == "P" else None)
+    n = rng.randint(1, 3)
+    order = rng.choice(["lex", "grlex", "grevlex"])
+    symbols = sympy.symbols(f"y0:{n}")
+    generators = []
+    for _ in range(rng.randint(1, 3)):
+        p = {}
+        for _ in range(rng.randint(0, 3)):
+            c = ring.reduce(coefficient(rng, ring, 4))
+            if c != 0:
+                p[tuple(rng.randint(0, 2) for _ in range(n))] = c
+        generators.append(p)
+    exprs = [sympy.Poly.from_dict({e: int(c) if kind == "P" else c for e, c in p.items()}, *symbols,
+                                  domain=sympy.QQ).as_expr() for p in generators if p]
+    line = f"mgb {ring.name()} {order} {n} " + ";".join(mpoly_text(ring, p.items()) for p in generators)
+    if not exprs:
+        return line, "none"
+    options = {"modulus": ring.modulus} if kind == "P" else {"domain": sympy.QQ}
+    basis = sympy.groebner(exprs, *symbols, order=order, **options)
+    key = sympy.polys.orderings.monomial_key(order)
+    out = []
+    for g in basis.exprs:
+        terms = sympy.Poly(g, *symbols, **options).terms(order=order)
+        if kind == "Q":
+            terms = [(e, Fraction(int(c.numerator), int(c.denominator))) for e, c in terms]
+            lead = terms[0][1]
+            terms = [(e, c / lead) for e, c in terms]
+        else:
+            terms = [(e, int(c) % ring.modulus) for e, c in terms]
+            inverse = pow(terms[0][1], -1, ring.modulus)
+            terms = [(e, c * inverse % ring.modulus) for e, c in terms]
+        out.append(terms)
+    out.sort(key=lambda t: key(t[0][0]), reverse=True)
+    return line, " ; ".join(mpoly_text(ring, t) for t in out)
+
+
 def make_case(rng):
     if rng.randrange(20) == 0:
         return algebraic_case(rng)
     if rng.randrange(10) == 0:
-        return mpoly_case(rng) if rng.randrange(2) == 0 else mpoly_exact_case(rng)
+        return rng.choice([mpoly_case, mpoly_exact_case, groebner_case])(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs"])

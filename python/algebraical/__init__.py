@@ -13,7 +13,8 @@ compiled extension, ``algebraical._algebraical``, under eight modules that take 
 * :mod:`algebraical.poly` — polynomials over the integers, the rationals and the residues: products, division, GCDs,
   resultants, factorisation and roots;
 * :mod:`algebraical.mpoly` — sparse polynomials in several variables over the same rings, as ``dict`` from exponent
-  tuples to coefficients: products, exact quotients, GCDs, powers, derivatives, evaluation and text;
+  tuples to coefficients: products, exact quotients, GCDs, Gröbner bases and normal forms, powers, derivatives,
+  evaluation and text;
 * :mod:`algebraical.matrix` — matrices over the same rings: determinants (Bareiss), ranks, reduced row echelon
   forms, kernels, inverses, linear systems and characteristic polynomials; over the integers, Hermite and Smith
   normal forms and LLL reduction;

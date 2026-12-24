@@ -5,7 +5,7 @@
  *        resultants, discriminants) and their factorisation (square-free decomposition, factors over GF(p), the
  *        integers and the rationals) and roots (over GF(p), rational roots, real roots isolated and enclosed in balls,
  *        complex roots enclosed in complex balls), the real algebraic numbers, and \ref algebraical::mpolynomial,
- *        sparse in several variables, with exact division and GCDs.
+ *        sparse in several variables, with exact division, GCDs, and Gröbner bases over a field.
  */
 #ifndef ALGEBRAICAL_POLY_POLY_HPP
 #define ALGEBRAICAL_POLY_POLY_HPP
@@ -14,6 +14,7 @@
 #include "complex_roots.hpp"
 #include "factor.hpp"
 #include "functions.hpp"
+#include "groebner.hpp"
 #include "modular.hpp"
 #include "multivariate.hpp"
 #include "multivariate_gcd.hpp"

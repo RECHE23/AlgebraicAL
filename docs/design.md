@@ -363,6 +363,18 @@ terms in four variables, `f` of degree 8: 0.20 s against SymPy's 2.4 s (the heur
 products of 12 terms in six variables of degree up to 55: 2 ms against SymPy's 8.5 s (the heuristic alone, 4.8 s,
 its integers growing with each variable evaluated).
 
+A Gröbner basis (`poly/groebner.hpp`) comes from Buchberger's algorithm over a field. Pairs of elements wait with the
+lcm of their leading monomials; the normal strategy takes the least lcm in the order, its S-polynomial is reduced by
+the active elements, and a nonzero remainder, made monic, joins the basis through Gebauer and Möller's update (as
+Becker and Weispfenning state it): of the new pairs, those whose lcm another's divides go, then those with coprime
+leading monomials (Buchberger's first criterion); of the old, those whose lcm the new leading monomial divides
+strictly on both sides; the elements whose leading monomial the new one divides stop reducing. At the end the active
+elements are a minimal basis, and each reduced by the others gives the reduced basis, unique for the ideal and the
+order. A reduction step `p − c·x^m·g` is one merge, since multiplying by a monomial keeps the order
+(`subtract_multiple`). Over Q the coefficients are rationals, which grow; modular methods (Arnold's, or F4's linear
+algebra modulo primes) are the next step. Cyclic-5 over Q in grevlex: 13 ms against SymPy's 0.35 s (the same 20
+elements, 232 terms); Katsura-5: 69 ms against 0.84 s; cyclic-6 and Katsura-6 modulo 32003: 0.29 s and 0.25 s.
+
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
 an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial
@@ -588,8 +600,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
    isolation (Descartes, VCA) with Abbott's quadratic refinement, and real algebraic numbers with exact comparison
-   and arithmetic by resultants are in), and sparse multivariate polynomials with exact division and GCDs. After
-   those: Zippel's sparse GCD, multivariate factorisation, and Gröbner bases (Buchberger, then F4).
+   and arithmetic by resultants are in), and sparse multivariate polynomials with exact division, Zippel's sparse
+   GCD and Buchberger's Gröbner bases. After those: multivariate factorisation, and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass

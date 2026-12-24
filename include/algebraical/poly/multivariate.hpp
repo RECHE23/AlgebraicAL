@@ -689,6 +689,52 @@ namespace algebraical {
       return *this;
     }
 
+    /*!
+     * \brief Subtracts `c · x^shift · g` by one merge: a monomial order is compatible with products, so the moved
+     *        terms of `g` stay sorted (the step of a reduction, `O(len + len g)`).
+     * \param[in] c The coefficient, of the same ring. \param[in] shift The monomial, one exponent per variable.
+     * \param[in] g The polynomial, of the same ring, variables and order. \return This polynomial.
+     * \throws std::invalid_argument when `shift` has not one exponent per variable. \throws std::domain_error when
+     *         they differ. \throws std::overflow_error when an exponent or a total degree passes `2^63 − 1`.
+     */
+    constexpr mpolynomial& subtract_multiple(const R&                       c,
+                                             std::span<const std::uint64_t> shift,
+                                             const mpolynomial&             g)
+    {
+      same_shape(g);
+      same_ring(c);
+      check_point(shift.size());
+      mpolynomial                moved {variables_, context_, order_};
+      std::vector<std::uint64_t> e(variables_);
+      for (std::size_t k {0}; k < g.term_count(); ++k) {
+        const std::span<const std::uint64_t> x {g.exponents(k)};
+        for (std::size_t v {0}; v < variables_; ++v) {
+          e[v] = detail::exponent_sum(x[v], shift[v]);
+        }
+        static_cast<void>(detail::exponent_sum(detail::total_degree_of(x), detail::total_degree_of(shift)));
+        moved.push_term(e, c * g.coefficients_[k]);
+      }
+      moved.normalize_zeros(); // a product of residues may vanish
+      *this = merge(*this, moved, true);
+      return *this;
+    }
+
+    /*!
+     * \brief Removes the leading term and returns it.
+     * \return The term. \throws std::domain_error when the polynomial is zero.
+     */
+    constexpr monomial_term<R> take_leading()
+    {
+      require_nonzero();
+      monomial_term<R> out {.exponents   = std::vector<std::uint64_t>(exponents_.begin(),
+                                                                      exponents_.begin() +
+                                                                      static_cast<std::ptrdiff_t>(variables_)),
+                            .coefficient = std::move(coefficients_.front())};
+      exponents_.erase(exponents_.begin(), exponents_.begin() + static_cast<std::ptrdiff_t>(variables_));
+      coefficients_.erase(coefficients_.begin());
+      return out;
+    }
+
     //! \brief Multiplies by a polynomial. \param[in] other The factor, of the same ring, variables and order.
     //! \return This polynomial. \throws std::domain_error when they differ.
     constexpr mpolynomial& operator*=(const mpolynomial& other)

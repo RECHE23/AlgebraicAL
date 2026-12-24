@@ -1,0 +1,189 @@
+// Gröbner bases and normal forms: cyclic-4 and katsura-3 over Q, checked by the reduced basis's defining properties
+// (monic, no term divisible by another's leading monomial, the generators in the ideal, the basis unique: the same
+// from itself and from the generators in reverse), a lex elimination, the zero ideal and the whole ring, a prime field,
+// the steps of a reduction (subtract_multiple, take_leading), and the errors.
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include <algebraical/field/zmod.hpp>
+#include <algebraical/poly/groebner.hpp>
+#include <algebraical/poly/poly.hpp>
+#include <sciforge/test/framework.hpp>
+
+namespace {
+  using algebraical::integer;
+  using algebraical::monomial_order;
+  using algebraical::mpolynomial;
+  using algebraical::rational;
+  using algebraical::zmod;
+  using Q = mpolynomial<rational>;
+
+  // A count the compiler cannot fold, so that the constant-evaluable calls below run.
+  std::size_t opaque(std::size_t n)
+  {
+    volatile std::size_t hidden {n};
+    return hidden;
+  }
+
+  template <class R>
+  std::vector<mpolynomial<R>> cyclic(std::size_t                                  n,
+                                     const typename mpolynomial<R>::context_type& context,
+                                     monomial_order                               order)
+  {
+    std::vector<mpolynomial<R>> x;
+    for (std::size_t i {0}; i < n; ++i) {
+      x.push_back(mpolynomial<R>::variable(i, n, context, order));
+    }
+    std::vector<mpolynomial<R>> out;
+    for (std::size_t d {1}; d < n; ++d) {
+      mpolynomial<R> sum {n, context, order};
+      for (std::size_t i {0}; i < n; ++i) {
+        mpolynomial<R> term {x[i]};
+        for (std::size_t k {1}; k < d; ++k) {
+          term *= x[(i + k) % n];
+        }
+        sum += term;
+      }
+      out.push_back(sum);
+    }
+    mpolynomial<R> product {x[0]};
+    for (std::size_t i {1}; i < n; ++i) {
+      product *= x[i];
+    }
+    out.push_back(product - mpolynomial<R>::constant(product.one(), n, order));
+    return out;
+  }
+
+  // Katsura-3: u0 + 2u1 + 2u2 + 2u3 = 1 and Σ_l u_|l| u_|k−l| = u_k for k < 3.
+  std::vector<Q> katsura3(monomial_order order)
+  {
+    constexpr std::size_t n {4};
+    const auto            u = [order](std::int64_t i) {
+                                const std::int64_t a {i < 0 ? -i : i};
+                                return std::cmp_less(a, n) ? Q::variable(static_cast<std::size_t>(a), n, {}, order) : Q {n, {}, order};
+                              };
+    std::vector<Q> out;
+    const Q        two {Q::constant(rational {2}, n, order)};
+    out.push_back(u(0) + (two * (u(1) + u(2) + u(3))) - Q::constant(rational {1}, n, order));
+    for (std::int64_t k {0}; k < 3; ++k) {
+      Q sum {n, {}, order};
+      for (std::int64_t l {-3}; l <= 3; ++l) {
+        sum += u(l) * u(k - l);
+      }
+      out.push_back(sum - u(k));
+    }
+    return out;
+  }
+
+  // Whether a list is a reduced Gröbner basis of the ideal the generators span (as far as its properties show):
+  // monic, no term of one divisible by another's leading monomial, each generator's normal form zero, and the basis
+  // recomputed from itself unchanged.
+  template <class R>
+  bool is_reduced_basis(const std::vector<mpolynomial<R>>& basis,
+                        const std::vector<mpolynomial<R>>& generators)
+  {
+    bool ok {true};
+    for (std::size_t i {0}; i < basis.size(); ++i) {
+      ok = ok && basis[i].leading_coefficient() == basis[i].one();
+      for (std::size_t j {0}; j < basis.size(); ++j) {
+        for (std::size_t k {0}; k < basis[i].term_count() && i != j; ++k) {
+          ok = ok && !algebraical::detail::monomial_divides(basis[j].leading_exponents(), basis[i].exponents(k));
+        }
+      }
+    }
+    for (const mpolynomial<R>& f : generators) {
+      ok = ok && normal_form<R>(f, basis).is_zero();
+    }
+    return ok && algebraical::groebner_basis<R>(basis) == basis;
+  }
+
+  constexpr monomial_order orders[] {monomial_order::lex, monomial_order::grlex, monomial_order::grevlex};
+} // namespace
+
+TEST(poly_groebner_bases)
+{
+  for (const monomial_order order : orders) {
+    const std::vector<Q> c4    {cyclic<rational>(opaque(4), {}, order)};
+    const std::vector<Q> basis {algebraical::groebner_basis<rational>(c4)};
+    EXPECT(is_reduced_basis(basis, c4));
+    const std::vector<Q> reversed(c4.rbegin(), c4.rend());
+    EXPECT(algebraical::groebner_basis<rational>(reversed) == basis);
+    const std::vector<Q> k3 {katsura3(order)};
+    EXPECT(is_reduced_basis(algebraical::groebner_basis<rational>(k3), k3));
+  }
+  // Cyclic-4 in grevlex has 7 elements (as SymPy and Singular find).
+  EXPECT(algebraical::groebner_basis<rational>(cyclic<rational>(opaque(4), {}, monomial_order::grevlex)).size() == 7);
+  // Lex eliminates: x² + y² − 1 and x − y give x − y and y² − 1/2.
+  const Q              x        {Q::variable(0, opaque(2))};
+  const Q              y        {Q::variable(1, 2)};
+  const Q              one      {Q::constant(rational {1}, 2)};
+  const std::vector<Q> circle   {(x * x) + (y * y) - one, x - y};
+  const std::vector<Q> expected {x - y, (y * y) - Q::constant(rational {1, 2}, 2)};
+  EXPECT(algebraical::groebner_basis<rational>(circle) == expected);
+  // The whole ring, the zero ideal.
+  const std::vector<Q> whole {x * y - one, x, Q {2}};
+  const std::vector<Q> unit  {one};
+  EXPECT(algebraical::groebner_basis<rational>(whole) == unit);
+  const std::vector<Q> zeros {Q {opaque(2)}};
+  EXPECT(algebraical::groebner_basis<rational>(zeros).empty() &&
+         algebraical::groebner_basis<rational>(std::span<const Q> {}).empty());
+  // A prime field: cyclic-5 modulo 32003 has 20 elements in grevlex.
+  const std::vector<mpolynomial<zmod>> c5 {cyclic<zmod>(opaque(5), integer {32003}, monomial_order::grevlex)};
+  const std::vector<mpolynomial<zmod>> b5 {algebraical::groebner_basis<zmod>(c5)};
+  EXPECT(b5.size() == 20 && is_reduced_basis(b5, c5));
+  // Errors: the shapes must agree; modulo 6, 2 is no unit.
+  const std::vector<Q> mixed               {x, Q::variable(0, 3)};
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<rational>(mixed)), std::domain_error);
+  const std::vector<mpolynomial<zmod>> six {mpolynomial<zmod>::variable(0, 1, integer {6}) *
+                                            zmod {integer {2}, integer {6}}};
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(six)), std::domain_error);
+}
+
+TEST(poly_groebner_normal_form)
+{
+  const Q              x     {Q::variable(0, opaque(2))};
+  const Q              y     {Q::variable(1, 2)};
+  const Q              one   {Q::constant(rational {1}, 2)};
+  const std::vector<Q> basis {x - y, (y * y) - Q::constant(rational {1, 2}, 2)};
+  // x³ ≡ y³ ≡ y/2; a zero element of the list is skipped; a term no leading monomial divides stays.
+  EXPECT(normal_form<rational>(x * x * x, basis) == y * Q::constant(rational {1, 2}, 2));
+  const std::vector<Q> with_zero {Q {2}, x - y};
+  EXPECT(normal_form<rational>((x * x) + one, with_zero) == (y * y) + one);
+  EXPECT(normal_form<rational>(Q {2}, basis).is_zero());
+  EXPECT_THROWS(static_cast<void>(normal_form<rational>(Q::variable(0, 3), basis)), std::domain_error);
+}
+
+TEST(poly_reduction_steps)
+{
+  const Q                   x       {Q::variable(0, opaque(2))};
+  const Q                   y       {Q::variable(1, 2)};
+  Q                         p       {(x * x * y) + x};
+  const std::uint64_t       shift[] {1, 0};
+  const std::uint64_t       wrong[] {1};
+  p.subtract_multiple(rational {1}, shift, x * y);
+  EXPECT(p == x);
+  EXPECT_THROWS(p.subtract_multiple(rational {1}, wrong, x), std::invalid_argument);
+  // An exponent past 2^63 − 1, then only a total degree.
+  const std::uint64_t far[]  {(std::uint64_t {1} << 63U) - 2, 0};
+  EXPECT_THROWS(p.subtract_multiple(rational {1}, far, x * x), std::overflow_error);
+  const std::uint64_t wide[] {std::uint64_t {1} << 62U, (std::uint64_t {1} << 62U) - 2};
+  EXPECT_THROWS(p.subtract_multiple(rational {1}, wide, x * y), std::overflow_error);
+  // Modulo 6, 2 · 3 vanishes: the moved term goes.
+  using Z6 = mpolynomial<zmod>;
+  Z6                  r      {Z6::variable(0, 1, integer {6})};
+  const zmod          two    {integer {2}, integer {6}};
+  const zmod          three  {integer {3}, integer {6}};
+  const std::uint64_t none[] {0};
+  r.subtract_multiple(two, none, Z6::variable(0, 1, integer {6}) * three);
+  EXPECT(r == Z6::variable(0, 1, integer {6}));
+  // The leading term, taken out.
+  Q                                          q      {(x * x) + y};
+  const algebraical::monomial_term<rational> lead   {q.take_leading()};
+  const std::vector<std::uint64_t>           square {2, 0};
+  EXPECT(lead.exponents == square && lead.coefficient == rational {1} && q == y);
+  EXPECT_THROWS(static_cast<void>(Q {2}.take_leading()), std::domain_error);
+}

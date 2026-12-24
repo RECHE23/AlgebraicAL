@@ -12,6 +12,8 @@ Example::
     mpoly.mul(x_plus_y, x_plus_y)        # {(2, 0): 1, (1, 1): 2, (0, 2): 1}
     mpoly.to_string(mpoly.power(x_plus_y, 7, modulus=7), ["x", "y"], modulus=7)   # 'x^7 + y^7 (mod 7)'
     mpoly.gcd({(2, 0): 1, (0, 2): -1}, mpoly.power(x_plus_y, 2))                    # {(1, 0): 1, (0, 1): 1}
+    mpoly.groebner([{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}], order="lex")
+    # [{(1, 0): 1, (0, 1): -1}, {(0, 2): 1, (0, 0): Fraction(-1, 2)}]: x − y and y² − 1/2
 """
 
 import operator
@@ -22,7 +24,7 @@ from typing import Any, Optional, SupportsIndex, Union
 from . import _algebraical
 from .poly import _exact
 
-__all__ = ["mul", "divide", "gcd", "power", "derivative", "evaluate", "to_string"]
+__all__ = ["mul", "divide", "gcd", "groebner", "reduce", "power", "derivative", "evaluate", "to_string"]
 
 Coefficient = Union[int, Fraction]
 Polynomial = dict[tuple[int, ...], Coefficient]
@@ -110,6 +112,52 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     """
     ring = _Ring((a, b), modulus)
     return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
+
+
+_ORDERS = {"lex": 0, "grlex": 1, "grevlex": 2}
+
+
+def _field(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], modulus: Optional[SupportsIndex],
+           order: str) -> tuple[_Ring, int]:
+    if order not in _ORDERS:
+        raise ValueError(f"mpoly: unknown monomial order {order!r} (lex, grlex or grevlex)")
+    ring = _Ring(polynomials, modulus)
+    if ring.kind == _INTEGERS:  # a field: the rationals
+        ring.kind = _RATIONALS
+        ring.inputs = [[(e, (c, 1)) for e, c in p] for p in ring.inputs]
+    return ring, _ORDERS[order]
+
+
+def groebner(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], order: str = "grevlex",
+             modulus: Optional[SupportsIndex] = None) -> list[Polynomial]:
+    """Return the reduced Gröbner basis of the ideal the polynomials generate, in a monomial order.
+
+    Over the rationals (``int`` coefficients included) or modulo a prime: Buchberger's algorithm with Gebauer and
+    Möller's criteria. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
+    the greatest first; ``[]`` for the zero ideal and ``[{(0, …, 0): 1}]`` for the whole ring. Coefficients come back as
+    ``Fraction`` over the rationals.
+
+    Raises:
+        ValueError: the exponent tuples differ in length, an exponent is negative, the order is unknown, or the modulus
+            is not prime and a leading coefficient met is not a unit.
+    """
+    ring, code = _field(polynomials, modulus, order)
+    return [ring.polynomial(p) for p in _algebraical.mpoly_groebner(ring.kind, ring.modulus, ring.variables, code,
+                                                                    ring.inputs)]
+
+
+def reduce(f: Mapping[tuple[int, ...], Coefficient], basis: Sequence[Mapping[tuple[int, ...], Coefficient]],
+           order: str = "grevlex", modulus: Optional[SupportsIndex] = None) -> Polynomial:
+    """Return the normal form of ``f`` by the list ``basis``: the remainder of the multivariate division in ``order``.
+
+    For a Gröbner basis (in the same order) it is unique, and ``{}`` exactly when ``f`` lies in the ideal.
+
+    Raises:
+        ValueError: as :func:`groebner`.
+    """
+    ring, code = _field([f, *basis], modulus, order)
+    return ring.polynomial(_algebraical.mpoly_reduce(ring.kind, ring.modulus, ring.variables, code, ring.inputs[0],
+                                                     ring.inputs[1:]))
 
 
 def power(a: Mapping[tuple[int, ...], Coefficient], e: SupportsIndex,

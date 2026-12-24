@@ -1649,9 +1649,10 @@ namespace {
   }
 
   template <class Ring>
-  algebraical::mpolynomial<typename Ring::type> read_mpoly(PyObject*      terms,
-                                                           std::size_t    variables,
-                                                           const integer& modulus)
+  algebraical::mpolynomial<typename Ring::type> read_mpoly(PyObject*                   terms,
+                                                           std::size_t                 variables,
+                                                           const integer&              modulus,
+                                                           algebraical::monomial_order order = algebraical::monomial_order::lex)
   {
     std::vector<algebraical::monomial_term<typename Ring::type>> out;
     integer_ring::for_each_item(terms, [&](PyObject* item) {
@@ -1665,7 +1666,34 @@ namespace {
                                   out.push_back({.exponents   = std::move(exponents),
                                                  .coefficient = Ring::entry(PyTuple_GetItem(item, 1), modulus)});
                                 });
-    return algebraical::mpolynomial<typename Ring::type>::from_terms(variables, out, mpoly_context<Ring>(modulus));
+    return algebraical::mpolynomial<typename Ring::type>::from_terms(variables, out, mpoly_context<Ring>(modulus), order);
+  }
+
+  // A monomial order from its number: 0 lex, 1 grlex, 2 grevlex.
+  algebraical::monomial_order order_of(int order)
+  {
+    switch (order) {
+      case 0:
+        return algebraical::monomial_order::lex;
+      case 1:
+        return algebraical::monomial_order::grlex;
+      case 2:
+        return algebraical::monomial_order::grevlex;
+      default:
+        throw std::invalid_argument {"mpoly: unknown monomial order"};
+    }
+  }
+
+  // Polynomials over a field (the rationals, the residues modulo a prime) read from a list of term lists.
+  template <class Ring>
+  std::vector<algebraical::mpolynomial<typename Ring::type>> read_mpolys(PyObject*                   polys,
+                                                                         std::size_t                 variables,
+                                                                         const integer&              modulus,
+                                                                         algebraical::monomial_order order)
+  {
+    std::vector<algebraical::mpolynomial<typename Ring::type>> out;
+    integer_ring::for_each_item(polys, [&](PyObject* p) { out.push_back(read_mpoly<Ring>(p, variables, modulus, order)); });
+    return out;
   }
 
   template <class Ring>
@@ -1734,6 +1762,56 @@ namespace {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
                                          const auto y {read_mpoly<Ring>(b, variables, modulus)};
                                          return terms_of_mpoly<Ring>(computed(heavy(x) || heavy(y), [&] { return gcd(x, y); }));
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_groebner(int            ring,
+                           const integer& modulus,
+                           std::size_t    variables,
+                           int            order,
+                           PyObject*      polys)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const auto generators {read_mpolys<Ring>(polys, variables, modulus, order_of(order))};
+                                           const auto basis {computed(true, [&] {
+                                                                        return algebraical::groebner_basis<typename Ring::type>(generators);
+                                                                      })};
+                                           owned out {PyList_New(static_cast<Py_ssize_t>(basis.size()))};
+                                           for (std::size_t k {0}; k < basis.size(); ++k) {
+                                             PyList_SetItem(out.get(), static_cast<Py_ssize_t>(k), terms_of_mpoly<Ring>(basis[k]));
+                                           }
+                                           return out.release();
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"mpoly: Gröbner bases need a field"};
+                                         }
+                                       });
+                      });
+  }
+
+  PyObject* mpoly_reduce(int            ring,
+                         const integer& modulus,
+                         std::size_t    variables,
+                         int            order,
+                         PyObject*      f,
+                         PyObject*      polys)
+  {
+    return translated([&] {
+                        return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
+                                         if constexpr (algebraical::field<typename Ring::type>) {
+                                           const algebraical::monomial_order o     {order_of(order)};
+                                           const auto                        basis {read_mpolys<Ring>(polys, variables, modulus, o)};
+                                           const auto                        p     {read_mpoly<Ring>(f, variables, modulus, o)};
+                                           return terms_of_mpoly<Ring>(computed(heavy(p), [&] {
+                                                                                  return algebraical::normal_form<typename Ring::type>(p, basis);
+                                                                                }));
+                                         }
+                                         else {
+                                           throw std::invalid_argument {"mpoly: normal forms need a field"};
+                                         }
                                        });
                       });
   }
@@ -1991,6 +2069,11 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                        sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
   m.def<&mpoly_gcd>("mpoly_gcd", "mpoly_gcd(ring, modulus, variables, a, b) -> list", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("b"));
+  m.def<&mpoly_groebner>("mpoly_groebner", "mpoly_groebner(ring, modulus, variables, order, polys) -> list",
+                         sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("order"), sb::arg("polys"));
+  m.def<&mpoly_reduce>("mpoly_reduce", "mpoly_reduce(ring, modulus, variables, order, f, polys) -> list",
+                       sb::arg("ring"), sb::arg("modulus"), sb::arg("variables"), sb::arg("order"), sb::arg("f"),
+                       sb::arg("polys"));
   m.def<&mpoly_pow>("mpoly_pow", "mpoly_pow(ring, modulus, variables, a, e) -> list", sb::arg("ring"),
                     sb::arg("modulus"), sb::arg("variables"), sb::arg("a"), sb::arg("e"));
   m.def<&mpoly_derivative>("mpoly_derivative", "mpoly_derivative(ring, modulus, variables, a, index) -> list",

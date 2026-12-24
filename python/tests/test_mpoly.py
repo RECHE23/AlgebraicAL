@@ -82,6 +82,21 @@ class TestMpoly(unittest.TestCase):
             self.assertIsNotNone(mpoly.divide(h, g))
             self.assertEqual(mpoly.divide(ga, g), a)
 
+    def test_groebner(self):
+        circle = [{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}]
+        self.assertEqual(mpoly.groebner(circle, order="lex"),
+                         [{(1, 0): 1, (0, 1): -1}, {(0, 2): 1, (0, 0): Fraction(-1, 2)}])
+        basis = mpoly.groebner(circle, order="lex")
+        self.assertEqual(mpoly.reduce({(3, 0): 1}, basis, order="lex"), {(0, 1): Fraction(1, 2)})
+        self.assertEqual(mpoly.reduce({(2, 0): 2, (0, 0): -1}, basis, order="lex"), {})
+        self.assertEqual(mpoly.groebner([{(1, 1): 1, (0, 0): -1}, {(1, 0): 1}]), [{(0, 0): 1}])
+        self.assertEqual(mpoly.groebner([{}]), [])
+        self.assertEqual(mpoly.groebner([{(1, 0): 3, (0, 1): 1}], modulus=7), [{(1, 0): 1, (0, 1): 5}])
+        with self.assertRaises(ValueError):
+            mpoly.groebner(circle, order="revlex")
+        with self.assertRaises(ValueError):
+            mpoly.groebner([{(1,): 2}], modulus=6)
+
     def test_against_sympy(self):
         try:
             import sympy  # pylint: disable=import-outside-toplevel
@@ -97,6 +112,17 @@ class TestMpoly(unittest.TestCase):
         ours = mpoly.gcd(mpoly.mul({e: int(c) for e, c in f.as_dict().items()}, {e: int(c) for e, c in h.as_dict().items()}),
                          mpoly.mul({e: int(c) for e, c in g.as_dict().items()}, {e: int(c) for e, c in h.as_dict().items()}))
         self.assertEqual(ours, {e: int(c) for e, c in theirs.as_dict().items()})
+        u = sympy.symbols("u0:4")
+        katsura = [u[0] + 2 * u[1] + 2 * u[2] + 2 * u[3] - 1]
+        U = lambda i: u[abs(i)] if abs(i) <= 3 else 0  # noqa: E731
+        for k in range(3):
+            katsura.append(sympy.expand(sum(U(l) * U(k - l) for l in range(-3, 4)) - U(k)))
+        theirs = sympy.groebner(katsura, *u, order="grevlex", domain=sympy.QQ)
+        ours = mpoly.groebner([{e: int(c) for e, c in sympy.Poly(f, *u).as_dict().items()} for f in katsura])
+        self.assertEqual(sorted(map(sorted, (p.items() for p in ours))),
+                         sorted(map(sorted, ({e: Fraction(int(c.numerator), int(c.denominator))
+                                              for e, c in sympy.Poly(g, *u, domain=sympy.QQ).as_dict().items()}.items()
+                                             for g in theirs.exprs))))
 
     def test_errors(self):
         with self.assertRaises(ValueError):

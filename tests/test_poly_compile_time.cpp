@@ -121,9 +121,24 @@ namespace {
            gcd((x * x) - (y * y), sum * sum) == sum;
   }
 
+  constexpr bool groebner()
+  {
+    using mpoly = algebraical::mpolynomial<algebraical::rational>;
+    const mpoly              x     {mpoly::variable(0, 2)};
+    const mpoly              y     {mpoly::variable(1, 2)};
+    const mpoly              one   {mpoly::constant(algebraical::rational {1}, 2)};
+    const std::vector<mpoly> ideal {(x * x) + (y * y) - one, x - y};
+    const std::vector<mpoly> basis {algebraical::groebner_basis<algebraical::rational>(ideal)};
+    return basis.size() == 2 && basis[0] == x - y &&
+           basis[1] == (y * y) - mpoly::constant(algebraical::rational {1, 2}, 2) &&
+           algebraical::normal_form<algebraical::rational>(x * x * x, basis) ==
+           y * mpoly::constant(algebraical::rational {1, 2}, 2);
+  }
+
   static_assert(arithmetic());
   static_assert(multivariate());
   static_assert(multivariate_gcd());
+  static_assert(groebner());
   static_assert(functions());
   static_assert(factorisation());
   static_assert(square_free());
@@ -138,6 +153,7 @@ TEST(poly_compile_time)
   EXPECT(arithmetic());
   EXPECT(multivariate());
   EXPECT(multivariate_gcd());
+  EXPECT(groebner());
   EXPECT(functions());
   EXPECT(factorisation());
   EXPECT(square_free());

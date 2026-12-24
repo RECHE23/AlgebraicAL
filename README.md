@@ -202,8 +202,9 @@ In `algebraical`:
 - **Several variables:** `mpolynomial`, sparse over Z, Q and Z/nZ in the `lex`, `grlex` or `grevlex` order: sums by
   merging, products in a dense array when the exponents' box is small and otherwise by Johnson's heap on monomials
   packed in one word, powers, evaluation, substitution, derivatives and the coefficients in one variable; exact
-  division by Monagan and Pearce's heap, and GCDs (over Z by Zippel's sparse modular method). Fateman's
-  product `f·(f + 1)`, `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s).
+  division by Monagan and Pearce's heap, GCDs (over Z by Zippel's sparse modular method), and reduced Gröbner bases
+  over Q and Z/pZ (Buchberger with Gebauer and Möller's criteria) with normal forms. Fateman's product `f·(f + 1)`,
+  `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s); cyclic-5's Gröbner basis over Q 13 ms (SymPy 0.35 s).
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
   operations (by resultants), and conversions to a ball, a `double` and text.
@@ -310,6 +311,7 @@ poly.real_roots([-2, 0, 1], 64)                # ±√2, each in a Ball of 64 bi
 poly.complex_roots([-2, 0, 0, 1], 64)          # ∛2 and ∛2·e^(±2πi/3), each as (real Ball, imaginary Ball, 1)
 mpoly.mul({(1, 0): 1, (0, 1): 1}, {(1, 0): 1, (0, 1): -1})   # {(2, 0): 1, (0, 2): -1}: (x + y)(x − y)
 mpoly.gcd({(2, 0): 1, (0, 2): -1}, {(2, 0): 1, (1, 1): 2, (0, 2): 1})   # {(1, 0): 1, (0, 1): 1}: x + y
+mpoly.groebner([{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}], order="lex")  # x − y, y² − 1/2
 matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
 matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
 matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]

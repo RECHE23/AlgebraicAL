@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Gröbner bases**: `groebner_basis`, the reduced Gröbner basis of the ideal that polynomials over a field (Q,
+  `Z/pZ`) generate, in the order they carry, by Buchberger's algorithm with Gebauer and Möller's criteria and the
+  normal strategy; `normal_form`, the remainder of the multivariate division by a list. Cyclic-5 over Q in grevlex
+  (20 elements) in 13 ms, SymPy 0.35 s; Katsura-5 69 ms, SymPy 0.84 s; cyclic-6 modulo 32003 0.29 s. The reduction
+  steps are members of `mpolynomial`: `subtract_multiple` (`p − c·x^m·g` by one merge) and `take_leading`. Python:
+  `mpoly.groebner` and `mpoly.reduce`. The fuzzer checks bases against SymPy's.
+
 ## 2026.12.14 — 2026-12-24
 
 ### Added
