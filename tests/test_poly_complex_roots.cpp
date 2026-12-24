@@ -123,3 +123,30 @@ TEST(poly_complex_roots_hard)
   EXPECT(distant.size() == 4 && consistent(distant) && distant[3].value.imaginary().contains(bigfloat::from_parts(integer {1}, 200)));
   EXPECT(unity.size() == 64 && consistent(unity) && holds(unity[0], rational {-1}, rational {0}));
 }
+
+TEST(poly_complex_roots_regressions)
+{
+  const std::size_t p      {opaque(53)};
+  // 0 among the roots, with non-real ones: Aberth's iteration never settles on 0 (each move exceeds the point).
+  const auto        zero_a {complex_roots(ipoly {0, -1, 0, 3, 3}, p)};
+  EXPECT(zero_a.size() == 4 && counted(zero_a) == 4 && consistent(zero_a));
+  const auto zero_b        {complex_roots(ipoly {0, 1, 0, -1, 1}, opaque(24))};
+  EXPECT(zero_b.size() == 4 && counted(zero_b) == 4 && consistent(zero_b));
+  // (x − 1)(x² + 10^80): on the regular starting circle, 1 − N·S vanishes exactly for a point.
+  const integer e80     {pow(integer {10}, 80)};
+  const auto    stalled {complex_roots(ipoly {-e80, e80, integer {-1}, integer {1}}, p)};
+  EXPECT(stalled.size() == 3 && consistent(stalled) && holds(stalled[2], rational {1}, rational {0}));
+  // 10^40((x − 1)² + 1)² + 1: four roots in two close pairs, whose balls rounded to 53 bits met; and q²(10^40 q + 1),
+  // q = (x − 1)² + 1, whose two square-free parts have roots as close.
+  const integer e40      {pow(integer {10}, 40)};
+  const ipoly   q        {integer {2}, integer {-2}, integer {1}};
+  const auto    one_part {complex_roots(ipoly {e40} *q * q + ipoly {1}, p)};
+  EXPECT(one_part.size() == 4 && consistent(one_part));
+  const auto two_parts   {complex_roots(q * q * (ipoly {e40} *q + ipoly {1}), p)};
+  EXPECT(two_parts.size() == 4 && counted(two_parts) == 6 && consistent(two_parts));
+  // Two conjugate pairs 10^−65 apart, two real roots: at a low precision the points of a pair fall on the real axis.
+  const integer k    {pow(integer {10}, 130)};
+  const auto    flat {complex_roots(ipoly {16 * k - integer {2}, integer {1}, integer {2} - 40 * k, 16 * k, 25 * k, -20 * k, 4 * k},
+                                    opaque(8))};
+  EXPECT(flat.size() == 6 && consistent(flat));
+}

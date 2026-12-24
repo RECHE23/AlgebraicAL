@@ -16,6 +16,18 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   steps are members of `mpolynomial`: `subtract_multiple` (`p − c·x^m·g` by one merge) and `take_leading`. Python:
   `mpoly.groebner` and `mpoly.reduce`. The fuzzer checks bases against SymPy's.
 
+### Fixed
+
+- **`complex_roots`** refused ordinary polynomials and broke its contract (since 2026.12.13). With 0 among the roots
+  and non-real ones (`3x⁴ + 3x³ − x`), the point Aberth's iteration sent toward 0 never settled and the exponent left
+  the range (`OverflowError`): the factor `x` now comes out first, 0 being a real root. A move dividing by an exact
+  zero (`(x − 1)(x² + 10^80)`, from the regular starting circle) made a point NaN for good: it now takes a step of its
+  own size and goes on. Balls rounded to the precision after the proof could meet, and nothing compared the roots of
+  different square-free parts: the final balls are now compared across all parts and the real roots, and those that
+  meet take twice the bits. Two conjugate pairs 10^−65 apart at 8 bits took 17 s, their points stuck on the real axis:
+  a point whose disk meets the axis now starts the next precision half a radius off it (0.07 s). The order is
+  documented as that of the midpoints (roots of equal real part in no particular order).
+
 ## 2026.12.14 — 2026-12-24
 
 ### Added

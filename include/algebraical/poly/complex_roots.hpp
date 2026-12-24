@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "../integer/value.hpp"
@@ -96,21 +97,19 @@ namespace algebraical {
 
     /*!
      * \brief The starting points of the iteration: `n` points on the circle of radius `2^k`, `k` the rounded
-     *        `log2 |a_0 / a_n| / n` (the roots' geometric mean, 1 when `a_0 = 0`), at angles `2πj / n + 1/4`, the
-     *        offset keeping them off the real axis and from conjugate pairs.
-     * \param[in] f The coefficients, of degree at least 1. \param[in] w The precision. \return The points.
+     *        `log2 |a_0 / a_n| / n` (the roots' geometric mean), at angles `2πj / n + 1/4`, the offset keeping them
+     *        off the real axis and from conjugate pairs.
+     * \param[in] f The coefficients, of degree at least 1, `a_0` nonzero. \param[in] w The precision.
+     * \return The points.
      */
     [[nodiscard]] constexpr std::vector<complex_point> starting_points(const integer_coefficients& f,
                                                                        std::size_t                 w)
     {
-      const std::size_t n      {f.size() - 1};
-      const auto        degree {static_cast<std::int64_t>(n)};
-      std::int64_t      k      {0};
-      if (!f.front().is_zero()) {
-        const std::int64_t spread {static_cast<std::int64_t>(f.front().bit_length()) -
-                                   static_cast<std::int64_t>(f.back().bit_length())};
-        k = (spread >= 0 ? spread + (degree / 2) : spread - (degree / 2)) / degree;
-      }
+      const std::size_t  n                  {f.size() - 1};
+      const auto         degree             {static_cast<std::int64_t>(n)};
+      const std::int64_t spread             {static_cast<std::int64_t>(f.front().bit_length()) -
+                                             static_cast<std::int64_t>(f.back().bit_length())};
+      const std::int64_t             k      {(spread >= 0 ? spread + (degree / 2) : spread - (degree / 2)) / degree};
       const real::bigfloat           step   {div(mul(real::pi(w), real::bigfloat {integer {2}}, w),
                                                  real::bigfloat {integer {degree}}, w)};
       const real::bigfloat           offset {real::bigfloat::from_parts(integer {1}, -2)};
@@ -150,7 +149,14 @@ namespace algebraical {
           }
         }
         const complex_point ratio  {point_div(value, slope, w)};
-        const complex_point move   {point_div(ratio, point_sub(one, point_mul(ratio, sum, w), w), w)};
+        complex_point       move   {point_div(ratio, point_sub(one, point_mul(ratio, sum, w), w), w)};
+        // 1 - N S (or f') may vanish exactly, on the regular circle of the start above all: the point then takes
+        // a step of its own size, off its ray, and the iteration goes on from there. (A division by zero leaves
+        // both parts infinite or NaN, and a finite overflow throws, so the real part tells.)
+        if (!move.re.is_finite()) {
+          const real::bigfloat step {real::detail::times_power_of_two(larger_part(z[i]), -2)};
+          move = {.re = step, .im = -step};
+        }
         z[i] = point_sub(z[i], move, w);
         const real::bigfloat size  {larger_part(move)};
         const real::bigfloat scale {larger_part(z[i])};
@@ -223,23 +229,28 @@ namespace algebraical {
      * \brief The non-real roots of a square-free factor, each in a complex ball of `p` bits: Aberth's iteration at a
      *        working precision that doubles until the inclusion disks are apart, as many miss the real axis as the
      *        factor has non-real roots, and each of those is within `2^(−p − 1)` of its centre's larger part.
-     * \param[in] f The factor, square-free, of degree at least 2. \param[in] count Its non-real roots, at least 2.
+     * \param[in] f The factor, square-free, of degree at least 2, 0 not among its roots. \param[in] count Its
+     *            non-real roots, at least 2.
      * \param[in] precision `p`. \return The roots.
      */
     [[nodiscard]] constexpr std::vector<real::complex_ball> non_real_roots(const integer_coefficients& f,
                                                                            std::size_t                 count,
                                                                            std::size_t                 precision)
     {
-      const std::size_t          n {f.size() - 1};
-      std::size_t                w {std::max<std::size_t>(precision + 32, 64)};
-      std::vector<complex_point> z {starting_points(f, w)};
-      while (true) {
+      const std::size_t                              n {f.size() - 1};
+      std::size_t                                    w {std::max<std::size_t>(precision + 32, 64)};
+      std::vector<complex_point>                     z {starting_points(f, w)};
+      std::optional<std::vector<real::complex_ball>> found;
+      while (!found.has_value()) {
         std::vector<real::bigfloat> c;
         c.reserve(f.size());
         for (const integer& a : f) {
           c.emplace_back(a, w);
         }
-        for (std::size_t sweep {0}; sweep < (4 * n) + 40 && !aberth_sweep(c, z, w); ++sweep) {}
+        bool settled {false};
+        for (std::size_t sweep {0}; sweep < (4 * n) + 40 && !settled; ++sweep) {
+          settled = aberth_sweep(c, z, w);
+        }
         const std::vector<real::bigfloat> radii {inclusion_radii(f, z, w)};
         // A disk off the real axis and apart from every other is a component of its own: one root, not real. The
         // disks that meet the axis may meet one another (a cluster of real roots): when the disks off it are as many
@@ -265,35 +276,95 @@ namespace algebraical {
           }
         }
         if (proven && out.size() == count) {
-          return out;
+          found = std::move(out);
         }
-        w = real::detail::checked_precision(2 * w);
+        else {
+          w = real::detail::checked_precision(2 * w);
+          // Two points on the real axis leave it only by their rounding errors, too slowly for a close conjugate
+          // pair: a point whose disk meets the axis starts again half a radius off it.
+          if (!settled) {
+            for (std::size_t i {0}; i < n; ++i) {
+              if (!off[i] && radii[i] < larger_part(z[i])) { // an infinite radius compares false
+                const real::bigfloat half {real::detail::times_power_of_two(radii[i], -1)};
+                z[i].im = add(z[i].im, half, w);
+              }
+            }
+          }
+        }
       }
+      return std::move(*found);
     }
 
     /*!
      * \brief The complex roots of an integer polynomial, each in a complex ball of `p` bits, with its multiplicity:
      *        the real ones from \ref root_balls, the others from \ref non_real_roots on each square-free part.
      * \param[in] p The polynomial, nonzero. \param[in] precision `p`.
-     * \return The roots, by increasing real part, then imaginary part.
+     * \return The roots, by the midpoints of their real parts, then of their imaginary parts; two balls that met
+     *         were computed again with twice the bits, across the parts and the real roots, until none meet.
      */
     [[nodiscard]] constexpr std::vector<complex_root> complex_root_balls(const polynomial<integer>& p,
                                                                          std::size_t                precision)
     {
-      std::vector<complex_root> out;
-      for (real_root& r : root_balls(p, precision)) {
-        out.push_back({.value = real::complex_ball {std::move(r.value)}, .multiplicity = r.multiplicity});
+      const square_free_parts                decomposition {square_free_coefficients(p)};
+      const std::size_t                      parts         {decomposition.parts.size()};
+      std::vector<std::size_t>               count(parts, 0);
+      for (std::size_t k {0}; k < parts; ++k) {
+        std::vector<isolated_root> on_axis {};
+        isolate_square_free(decomposition.parts[k], 0, on_axis);
+        count[k] = decomposition.parts[k].size() - 1 - on_axis.size();
       }
-      const square_free_parts decomposition {square_free_coefficients(p)};
-      for (std::size_t k {0}; k < decomposition.parts.size(); ++k) {
-        const integer_coefficients& f       {decomposition.parts[k]};
-        std::vector<isolated_root>  on_axis {};
-        isolate_square_free(f, 0, on_axis);
-        const std::size_t count             {f.size() - 1 - on_axis.size()};
-        if (count > 0) {
-          for (real::complex_ball& z : non_real_roots(f, count, precision)) {
-            out.push_back({.value = std::move(z), .multiplicity = decomposition.multiplicities[k]});
+      // One group of balls per part, the real roots' last; two balls that meet take twice the bits.
+      std::vector<std::vector<complex_root>> groups(parts + 1);
+      std::vector<std::size_t>               bits(parts + 1, precision);
+      std::vector<bool>                      stale(parts + 1, true);
+      bool                                   parted {false};
+      while (!parted) {
+        for (std::size_t k {0}; k <= parts; ++k) {
+          if (!stale[k]) {
+            continue;
           }
+          groups[k].clear();
+          if (k == parts) {
+            for (real_root& r : root_balls(p, bits[k])) {
+              groups[k].push_back({.value = real::complex_ball {std::move(r.value)}, .multiplicity = r.multiplicity});
+            }
+          }
+          else if (count[k] > 0) {
+            // The root 0 is real, and Aberth's iteration never settles on it (each move exceeds the point it leaves).
+            integer_coefficients f {decomposition.parts[k]};
+            if (f.front().is_zero()) {
+              f.erase(f.begin());
+            }
+            for (real::complex_ball& z : non_real_roots(f, count[k], bits[k])) {
+              groups[k].push_back({.value = std::move(z), .multiplicity = decomposition.multiplicities[k]});
+            }
+          }
+          stale[k] = false;
+        }
+        for (std::size_t k {0}; k <= parts; ++k) {
+          for (std::size_t l {k}; l <= parts; ++l) {
+            for (std::size_t i {0}; i < groups[k].size(); ++i) {
+              for (std::size_t j {k == l ? i + 1 : 0}; j < groups[l].size(); ++j) {
+                if (overlaps(groups[k][i].value, groups[l][j].value)) {
+                  stale[k] = true;
+                  stale[l] = true;
+                }
+              }
+            }
+          }
+        }
+        parted = true;
+        for (std::size_t k {0}; k <= parts; ++k) {
+          if (stale[k]) {
+            bits[k] = real::detail::checked_precision(2 * bits[k]);
+            parted  = false;
+          }
+        }
+      }
+      std::vector<complex_root> out;
+      for (std::vector<complex_root>& group : groups) {
+        for (complex_root& r : group) {
+          out.push_back(std::move(r));
         }
       }
       std::ranges::sort(out, [](const complex_root& a, const complex_root& b) {
@@ -308,9 +379,11 @@ namespace algebraical {
   /*!
    * \brief The complex roots of an integer polynomial, each in a complex ball of `precision` bits, with its
    *        multiplicity: a real root's ball has an imaginary part of exactly 0 (and the bits \ref real_roots gives
-   *        it), a non-real root's is proven by an inclusion disk within `2^(−precision − 1)` of its larger part.
+   *        it), a non-real root's is proven by an inclusion disk within `2^(−precision − 1)` of its larger part. Roots
+   *        closer together than `precision` bits resolve get balls of more bits, so that the balls are disjoint.
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' precision, in bits.
-   * \return The distinct roots, by increasing real part, then imaginary part; the balls pairwise disjoint.
+   * \return The distinct roots, by the midpoints of their real parts, then of their imaginary parts (roots of
+   *         equal real part, a conjugate pair among them, in no particular order); the balls pairwise disjoint.
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
    *         `real::max_precision`.
    */
@@ -325,7 +398,8 @@ namespace algebraical {
    * \brief The complex roots of a rational polynomial (those of its primitive part over the integers), each in a
    *        complex ball of `precision` bits, with its multiplicity.
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' precision, in bits.
-   * \return The distinct roots, by increasing real part, then imaginary part.
+   * \return The distinct roots, by the midpoints of their real parts, then of their imaginary parts (roots of
+   *         equal real part, a conjugate pair among them, in no particular order).
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
    *         `real::max_precision`.
    */

@@ -203,7 +203,9 @@ def complex_roots(a: Coefficients, precision: SupportsIndex) -> list[tuple[Ball,
     Each root comes as ``(real, imaginary, multiplicity)``, two :class:`algebraical.real.Ball` of ``precision`` bits
     whose rectangle holds that root and no other: a real root's imaginary part is exactly 0 (its real part as
     :func:`real_roots` gives it); a non-real root is found by Aberth's iteration and proven by an inclusion disk
-    within ``2^-precision`` of its larger part. The roots come by increasing real part, then imaginary part.
+    within ``2^-precision`` of its larger part. Roots closer together than that precision resolves get balls of more
+    bits, so that the rectangles are disjoint. The roots come by the midpoints of their real parts, then of their
+    imaginary parts: roots of equal real part, a conjugate pair among them, in no particular order.
 
     Raises:
         ValueError: ``a`` is zero, or ``precision`` is not positive.
