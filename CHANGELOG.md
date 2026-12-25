@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.15 — 2026-12-25
+
 ### Added
 
 - **Gröbner bases**: `groebner_basis`, the reduced Gröbner basis of the ideal that polynomials over a field (Q,
