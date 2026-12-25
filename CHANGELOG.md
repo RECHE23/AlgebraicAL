@@ -13,11 +13,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   coefficient's sign, the factors primitive with positive leading coefficients) and Q (the unit the leading
   coefficient, the factors monic), by total degree then text (`poly/multivariate_factor.hpp`, `mpolynomial_factor`,
   `mpolynomial_factorization`). The content and the square-free parts in a main variable by GCDs, then for each part
-  a point, the image factored over Z, and Wang's lifting modulo a prime with the leading coefficient imposed; when
-  the image splits further than the polynomial, Zassenhaus's recombination of its factors lifted as power series. A
-  stop flag is polled at each point, degree and subset. Random products of three or four factors in three to five
-  variables: 1.0 to 5.2 times SymPy's speed, 8 to 28 times in two variables. Python: `mpoly.factor`. The fuzzer
-  checks factorisations against SymPy's.
+  a point, the image factored over Z, and Wang's lifting modulo a prime with the factors' leading coefficients
+  imposed (Wang's precomputation from the factors of the leading coefficient); when the image splits further than
+  the polynomial, Zassenhaus's recombination of its factors lifted as power series. A stop flag is polled at each
+  point, degree and subset. Random products of two to four factors in two to five variables: 7 to 26 times SymPy's
+  speed. Python: `mpoly.factor`. The fuzzer checks factorisations against SymPy's.
 
 ## 2026.12.15 — 2026-12-25
 

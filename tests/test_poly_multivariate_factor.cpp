@@ -118,6 +118,9 @@ TEST(poly_multivariate_factor_forced_paths)
   const auto [x, y, z, one] {three()};
   const P    two {one + one};
   const P    four {two + two};
+  const auto leads = [](const P& f) {
+                       return mf::factor_integer(mf::leading_in(f, 0), nullptr);
+                     };
   const auto image = [](const P& f, const integer& at) {
                        return mf::univariate(f.substitute(1, at), 0);
                      };
@@ -126,14 +129,16 @@ TEST(poly_multivariate_factor_forced_paths)
                         return mf::evaluation {.point        = {integer {}, at, integer {}},
                                                .image        = u,
                                                .factors      = factors,
-                                               .discriminant = discriminant(u)};
+                                               .discriminant = discriminant(u),
+                                               .content      = integer {1},
+                                               .separated    = true};
                       };
   const integer prime {algebraical::ntheory::next_prime(integer {1} << 80)};
   // x² − y at y = 4 splits as (x − 2)(x + 2): Wang's lifting finds no factors, nor does the recombination.
   {
     const P                  f {x * x - y};
     std::vector<P>           out;
-    mf::factor_at(f, 0, chosen(f, integer {4}, {polynomial<integer> {-2, 1}, polynomial<integer> {2, 1}}), prime, out,
+    mf::factor_at(f, 0, chosen(f, integer {4}, {polynomial<integer> {-2, 1}, polynomial<integer> {2, 1}}), leads(f), prime, out,
                   nullptr);
     EXPECT(out.size() == 1 && out.front() == f);
   }
@@ -145,7 +150,7 @@ TEST(poly_multivariate_factor_forced_paths)
     mf::factor_at(f, 0,
                   chosen(f, integer {4},
                          {polynomial<integer> {-2, 1}, polynomial<integer> {2, 1}, polynomial<integer> {4, 1}}),
-                  prime, out, nullptr);
+                  leads(f), prime, out, nullptr);
     EXPECT(out.size() == 2 && out[0] == x + y && out[1] == x * x - y);
   }
   // A prime too small: the factors lifted do not multiply back to f (their coefficients past it), nor does the
@@ -153,9 +158,15 @@ TEST(poly_multivariate_factor_forced_paths)
   {
     const P        f {(x + y + four + four) * (x - y + four + one)};
     std::vector<P> out;
-    mf::factor_at(f, 0, chosen(f, integer {}, {polynomial<integer> {8, 1}, polynomial<integer> {5, 1}}), integer {7},
+    mf::factor_at(f, 0, chosen(f, integer {}, {polynomial<integer> {8, 1}, polynomial<integer> {5, 1}}), leads(f), integer {7},
                   out, nullptr);
     EXPECT(out.size() == 1 && out.front() == f);
+    // A point said to fail Wang's test: lc goes to every factor, and that lifting finds them.
+    mf::evaluation unseparated {chosen(f, integer {}, {polynomial<integer> {8, 1}, polynomial<integer> {5, 1}})};
+    unseparated.separated = false;
+    out.clear();
+    mf::factor_at(f, 0, unseparated, leads(f), prime, out, nullptr);
+    EXPECT_EQ(out.size(), std::size_t {2});
   }
   // y²x² − z(y + 1)² + z − 4 at (y, z) = (1, 4), the image x² − 16: at z = 4 it is (yx − 2(y + 1))(yx + 2(y + 1)), so
   // the lifting in y succeeds; in z it fails, its Diophantine equation in y having a solution with y + 1 below
@@ -167,13 +178,38 @@ TEST(poly_multivariate_factor_forced_paths)
     const mf::evaluation      point {.point        = {integer {}, integer {1}, at},
                                      .image        = u,
                                      .factors      = {polynomial<integer> {-4, 1}, polynomial<integer> {4, 1}},
-                                     .discriminant = discriminant(u)};
-    EXPECT(!mf::wang(f, 0, point, prime, nullptr).has_value());
+                                     .discriminant = discriminant(u),
+                                     .content      = integer {1},
+                                     .separated    = false};
+    const std::vector<algebraical::zmod> at_prime {algebraical::zmod {integer {}, prime}, algebraical::zmod {integer {1}, prime},
+                                                   algebraical::zmod {at, prime}};
+    EXPECT(!mf::wang(mf::common_lifting(f, 0, point, prime, at_prime), 0, at_prime, nullptr).has_value());
     std::vector<P> out;
-    mf::factor_at(f, 0, point, prime, out, nullptr);
+    mf::factor_at(f, 0, point, leads(f), prime, out, nullptr);
     EXPECT(out.size() == 1 && out.front() == f);
   }
   // The subsets of two among four, in order, then none.
+  {
+    // A factor of lc that is 1 everywhere: no point passes Wang's test, so all nine are drawn.
+    const P                                         f    {(x + y) * (x - y + one)};
+    const mpolynomial_factorization<integer>        fake {.unit = integer {1}, .factors = {{.factor = one, .multiplicity = 1}}};
+    const mf::evaluation                            at   {mf::choose_point(f, 0, fake, nullptr)};
+    EXPECT(!at.separated);
+    EXPECT_EQ(at.factors.size(), std::size_t {2});
+  }
+  {
+    // A leading coefficient that is not constant: Wang's precomputation shares it out.
+    const P                                         f {(x * y + z + one) * (x * z - y + one + one + one)};
+    const mpolynomial_factorization<integer>        r {factor(f)};
+    EXPECT_EQ(r.factors.size(), std::size_t {2});
+    P product                                         {one};
+    for (const algebraical::mpolynomial_factor<integer>& t : r.factors) {
+      product = product * t.factor;
+    }
+    EXPECT(product == f);
+  }
+  EXPECT_EQ(mf::prime_above(integer {10}, integer {11 * 13}), integer {17});
+  EXPECT_EQ(mf::prime_above(integer {10}, integer {1}), integer {11});
   std::vector<std::size_t> subset {0, 1};
   std::size_t              count  {1};
   while (mf::next_subset(subset, 4)) {

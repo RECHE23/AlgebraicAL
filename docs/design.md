@@ -385,22 +385,30 @@ coefficient has the least total degree, since the lifting imposes it on every fa
 products in three to five variables up to three times faster. A square-free part in `x` alone is factored as a univariate polynomial.
 Otherwise a point of the other variables is chosen (the origin first, then values in a range that widens) where
 the leading coefficient does not vanish and the image `f(x, a)` stays square-free; of three such points the one whose
-image has the fewest factors over Z is kept, at once when it is irreducible, which proves `f` irreducible. The image's
-factors are lifted by Wang's method modulo one prime `P`, above twice Mahler's bound `2^(Σ deg) |lc·f|_1` on the
-factors of `lc·f` and above `|lc · disc|` of the image (so that the images stay coprime, with no test to fail): `F =
-lc^(r−1) f`, each factor's leading coefficient replaced by `lc` evaluated at the variables not lifted yet, one
-variable at a time, each Taylor coefficient of the error a multivariate Diophantine equation solved recursively
-(Geddes, Czapor and Labahn's MultivariateDiophant), down to `σ_i = lc^(1−r) (ŝ_i c mod ĝ_i)` in `x` alone; a
-variable's lifting stops once the error vanishes, so that a true factorisation costs the factors' support, not
-the bound's. The Taylor coefficients come from the binomial sums `Σ_j C(j, k) a^(j−k) e_j` (the shift they replaced
+image has the fewest factors over Z is kept, at once when it is irreducible, which proves `f` irreducible. Of points
+with as many factors, one that passes Wang's test is preferred: the values of the factors of `lc` (factored
+first) each have a prime that divides neither the values before it nor the image's content times `lc`'s; while
+none does, up to nine points are drawn, past the third from ranges 32 times wider, since monomial factors of `lc`
+take the coordinates themselves as values and small coordinates rarely pass. The image's factors are lifted by
+Wang's method modulo one prime `P`, the smallest above twice Mahler's bound `2^(Σ deg) |lc·f|_1` on the factors of
+`lc·f` that divides neither `lc` nor `disc` of the image (so that the images stay coprime). Requiring `P` above
+`|lc · disc|` instead made it 500 to 800 bits where the bound needs 30 to 100; dropping that alone halved the time.
+The factors' leading coefficients are imposed. At a point that passes Wang's test, his precomputation gives each
+image factor `h_i` the factors of `lc` whose values divide `lc(h_i)` times the image's content, as often as they do;
+the constant left is shared out by GCDs, and the content left multiplies every factor and `f` (to the power `r − 1`).
+Otherwise `F = lc^(r−1) f` and `lc` goes to every factor. Either way each factor's leading coefficient is replaced by
+its own evaluated at the variables not lifted yet, one variable at a time, each Taylor coefficient of the error a
+multivariate Diophantine equation solved recursively (Geddes, Czapor and Labahn's MultivariateDiophant), down to
+`σ_i = (l_i / Π l_j) (ŝ_i c mod ĝ_i)` in `x` alone, the `l_i` the image factors' leading coefficients; a variable's
+lifting stops once the error vanishes, so that a true factorisation costs the factors' support, not the bound's. The Taylor coefficients come from the binomial sums `Σ_j C(j, k) a^(j−k) e_j` (the shift they replaced
 took three quarters of the time), the cofactors of each level once per variable. The factors lifted are read in
 `(−P/2, P/2]` and made primitive in `x`; when they multiply back to `f` they are the factorisation. When they do not
 (the image split further than `f`, or the prime was too small), the image's factors are lifted again, monic, as
 power series in the shifted variables truncated past the degree any factor of `lc·f` reaches, and Zassenhaus's
 recombination tries their subsets by increasing size, each product times `lc` shifted back, made primitive and kept
-when it divides. Wang's precomputation of the factors' leading coefficients (from the factors of `lc` and their
-values at the point) would spare `lc^(r−1)`; it is the next step. Random products of three or four factors in three
-to five variables: 1.0 to 5.2 times SymPy's speed, and 8 to 28 times in two variables of degree 24.
+when it divides. With the precomputation and the smaller prime, random products of three or four factors in three
+to five variables went from 1.0 to 5.2 times SymPy's speed to 7 to 26 times, ten to fifteen times faster than
+before on the heaviest; two variables of degree 24 run 18 to 22 times as fast as SymPy.
 
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
@@ -651,8 +659,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
    algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, complex roots by Aberth's
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
-   GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z and Q by Wang's lifting. After those:
-   Wang's leading coefficients, the multivariate factorisation over GF(p), and F4.
+   GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z and Q by Wang's lifting, his leading
+   coefficients precomputed. After those: the multivariate factorisation over GF(p), and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
