@@ -1,5 +1,6 @@
-r"""Real algebraic numbers, exact: :class:`RealAlgebraic`, a rational or an irrational root of an irreducible integer
-polynomial, held by an isolating interval.
+r"""Algebraic numbers, exact: :class:`RealAlgebraic`, a rational or an irrational root of an irreducible integer
+polynomial, held by an isolating interval; :class:`ComplexAlgebraic`, a root of one named by its index among the
+complex roots.
 
 :meth:`RealAlgebraic.roots` gives the distinct real roots of a polynomial (its coefficients from the constant up, as in
 :mod:`algebraical.poly`); the four operations, the comparisons and the hash are exact, the sum and the product of two
@@ -15,6 +16,13 @@ irrationals coming from resultants. A Python ``int``, ``Fraction`` or ``Decimal`
     RealAlgebraic(2) ** Fraction(1, 3)        # ∛2, minimal polynomial [-2, 0, 0, 1]
     (two + 1) ** 5                            # minimal polynomial [-1, -82, 1]
 
+    from algebraical.algebraic import ComplexAlgebraic
+
+    i = ComplexAlgebraic.i()
+    (1 + i) ** 8 == 16                        # True
+    omega = ComplexAlgebraic.roots([1, 1, 1])[1]   # a primitive cube root of unity
+    omega ** 3 == 1, str(omega)               # (True, '-1/2 + 8.6602540378443865e-1i')
+
 A division by zero raises ``ZeroDivisionError`` (``0 ** -1`` too); ``as_fraction`` of an irrational, the roots of zero
 and an even root of a negative number raise ``ValueError``; an exponent or a degree past 64 bits ``OverflowError``.
 """
@@ -28,7 +36,7 @@ from algebraical import _algebraical
 from algebraical.poly import Coefficients, _Ring
 from algebraical.real import Ball, BigFloat
 
-__all__ = ["RealAlgebraic"]
+__all__ = ["ComplexAlgebraic", "RealAlgebraic"]
 
 _Value = tuple[list[int], tuple[int, int], tuple[int, int]]
 Operand = Union["RealAlgebraic", Rational, int, Decimal]
@@ -249,3 +257,202 @@ class RealAlgebraic:
 
     def __rtruediv__(self, other: Operand) -> "RealAlgebraic":
         return self._binary("div", other, True)  # type: ignore[no-any-return]
+
+
+_ComplexValue = tuple[list[int], int]
+ComplexOperand = Union["ComplexAlgebraic", RealAlgebraic, Rational, int, Decimal, complex]
+
+
+class ComplexAlgebraic:
+    """A complex algebraic number: a root of an irreducible integer polynomial, named by its index among the roots that
+    :func:`algebraical.poly.complex_roots` gives at 64 bits. Equality and the hash are exact; the four operations, the
+    conjugate and integer powers come from resultants.
+
+    Args:
+        value: A rational (an ``int``, a ``Fraction``, or anything ``Fraction`` accepts), a ``complex`` (its parts
+            exactly), a :class:`RealAlgebraic`, or another ComplexAlgebraic.
+    """
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: Union[ComplexOperand, float, str] = 0) -> None:
+        if isinstance(value, ComplexAlgebraic):
+            self._value: _ComplexValue = value._value
+            return
+        if isinstance(value, RealAlgebraic):
+            self._value = _algebraical.complex_algebraic_op("real", value._value, None)
+            return
+        if isinstance(value, complex):
+            z = ComplexAlgebraic(value.real) + ComplexAlgebraic(value.imag) * ComplexAlgebraic.i()
+            self._value = z._value
+            return
+        exact = Fraction(value)
+        self._value = ([-exact.numerator, exact.denominator], 0)
+
+    @classmethod
+    def _of(cls, value: _ComplexValue) -> "ComplexAlgebraic":
+        out = cls.__new__(cls)
+        out._value = value
+        return out
+
+    @classmethod
+    def roots(cls, coefficients: Coefficients) -> list["ComplexAlgebraic"]:
+        """Return the distinct complex roots of a polynomial over the integers or the rationals: factor by factor,
+        each factor's as :func:`algebraical.poly.complex_roots` orders them.
+
+        Raises:
+            ValueError: the polynomial is zero.
+        """
+        ring = _Ring((coefficients,), None)
+        return [cls._of(v) for v in _algebraical.complex_algebraic_roots(ring.kind, ring.inputs[0])]
+
+    @classmethod
+    def i(cls) -> "ComplexAlgebraic":
+        """Return the imaginary unit, the root of ``x² + 1`` above the real axis."""
+        return cls._of(_algebraical.complex_algebraic_op("i", None, None))
+
+    @classmethod
+    def from_index(cls, minimal_polynomial: list[int], index: int) -> "ComplexAlgebraic":
+        """Return the root of an irreducible integer polynomial with this index (as ``minimal_polynomial`` and
+        ``index`` give them).
+
+        Raises:
+            ValueError: the polynomial is constant or the index past its roots.
+        """
+        return cls._of(_algebraical.complex_algebraic_op("same", (list(minimal_polynomial), index), None))
+
+    @property
+    def minimal_polynomial(self) -> list[int]:
+        """The minimal polynomial's coefficients from the constant up: irreducible, primitive, the last positive."""
+        return list(self._value[0])
+
+    @property
+    def index(self) -> int:
+        """The index among the minimal polynomial's roots at 64 bits."""
+        return self._value[1]
+
+    @property
+    def degree(self) -> int:
+        """The minimal polynomial's degree, 1 for a rational."""
+        return len(self._value[0]) - 1
+
+    def is_rational(self) -> bool:
+        """Whether the number is rational."""
+        return self.degree == 1
+
+    @property
+    def real(self) -> RealAlgebraic:
+        """The real part, a :class:`RealAlgebraic`."""
+        return RealAlgebraic._of(_algebraical.complex_algebraic_part(self._value, False))
+
+    @property
+    def imag(self) -> RealAlgebraic:
+        """The imaginary part, a :class:`RealAlgebraic`."""
+        return RealAlgebraic._of(_algebraical.complex_algebraic_part(self._value, True))
+
+    def is_real(self) -> bool:
+        """Whether the number is real."""
+        return not self.imag
+
+    def conjugate(self) -> "ComplexAlgebraic":
+        """Return the complex conjugate."""
+        return ComplexAlgebraic._of(_algebraical.complex_algebraic_op("conj", self._value, None))
+
+    def reciprocal(self) -> "ComplexAlgebraic":
+        """Return ``1 / z``.
+
+        Raises:
+            ZeroDivisionError: ``z`` is zero.
+        """
+        return ComplexAlgebraic._of(_algebraical.complex_algebraic_op("inv", self._value, None))
+
+    def to_ball(self, precision: int = 53) -> tuple[Ball, Ball]:
+        """Return balls of at least ``precision`` bits holding the real and the imaginary parts."""
+        re, im = _algebraical.complex_algebraic_ball(self._value, precision)
+        return Ball._of(re), Ball._of(im)
+
+    def to_string(self, digits: int = 17) -> str:
+        """Return the number in text, ``re + im i`` (``re`` alone when real), each part as
+        :meth:`RealAlgebraic.to_string` writes it."""
+        return _algebraical.complex_algebraic_text(self._value, digits)
+
+    def __str__(self) -> str:
+        return self.to_string()
+
+    def __repr__(self) -> str:
+        return f"ComplexAlgebraic(root {self.index} of {self.minimal_polynomial} ≈ {self.to_string(10)})"
+
+    def __complex__(self) -> complex:
+        return complex(float(self.real), float(self.imag))
+
+    def __bool__(self) -> bool:
+        return self._value[0] != [0, 1]
+
+    def __hash__(self) -> int:
+        if self.is_rational():
+            return hash(Fraction(-self._value[0][0], self._value[0][1]))
+        return hash((tuple(self._value[0]), self._value[1]))
+
+    @staticmethod
+    def _operand(other: object) -> Any:
+        if isinstance(other, ComplexAlgebraic):
+            return other
+        if isinstance(other, (RealAlgebraic, int, Rational, Decimal, complex)):
+            return ComplexAlgebraic(other)
+        return None
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, float):
+            return self.is_rational() and math.isfinite(other) and self == Fraction(*other.as_integer_ratio())
+        operand = self._operand(other)
+        if operand is None:
+            return NotImplemented
+        return (list(self._value[0]), self._value[1]) == (list(operand._value[0]), operand._value[1])
+
+    def __neg__(self) -> "ComplexAlgebraic":
+        return ComplexAlgebraic._of(_algebraical.complex_algebraic_op("neg", self._value, None))
+
+    def __pos__(self) -> "ComplexAlgebraic":
+        return self
+
+    def _binary(self, name: str, other: object, reflected: bool) -> Any:
+        operand = self._operand(other)
+        if operand is None:
+            return NotImplemented
+        left, right = (operand, self) if reflected else (self, operand)
+        return ComplexAlgebraic._of(_algebraical.complex_algebraic_op(name, left._value, right._value))
+
+    def __add__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("add", other, False)  # type: ignore[no-any-return]
+
+    def __radd__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("add", other, True)  # type: ignore[no-any-return]
+
+    def __sub__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("sub", other, False)  # type: ignore[no-any-return]
+
+    def __rsub__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("sub", other, True)  # type: ignore[no-any-return]
+
+    def __mul__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("mul", other, False)  # type: ignore[no-any-return]
+
+    def __rmul__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("mul", other, True)  # type: ignore[no-any-return]
+
+    def __truediv__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("div", other, False)  # type: ignore[no-any-return]
+
+    def __rtruediv__(self, other: ComplexOperand) -> "ComplexAlgebraic":
+        return self._binary("div", other, True)  # type: ignore[no-any-return]
+
+    def __pow__(self, exponent: int) -> "ComplexAlgebraic":
+        """Return ``z ** k`` for an integer ``k``.
+
+        Raises:
+            ZeroDivisionError: ``z`` is zero and ``k`` negative.
+        """
+        if isinstance(exponent, bool) or not isinstance(exponent, int):
+            return NotImplemented
+        return ComplexAlgebraic._of(_algebraical.complex_algebraic_op("pow", self._value,
+                                                                      ComplexAlgebraic(exponent)._value))

@@ -209,6 +209,10 @@ In `algebraical`:
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
   operations (by resultants), integer and rational powers, real `n`-th roots, and conversions to a ball, a `double`
   and text.
+- **Complex algebraic numbers:** `complex_algebraic`, a root of an irreducible integer polynomial named by its index
+  among the complex roots: the complex roots of a polynomial as such numbers, exact equality, the four operations,
+  the conjugate, integer powers, the real and imaginary parts as `real_algebraic`, and conversions to a complex ball
+  and text.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;
@@ -346,6 +350,11 @@ two, three = RealAlgebraic.roots([-2, 0, 1])[1], RealAlgebraic.roots([-3, 0, 1])
 (two + three).minimal_polynomial              # [1, 0, -10, 0, 1]
 (two + three) * (three - two) == 1            # True
 (RealAlgebraic(2) ** Fraction(1, 3)).minimal_polynomial   # [-2, 0, 0, 1], ∛2
+
+from algebraical.algebraic import ComplexAlgebraic
+i = ComplexAlgebraic.i()
+(1 + i) ** 8 == 16                            # True
+str(ComplexAlgebraic.roots([1, 1, 1])[1])     # '-1/2 + 8.6602540378443865e-1i', a cube root of unity
 ```
 
 `factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the

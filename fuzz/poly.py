@@ -34,6 +34,7 @@ import sys
 from fractions import Fraction
 
 try:
+    import mpmath
     import sympy
     from sympy import QQ, ZZ, Poly
 except ImportError:  # pragma: no cover
@@ -444,6 +445,125 @@ class Algebraic:
             sympy.Rational(rad.numerator, rad.denominator) + slack
 
 
+class ComplexAlgebraic:
+    """A check of an operation on complex algebraic numbers, against mpmath's roots at 130 digits. The driver gives the
+    operands' balls, so the operands are the roots of a and b inside them, one each. A result must come with a
+    primitive, irreducible minimal polynomial (positive leading coefficient, SymPy's factorisation), exactly one of
+    whose roots lies in its ball, which must hold the value to within 10^-100 of its magnitude; eq must say whether
+    the values agree; a quotient by zero and a negative power of zero raise."""
+
+    digits = 130
+
+    def __init__(self, op, a, i, b, j):
+        self.op, self.a, self.i, self.b, self.j = op, a, i, b, j
+
+    def __str__(self):
+        return f"root {self.i} of {self.a} {self.op} {self.b} {self.j}"
+
+    @staticmethod
+    def balls(text):
+        """(real midpoint, radius, imaginary midpoint, radius) as mpf."""
+        (rm, rr), (im, ir) = (tuple(Fraction(t) for t in part.split(",")) for part in text.split(" ; "))
+        return tuple(mpmath.mpf(v.numerator) / v.denominator for v in (rm, rr, im, ir))
+
+    @staticmethod
+    def inside(value, rm, rr, im, ir, slack):
+        return abs(value.real - rm) <= rr + slack and abs(value.imag - im) <= ir + slack
+
+    @classmethod
+    def roots(cls, p):
+        """The distinct complex roots of an integer polynomial (from the constant up), to 130 digits."""
+        x = sympy.Symbol("x")
+        f = sympy.Poly(list(reversed(p)), x).sqf_part()
+        if f.degree() == 1:
+            c = f.all_coeffs()
+            return [mpmath.mpc(-mpmath.mpf(int(c[1])) / int(c[0]))]
+        return mpmath.polyroots([int(c) for c in f.all_coeffs()], maxsteps=400, extraprec=4 * cls.digits)
+
+    @classmethod
+    def operand(cls, p, text):
+        balls = cls.balls(text)
+        found = [r for r in cls.roots(p) if cls.inside(mpmath.mpc(r), *balls, mpmath.mpf(10) ** -110)]
+        return mpmath.mpc(found[0]) if len(found) == 1 else None
+
+    def matches(self, got):
+        with mpmath.workdps(self.digits):
+            return self.check(got)
+
+    def check(self, got):
+        parts = got.split(" | ")
+        if not self.parse_operands(parts):
+            return False
+        va, vb = self.first, self.second
+        tiny = mpmath.mpf(10) ** -100
+        if parts[0] == "error: domain":
+            return (self.op == "div" and abs(vb) < tiny) or (self.op == "pow" and self.b < 0 and abs(va) < tiny)
+        if self.op == "eq":
+            return parts[0] == ("1" if abs(va - vb) < tiny else "0")
+        expected = {"add": lambda: va + vb, "sub": lambda: va - vb, "mul": lambda: va * vb, "div": lambda: va / vb,
+                    "pow": lambda: va ** self.b, "conj": lambda: mpmath.conj(va),
+                    "re": lambda: mpmath.mpc(va.real), "im": lambda: mpmath.mpc(va.imag)}[self.op]()
+        if parts[0].count(" ; ") != 2:
+            return False
+        poly_text, rest = parts[0].split(" ; ", 1)
+        coefficients = [int(c) for c in poly_text.split(",")]
+        _, factors = sympy.Poly(list(reversed(coefficients)), sympy.Symbol("x")).factor_list()
+        if coefficients[-1] <= 0 or math.gcd(*coefficients) != 1 or len(factors) != 1 or factors[0][1] != 1:
+            return False
+        balls = self.balls(rest)
+        held = [r for r in self.roots(coefficients) if self.inside(mpmath.mpc(r), *balls, mpmath.mpf(10) ** -110)]
+        return len(held) == 1 and self.inside(expected, *balls, abs(expected) * tiny + mpmath.mpf(10) ** -110)
+
+    def parse_operands(self, parts):
+        """The operands, from the balls the driver printed after the answer."""
+        self.first = self.operand(self.a, parts[1]) if len(parts) > 1 else None
+        self.second = None
+        if self.first is None:
+            return False
+        if self.op in ("add", "sub", "mul", "div", "eq"):
+            self.second = self.operand(self.b, parts[2]) if len(parts) > 2 else None
+            return self.second is not None
+        return True
+
+
+def complex_algebraic_poly(rng):
+    """A polynomial with complex roots: x^2 + c, x^2 + b·x + c with b^2 < 4c, x^k ± c, x^4 + 1, a random cubic or
+    quartic; at times times x (a root 0) or a linear factor."""
+    choice = rng.randrange(5)
+    if choice == 0:
+        out = [rng.choice([1, 2, 3, 5]), 0, 1]
+    elif choice == 1:
+        b = rng.randrange(-3, 4)
+        out = [b * b // 4 + rng.randrange(1, 6), b, 1]
+    elif choice == 2:
+        k = rng.choice([3, 4, 5, 6])
+        out = [rng.choice([-3, -2, 2, 3])] + [0] * (k - 1) + [1]
+    elif choice == 3:
+        out = [1, 0, 0, 0, 1]
+    else:
+        out = [rng.randrange(-4, 5) or 1 for _ in range(rng.choice([4, 5]))]
+    if rng.randrange(6) == 0:
+        out = mul(Ring("Z"), out, [rng.choice([0, -1, 2]), 1])
+    return out
+
+
+def complex_algebraic_case(rng):
+    op = rng.choice(["add", "sub", "mul", "div", "pow", "conj", "re", "im", "eq"])
+    a = complex_algebraic_poly(rng)
+    x = sympy.Symbol("x")
+    count_a = sympy.Poly(list(reversed(a)), x).sqf_part().degree()  # the distinct complex roots
+    i = rng.randrange(count_a)
+    if op == "pow":
+        k = rng.randrange(-4, 7)
+        return f"calg pow {','.join(map(str, a))} {i} {k}", ComplexAlgebraic(op, a, i, k, 0)
+    if op in ("conj", "re", "im"):
+        return f"calg {op} {','.join(map(str, a))} {i}", ComplexAlgebraic(op, a, i, None, 0)
+    b = a if rng.randrange(4) == 0 else complex_algebraic_poly(rng)
+    j = i if b is a and rng.randrange(2) else rng.randrange(sympy.Poly(list(reversed(b)), x).sqf_part().degree())
+    line = f"calg {op} {','.join(map(str, a))} {i} {','.join(map(str, b))} {j}"
+    return line, ComplexAlgebraic(op, a, i, b, j)
+
+
 def algebraic_poly(rng):
     """A polynomial with a real root: x^k − c, a product of small linear and quadratic factors, or a random cubic
     times x^2 − c; degree at most 4."""
@@ -807,6 +927,8 @@ def groebner_case(rng):
 def make_case(rng):
     if rng.randrange(20) == 0:
         return algebraic_case(rng)
+    if rng.randrange(30) == 0:
+        return complex_algebraic_case(rng)
     if rng.randrange(10) == 0:
         return rng.choice([mpoly_case, mpoly_exact_case, groebner_case])(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",

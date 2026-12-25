@@ -2046,6 +2046,126 @@ namespace {
                         return computed(true, [&] { return a.to_double(); });
                       });
   }
+
+  // ------------------------------------------------------------------------------------------------------------------
+  // Complex algebraic numbers. One crosses as (minimal polynomial's coefficients, index), which is canonical: the
+  // Python class compares and hashes the tuple itself.
+  // ------------------------------------------------------------------------------------------------------------------
+
+  using algebraical::complex_algebraic;
+
+  complex_algebraic complex_algebraic_of(PyObject* value)
+  {
+    if (PyTuple_Check(value) == 0 || PyTuple_Size(value) != 2) {
+      throw sb::cast_error {"complex algebraic: expected (coefficients, index), got " + sb::py_type_name(value)};
+    }
+    return complex_algebraic::from_index(integer_ring::read(PyTuple_GetItem(value, 0), integer {}),
+                                         sb::caster<integer>::from_python(PyTuple_GetItem(value, 1)).to<std::size_t>());
+  }
+
+  PyObject* complex_algebraic_tuple(const complex_algebraic& z)
+  {
+    return tuple_of(owned {coefficients_of<integer_ring>(z.minimal_polynomial())},
+                    owned {PyLong_FromSize_t(z.index())});
+  }
+
+  // The distinct complex roots of an integer (ring 0) or rational (ring 1) polynomial, factor by factor.
+  PyObject* complex_algebraic_roots(int       ring,
+                                    PyObject* a)
+  {
+    return translated([&] {
+                        if (ring == 0) {
+                          const auto x {integer_ring::read(a, integer {})};
+                          return list_of(computed(true, [&] { return complex_algebraic::roots(x); }), complex_algebraic_tuple);
+                        }
+                        const auto x {rational_ring::read(a, integer {})};
+                        return list_of(computed(true, [&] { return complex_algebraic::roots(x); }), complex_algebraic_tuple);
+                      });
+  }
+
+  // add, sub, mul, div (x and y), pow (y an integer), same, neg, inv, conj (x alone), i (neither), real (x a real
+  // algebraic number's tuple).
+  PyObject* complex_algebraic_op(const std::string& name,
+                                 PyObject*          x,
+                                 PyObject*          y)
+  {
+    return translated([&] {
+                        // Read while the GIL is held: the computation releases it.
+                        if (name == "i") {
+                          return complex_algebraic_tuple(computed(true, [] { return complex_algebraic::i(); }));
+                        }
+                        if (name == "real") {
+                          const real_algebraic r {algebraic_of(x)};
+                          return complex_algebraic_tuple(computed(true, [&] { return complex_algebraic {r}; }));
+                        }
+                        complex_algebraic a {complex_algebraic_of(x)};
+                        complex_algebraic b {};
+                        if (y != Py_None) {
+                          b = complex_algebraic_of(y);
+                        }
+                        return complex_algebraic_tuple(computed(true, [&] {
+                                                                  if (name == "same") { // read, so checked
+                                                                    return std::move(a);
+                                                                  }
+                                                                  if (name == "neg") {
+                                                                    return -a;
+                                                                  }
+                                                                  if (name == "inv") {
+                                                                    return a.reciprocal();
+                                                                  }
+                                                                  if (name == "conj") {
+                                                                    return conj(a);
+                                                                  }
+                                                                  if (name == "add") {
+                                                                    return a + b;
+                                                                  }
+                                                                  if (name == "sub") {
+                                                                    return a - b;
+                                                                  }
+                                                                  if (name == "mul") {
+                                                                    return a * b;
+                                                                  }
+                                                                  if (name == "div") {
+                                                                    return a / b;
+                                                                  }
+                                                                  if (name == "pow") {
+                                                                    return pow(a, b.to_rational().numerator().to<std::int64_t>());
+                                                                  }
+                                                                  throw std::invalid_argument {"complex algebraic: unknown operation " +
+                                                                                               name};
+                                                                }));
+                      });
+  }
+
+  // The real (imaginary false) or imaginary part, as a real algebraic number's tuple.
+  PyObject* complex_algebraic_part(PyObject* x,
+                                   bool      imaginary)
+  {
+    return translated([&] {
+                        const complex_algebraic a {complex_algebraic_of(x)};
+                        return algebraic_tuple(computed(true, [&] { return imaginary ? a.imaginary() : a.real(); }));
+                      });
+  }
+
+  // (real ball, imaginary ball), each as ball_tuple gives it.
+  PyObject* complex_algebraic_ball(PyObject*   x,
+                                   std::size_t precision)
+  {
+    return translated([&] {
+                        const complex_algebraic        a {complex_algebraic_of(x)};
+                        const algebraical::real::complex_ball b {computed(true, [&] { return a.to_ball(precision); })};
+                        return tuple_of(owned {ball_tuple(b.real())}, owned {ball_tuple(b.imaginary())});
+                      });
+  }
+
+  std::string complex_algebraic_text(PyObject*   x,
+                                     std::size_t digits)
+  {
+    return translated([&] {
+                        const complex_algebraic a {complex_algebraic_of(x)};
+                        return computed(true, [&] { return a.to_string(digits); });
+                      });
+  }
 } // namespace
 
 SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
@@ -2104,6 +2224,16 @@ SCIFORGE_MODULE(_algebraical, "algebraical.error", m)
                          sb::arg("precision"));
   m.def<&algebraic_text>("algebraic_text", "algebraic_text(x, digits) -> str", sb::arg("x"), sb::arg("digits"));
   m.def<&algebraic_double>("algebraic_double", "algebraic_double(x) -> float", sb::arg("x"));
+  m.def<&complex_algebraic_roots>("complex_algebraic_roots", "complex_algebraic_roots(ring, a) -> list", sb::arg("ring"),
+                                  sb::arg("a"));
+  m.def<&complex_algebraic_op>("complex_algebraic_op", "complex_algebraic_op(name, x, y) -> complex algebraic",
+                               sb::arg("name"), sb::arg("x"), sb::arg("y"));
+  m.def<&complex_algebraic_part>("complex_algebraic_part", "complex_algebraic_part(x, imaginary) -> algebraic",
+                                 sb::arg("x"), sb::arg("imaginary"));
+  m.def<&complex_algebraic_ball>("complex_algebraic_ball", "complex_algebraic_ball(x, precision) -> (ball, ball)",
+                                 sb::arg("x"), sb::arg("precision"));
+  m.def<&complex_algebraic_text>("complex_algebraic_text", "complex_algebraic_text(x, digits) -> str", sb::arg("x"),
+                                 sb::arg("digits"));
   m.def<&poly_real_roots>("poly_real_roots", "poly_real_roots(ring, a, precision) -> list", sb::arg("ring"),
                           sb::arg("a"), sb::arg("precision"));
   m.def<&poly_complex_roots>("poly_complex_roots", "poly_complex_roots(ring, a, precision) -> list",

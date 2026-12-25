@@ -19,6 +19,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   rational power, else the square-free part of `res_y(f(y), D·t − R(y))`, no factorisation), `root(x, n)` the real
   `n`-th root (a root of `f(y^n)`), and `pow(x, p/q)`. `(2^(1/5) + 3^(1/3))^7`, of degree 15, in 1 ms. Python:
   `RealAlgebraic.__pow__` (an `int` or a `Fraction`) and `RealAlgebraic.root`. The fuzzer checks both against SymPy.
+- **Complex algebraic numbers**: `complex_algebraic` (`poly/complex_algebraic.hpp`), a root of an irreducible integer
+  polynomial named by its index among the roots `complex_roots` gives at 64 bits, so that equality is exact and
+  immediate; `roots`, `i()`, `from_index`, the four operations, `conj`, `pow`, `real()` and `imaginary()` as
+  `real_algebraic`, `to_ball`, `to_string`, and the embedding of a `real_algebraic`. Python:
+  `algebraic.ComplexAlgebraic` (mixing with `int`, `Fraction`, `complex` and `RealAlgebraic`). The fuzzer checks the
+  operations against SymPy's roots.
 
 ### Fixed
 

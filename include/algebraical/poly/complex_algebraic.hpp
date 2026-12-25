@@ -1,0 +1,552 @@
+/*!
+ * \file algebraical/poly/complex_algebraic.hpp
+ * \brief Complex algebraic numbers, exact: \ref algebraical::complex_algebraic, a root of an irreducible integer
+ *        polynomial named by its place among the roots \ref algebraical::complex_roots gives at 64 bits; the complex
+ *        roots of a polynomial as such numbers, their exact equality, their arithmetic by resultants, the conjugate,
+ *        the real and imaginary parts as real algebraic numbers.
+ */
+#ifndef ALGEBRAICAL_POLY_COMPLEX_ALGEBRAIC_HPP
+#define ALGEBRAICAL_POLY_COMPLEX_ALGEBRAIC_HPP
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../integer/value.hpp"
+#include "../rational/value.hpp"
+#include "../real/ball.hpp"
+#include "../real/complex.hpp"
+#include "algebraic.hpp"
+#include "complex_roots.hpp"
+#include "factor.hpp"
+#include "functions.hpp"
+#include "polynomial.hpp"
+
+namespace algebraical {
+
+  /*!
+   * \brief A complex algebraic number, exact: a root of an irreducible, primitive integer polynomial (its leading
+   *        coefficient positive), named by its index among the roots that \ref complex_roots gives at 64 bits (a
+   *        computation in exact arithmetic, so the same everywhere), with a complex ball that holds it and no other
+   *        root of the polynomial, refined on demand.
+   *
+   * Equality is exact: the same minimal polynomial and the same index. A refinement takes the roots at twice the bits
+   * and keeps the ball that meets the current one, the bits doubled again while more than one does (the balls of one
+   * computation are disjoint and each holds one root, so the root's new ball meets the old, and any other one stops
+   * meeting it once small enough). The sum and the product of two numbers are roots of the resultants
+   * `res_y(f(y), g(x − y))` and `res_y(f(y), y^n g(x / y))`, as for \ref real_algebraic; a power `z^k` of the
+   * square-free part of the characteristic polynomial of `z^k` over `Q(z)`; the reciprocal of `x^n f(1 / x)`; the
+   * conjugate of `f` itself. In each case the result is the one candidate whose ball meets the ball the operation
+   * gives on the operands' balls, all refined until one is left.
+   */
+  class complex_algebraic
+  {
+  private:
+
+    //! \brief The precision of the balls that name the roots.
+    static constexpr std::size_t base_precision {64};
+
+    //! \brief A root from its parts. \param[in] minimal The minimal polynomial. \param[in] index Its index.
+    //! \param[in] ball A ball that holds it alone. \param[in] precision The ball's precision.
+    constexpr complex_algebraic(polynomial<integer> minimal,
+                                std::size_t         index,
+                                real::complex_ball  ball,
+                                std::size_t         precision)
+      : minimal_ {std::move(minimal)}
+        , index_ {index}
+        , ball_ {std::move(ball)}
+        , precision_ {precision}
+    {}
+
+    //! \brief The roots of an irreducible polynomial. \param[in] f The polynomial, irreducible, primitive, its
+    //! leading coefficient positive. \return Them, by index.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_factor(const polynomial<integer>& f)
+    {
+      std::vector<complex_root>      found {complex_roots(f, base_precision)};
+      std::vector<complex_algebraic> out;
+      out.reserve(found.size());
+      for (std::size_t k {0}; k < found.size(); ++k) {
+        out.push_back(complex_algebraic {f, k, std::move(found[k].value), base_precision});
+      }
+      return out;
+    }
+
+    //! \brief The roots of every irreducible factor of a polynomial. \param[in] p The polynomial, nonzero.
+    //! \return Them, factor by factor.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_all(const polynomial<integer>& p)
+    {
+      std::vector<complex_algebraic> out;
+      for (const polynomial_factor<integer>& part : factor(p).factors) {
+        for (complex_algebraic& z : roots_of_factor(part.factor)) {
+          out.push_back(std::move(z));
+        }
+      }
+      return out;
+    }
+
+    //! \brief The operations whose result \ref select looks for.
+    enum class operation : std::uint8_t
+    {
+      sum,        //!< `x + y`.
+      product,    //!< `x · y`.
+      reciprocal, //!< `1 / x`.
+      conjugate,  //!< `x̄`.
+      power       //!< `x^k`, `k` the rational `y`, a natural number.
+    };
+
+    /*!
+     * \brief A ball that holds the result of an operation on the operands' balls, at their larger precision (the
+     *        power by repeated squaring; a reciprocal indeterminate while `x`'s ball holds 0).
+     * \param[in] op The operation. \param[in] x,y The operands. \return The ball.
+     */
+    [[nodiscard]] static constexpr real::complex_ball enclosure(operation                op,
+                                                                const complex_algebraic& x,
+                                                                const complex_algebraic& y)
+    {
+      const std::size_t w {std::max(x.precision_, y.precision_)};
+      if (op == operation::sum) {
+        return add(x.ball_, y.ball_, w);
+      }
+      if (op == operation::product) {
+        return mul(x.ball_, y.ball_, w);
+      }
+      if (op == operation::reciprocal) {
+        return div(real::complex_ball {real::ball {rational {1}, w}}, x.ball_, w);
+      }
+      if (op == operation::conjugate) {
+        return conj(x.ball_);
+      }
+      real::complex_ball out  {real::ball {rational {1}, w}};
+      real::complex_ball base {x.ball_};
+      for (std::uint64_t e {y.to_rational().numerator().to<std::uint64_t>()}; e != 0; e >>= 1U) {
+        if ((e & 1U) != 0) {
+          out = mul(out, base, w);
+        }
+        base = mul(base, base, w);
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The one candidate whose ball meets the operation's ball: those that miss it are dropped, the others and
+     *        the operands refined, until one is left (the result's ball always meets it).
+     * \param[in] pool The candidates. \param[in] op The operation. \param[in] x,y The operands. \return The result.
+     */
+    [[nodiscard]] static constexpr complex_algebraic select(std::vector<complex_algebraic> pool,
+                                                            operation                      op,
+                                                            complex_algebraic              x,
+                                                            complex_algebraic              y)
+    {
+      real::complex_ball bounds {enclosure(op, x, y)};
+      const auto         keep = [&] {
+                                  std::erase_if(pool, [&](const complex_algebraic& c) { return !overlaps(c.ball_, bounds); });
+                                };
+      keep();
+      while (pool.size() > 1) {
+        for (complex_algebraic& c : pool) {
+          c.refine();
+        }
+        x.refine();
+        y.refine();
+        bounds = enclosure(op, x, y);
+        keep();
+      }
+      return std::move(pool.at(0));
+    }
+
+    //! \brief The polynomial `x^n f(1 / x)` of an irreducible `f` with `f(0) ≠ 0`, irreducible too.
+    //! \param[in] f The polynomial. \return It, its leading coefficient positive.
+    [[nodiscard]] static constexpr polynomial<integer> reversed(const polynomial<integer>& f)
+    {
+      std::vector<integer> c {f.coefficients()};
+      std::ranges::reverse(c);
+      return detail::positive_leading(polynomial<integer> {std::move(c)});
+    }
+
+  public:
+
+    //! \brief A copy. \param[in] other The number.
+    constexpr complex_algebraic(const complex_algebraic& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero, without allocating: `other` keeps an empty polynomial, which
+    //!        reads as the minimal polynomial `x`, and the ball 0. \param[in,out] other The number.
+    constexpr complex_algebraic(complex_algebraic&& other) noexcept
+      : minimal_ {std::exchange(other.minimal_, polynomial<integer> {})}
+        , index_ {std::exchange(other.index_, 0)}
+        , ball_ {std::exchange(other.ball_, real::complex_ball {})}
+        , precision_ {std::exchange(other.precision_, base_precision)}
+    {}
+
+    //! \brief A copy. \param[in] other The number. \return This number.
+    constexpr complex_algebraic& operator=(const complex_algebraic& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero, without allocating. \param[in,out] other The number.
+    //! \return This number.
+    constexpr complex_algebraic& operator=(complex_algebraic&& other) noexcept
+    {
+      if (this != &other) {
+        minimal_   = std::exchange(other.minimal_, polynomial<integer> {});
+        index_     = std::exchange(other.index_, 0);
+        ball_      = std::exchange(other.ball_, real::complex_ball {});
+        precision_ = std::exchange(other.precision_, base_precision);
+      }
+      return *this;
+    }
+
+    constexpr ~complex_algebraic() = default;
+
+    //! \brief Zero.
+    constexpr complex_algebraic()
+      : minimal_ {integer {}, integer {1}}
+    {}
+
+    //! \brief A rational. \param[in] value It.
+    constexpr complex_algebraic(const rational& value) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions)
+      : minimal_ {-value.numerator(), value.denominator()}
+        , ball_ {real::ball {value, base_precision}}
+    {}
+
+    //! \brief An integer. \param[in] value It.
+    constexpr complex_algebraic(const integer& value) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions)
+      : complex_algebraic {rational {value}}
+    {}
+
+    //! \brief A built-in integer. \tparam T Its type. \param[in] value It.
+    template <builtin_integer T>
+    constexpr complex_algebraic(T value) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions): a number
+      : complex_algebraic {rational {value}}
+    {}
+
+    /*!
+     * \brief A real algebraic number: the real root of its minimal polynomial whose ball meets the number's, the
+     *        balls refined until one does.
+     * \param[in] x The number.
+     */
+    constexpr explicit complex_algebraic(const real_algebraic& x)
+    {
+      std::vector<complex_algebraic> pool {roots_of_factor(x.minimal_polynomial())};
+      std::size_t                    bits {base_precision};
+      const auto                     keep = [&] {
+                                              const real::complex_ball target {x.to_ball(bits)};
+                                              std::erase_if(pool, [&](const complex_algebraic& c) { return !overlaps(c.ball_, target); });
+                                            };
+      keep();
+      while (pool.size() > 1) {
+        for (complex_algebraic& c : pool) {
+          c.refine();
+        }
+        bits *= 2;
+        keep();
+      }
+      *this = std::move(pool.at(0));
+    }
+
+    //! \brief The imaginary unit `i`, the root of `x² + 1` above the real axis. \return It.
+    [[nodiscard]] static constexpr complex_algebraic i()
+    {
+      std::vector<complex_algebraic> pool {roots_of_factor(polynomial<integer> {integer {1}, integer {}, integer {1}})};
+      std::erase_if(pool, [](const complex_algebraic& c) { return c.ball_.imaginary().midpoint().is_negative(); });
+      return std::move(pool.at(0)); // the balls of non-real roots keep off the real axis
+    }
+
+    /*!
+     * \brief The distinct complex roots of an integer polynomial: factor by factor, as its factorisation orders them,
+     *        each factor's as \ref complex_roots orders them at 64 bits.
+     * \param[in] p The polynomial, nonzero. \return The roots. \throws std::domain_error when it is zero.
+     */
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<integer>& p)
+    {
+      detail::require_nonzero(p.is_zero());
+      return roots_of_all(p);
+    }
+
+    //! \brief The distinct complex roots of a rational polynomial (those of its primitive part over the integers).
+    //! \param[in] p The polynomial, nonzero. \return The roots. \throws std::domain_error when it is zero.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<rational>& p)
+    {
+      detail::require_nonzero(p.is_zero());
+      return roots_of_all(detail::integer_part(p));
+    }
+
+    /*!
+     * \brief The number of a minimal polynomial and an index, as `minimal_polynomial()` and `index()` give them (for
+     *        storage and transport).
+     * \param[in] minimal The polynomial, irreducible (not checked; its content and the sign of its leading
+     *            coefficient are divided out). \param[in] index The index, below its degree.
+     * \return The number. \throws std::domain_error when the polynomial is constant or the index past its roots.
+     */
+    [[nodiscard]] static constexpr complex_algebraic from_index(const polynomial<integer>& minimal,
+                                                                std::size_t                index)
+    {
+      if (minimal.degree() < 1) {
+        throw std::domain_error {"complex_algebraic: a constant minimal polynomial"};
+      }
+      std::vector<complex_algebraic> all {roots_of_factor(detail::positive_leading(primitive_part(minimal)))};
+      if (index >= all.size()) {
+        throw std::domain_error {"complex_algebraic: an index past the roots"};
+      }
+      return std::move(all[index]);
+    }
+
+    //! \brief The minimal polynomial: irreducible, primitive, its leading coefficient positive. \return It (a copy:
+    //!        a moved-from number holds none, and answers `x`).
+    [[nodiscard]] constexpr polynomial<integer> minimal_polynomial() const
+    {
+      if (minimal_.is_zero()) {
+        return polynomial<integer> {integer {}, integer {1}};
+      }
+      return minimal_;
+    }
+
+    //! \brief The index among the minimal polynomial's roots at 64 bits. \return It.
+    [[nodiscard]] constexpr std::size_t index() const noexcept
+    {
+      return index_;
+    }
+
+    //! \brief The degree, the minimal polynomial's. \return It, 1 for a rational.
+    [[nodiscard]] constexpr std::size_t degree() const noexcept
+    {
+      return minimal_.is_zero() ? 1 : static_cast<std::size_t>(minimal_.degree());
+    }
+
+    //! \brief Whether the number is rational. \return Whether its degree is 1.
+    [[nodiscard]] constexpr bool is_rational() const noexcept
+    {
+      return degree() == 1;
+    }
+
+    //! \brief Whether the number is real: its ball lies on the real axis (that of a non-real root keeps off it).
+    //! \return Whether.
+    [[nodiscard]] constexpr bool is_real() const noexcept
+    {
+      return ball_.is_real();
+    }
+
+    //! \brief The number as a rational. \return It. \throws std::domain_error when it is irrational.
+    [[nodiscard]] constexpr rational to_rational() const
+    {
+      if (!is_rational()) {
+        throw std::domain_error {"complex_algebraic: not rational"};
+      }
+      return rational {-minimal_.coefficient(0), minimal_.coefficient(1)};
+    }
+
+    /*!
+     * \brief The number as a real algebraic number: the real root of its minimal polynomial whose interval's ball
+     *        meets its own, both refined until one does.
+     * \return It. \throws std::domain_error when the number is not real.
+     */
+    [[nodiscard]] constexpr real_algebraic to_real() const
+    {
+      if (!is_real()) {
+        throw std::domain_error {"complex_algebraic: not real"};
+      }
+      std::vector<real_algebraic> pool {real_algebraic::roots(minimal_polynomial())};
+      complex_algebraic           z    {*this};
+      const auto                  keep = [&] {
+                                           std::erase_if(pool, [&](const real_algebraic& r) {
+                                                           return !overlaps(real::complex_ball {r.to_ball(z.precision_)}, z.ball_);
+                                                         });
+                                         };
+      keep();
+      while (pool.size() > 1) {
+        z.refine();
+        keep();
+      }
+      return std::move(pool.at(0));
+    }
+
+    //! \brief A ball of at least `precision` bits that holds the number (the roots' balls at that precision).
+    //! \param[in] precision The precision, in bits. \return The ball.
+    //! \throws std::invalid_argument for a precision of 0 or past `real::max_precision`.
+    [[nodiscard]] constexpr real::complex_ball to_ball(std::size_t precision) const
+    {
+      static_cast<void>(real::detail::checked_precision(precision));
+      complex_algebraic z {*this};
+      while (z.precision_ < precision) {
+        z.refine();
+      }
+      return z.ball_;
+    }
+
+    //! \brief The real part. \return `(z + z̄) / 2` (`z` itself when real), as a real algebraic number.
+    [[nodiscard]] constexpr real_algebraic real() const
+    {
+      if (is_real()) {
+        return to_real();
+      }
+      return ((*this + conj(*this)) * complex_algebraic {rational {1, 2}}).to_real();
+    }
+
+    //! \brief The imaginary part. \return `(z − z̄) · (−i / 2)` (0 when `z` is real), as a real algebraic number.
+    [[nodiscard]] constexpr real_algebraic imaginary() const
+    {
+      if (is_real()) {
+        return real_algebraic {};
+      }
+      return ((*this - conj(*this)) * (i() * complex_algebraic {rational {-1, 2}})).to_real();
+    }
+
+    /*!
+     * \brief The number in text, `re + im i` (or `re - im i`, or `re` alone when real), each part as \ref
+     *        real_algebraic::to_string writes it.
+     * \param[in] digits The significant digits of an irrational part, at least 1. \return The text.
+     * \throws std::invalid_argument when `digits` is 0.
+     */
+    [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17) const
+    {
+      std::string out {real().to_string(digits)};
+      if (is_real()) {
+        return out;
+      }
+      const real_algebraic im {imaginary()};
+      if (im.sign() < 0) {
+        out += " - " + (-im).to_string(digits) + "i";
+      }
+      else {
+        out += " + " + im.to_string(digits) + "i";
+      }
+      return out;
+    }
+
+    //! \brief Equality, exact: the same minimal polynomial and the same index. \param[in] a,b The numbers.
+    //! \return Whether they are equal.
+    [[nodiscard]] friend constexpr bool operator==(const complex_algebraic& a,
+                                                   const complex_algebraic& b)
+    {
+      return a.index_ == b.index_ && a.minimal_polynomial() == b.minimal_polynomial();
+    }
+
+    //! \brief The opposite. \param[in] x The number. \return `−x`, a root of `f(−x)`.
+    [[nodiscard]] friend constexpr complex_algebraic operator-(const complex_algebraic& x)
+    {
+      return x * complex_algebraic {-1};
+    }
+
+    //! \brief The conjugate. \param[in] x The number. \return `x̄`, a root of the same polynomial.
+    [[nodiscard]] friend constexpr complex_algebraic conj(const complex_algebraic& x)
+    {
+      if (x.is_real()) {
+        return x;
+      }
+      return select(roots_of_factor(x.minimal_), operation::conjugate, x, complex_algebraic {});
+    }
+
+    //! \brief The reciprocal. \return `1 / x`. \throws algebraical::division_by_zero when `x` is zero.
+    [[nodiscard]] constexpr complex_algebraic reciprocal() const
+    {
+      if (is_rational()) {
+        return complex_algebraic {rational {1} / to_rational()};
+      }
+      return select(roots_of_factor(reversed(minimal_)), operation::reciprocal, *this, complex_algebraic {});
+    }
+
+    //! \brief The sum. \param[in] a,b The addends. \return `a + b`.
+    [[nodiscard]] friend constexpr complex_algebraic operator+(const complex_algebraic& a,
+                                                               const complex_algebraic& b)
+    {
+      if (a.is_rational() && b.is_rational()) {
+        return complex_algebraic {a.to_rational() + b.to_rational()};
+      }
+      return select(roots_of_all(detail::sum_polynomial(a.minimal_polynomial(), b.minimal_polynomial())), operation::sum, a,
+                    b);
+    }
+
+    //! \brief The difference. \param[in] a,b The operands. \return `a − b`.
+    [[nodiscard]] friend constexpr complex_algebraic operator-(const complex_algebraic& a,
+                                                               const complex_algebraic& b)
+    {
+      return a + (-b);
+    }
+
+    //! \brief The product. \param[in] a,b The factors. \return `a · b`.
+    [[nodiscard]] friend constexpr complex_algebraic operator*(const complex_algebraic& a,
+                                                               const complex_algebraic& b)
+    {
+      if (a.is_rational() && b.is_rational()) {
+        return complex_algebraic {a.to_rational() * b.to_rational()};
+      }
+      if (a.is_rational() && a.to_rational().is_zero()) {
+        return a;
+      }
+      if (b.is_rational() && b.to_rational().is_zero()) {
+        return b;
+      }
+      return select(roots_of_all(detail::product_polynomial(a.minimal_polynomial(), b.minimal_polynomial())),
+                    operation::product, a, b);
+    }
+
+    //! \brief The quotient. \param[in] a,b The operands. \return `a / b`.
+    //! \throws algebraical::division_by_zero when `b` is zero.
+    [[nodiscard]] friend constexpr complex_algebraic operator/(const complex_algebraic& a,
+                                                               const complex_algebraic& b)
+    {
+      return a * b.reciprocal();
+    }
+
+    /*!
+     * \brief An integer power, by \ref power (the reciprocal's for a negative `k`).
+     * \param[in] x The base. \param[in] k The exponent; `0^0` is 1. \return `x^k`.
+     * \throws algebraical::division_by_zero when `x` is zero and `k` negative.
+     */
+    [[nodiscard]] friend constexpr complex_algebraic pow(const complex_algebraic& x,
+                                                         std::int64_t             k)
+    {
+      if (k < 0) {
+        return power(x.reciprocal(), 0U - static_cast<std::uint64_t>(k));
+      }
+      return power(x, static_cast<std::uint64_t>(k));
+    }
+
+  private:
+
+    /*!
+     * \brief A natural power: a rational's power; otherwise the constant `y^e mod f` when it is one, else a root of
+     *        the square-free part of the characteristic polynomial of `x^e` (\ref detail::power_polynomial).
+     * \param[in] x The base. \param[in] e The exponent. \return `x^e`.
+     */
+    [[nodiscard]] static constexpr complex_algebraic power(const complex_algebraic& x,
+                                                           std::uint64_t            e)
+    {
+      if (x.is_rational()) {
+        const rational r {x.to_rational()};
+        return complex_algebraic {rational {pow(r.numerator(), e), pow(r.denominator(), e)}};
+      }
+      const polynomial<rational> residue {detail::power_residue(detail::over_rationals(x.minimal_), e)};
+      if (residue.degree() == 0) {
+        return complex_algebraic {residue.coefficient(0)};
+      }
+      return select(roots_of_factor(detail::power_polynomial(x.minimal_, residue)), operation::power, x,
+                    complex_algebraic {integer {e}});
+    }
+
+    //! \brief Narrows the ball: the roots at twice the bits, the one ball that meets the current one kept (the bits
+    //!        doubled again while more than one does).
+    constexpr void refine()
+    {
+      std::vector<real::complex_ball> meeting;
+      while (meeting.size() != 1) {
+        precision_ = real::detail::checked_precision(2 * precision_);
+        meeting.clear();
+        for (complex_root& r : complex_roots(minimal_polynomial(), precision_)) {
+          if (overlaps(r.value, ball_)) {
+            meeting.push_back(std::move(r.value));
+          }
+        }
+      }
+      ball_ = std::move(meeting.front());
+    }
+
+    polynomial<integer> minimal_;                     //!< The minimal polynomial; empty (read as `x`) when moved from.
+    std::size_t         index_     {0};               //!< The index among its roots at 64 bits.
+    real::complex_ball  ball_;                        //!< A ball that holds the number and no other root.
+    std::size_t         precision_ {base_precision};  //!< The ball's precision.
+  };
+} // namespace algebraical
+
+#endif // ALGEBRAICAL_POLY_COMPLEX_ALGEBRAIC_HPP

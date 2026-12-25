@@ -39,6 +39,10 @@
 //                                               midpoint,radius), or cmp (−1, 0 or 1)
 //   alg O a i k                                 α as above to the power k (O pow, k an integer) or its real k-th root
 //                                               (O root, k positive), answered as add is
+//   calg O a i b j                              complex algebraic numbers: α the i-th complex root of a (by index), β
+//                                               b's j-th (b an integer k for pow); O is add, sub, mul, div, pow, conj,
+//                                               re, im or eq: the result's minimal polynomial ; its ball (re ; im, each
+//                                               midpoint,radius, 200 bits; 1 or 0 for eq) | α's ball | β's ball
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -318,6 +322,69 @@ namespace {
     return ball(out);
   }
 
+  // The calg operation: complex algebraic numbers, their operations and parts, with the operands' balls so that the
+  // checker can tell which roots they are.
+  std::string complex_algebraic_op(const std::vector<std::string>& f)
+  {
+    using algebraical::complex_algebraic;
+    const integers          ring {};
+    const complex_algebraic x    {complex_algebraic::roots(parse(ring, f.at(2))).at(std::stoul(f.at(3)))};
+    const std::string&      op   {f.at(1)};
+    const auto              ball = [](const complex_algebraic& z) {
+                                     const algebraical::real::complex_ball b {z.to_ball(200)};
+                                     return b.real().midpoint().to_rational().to_string() + "," +
+                                            b.real().radius().to_rational().to_string() + " ; " +
+                                            b.imaginary().midpoint().to_rational().to_string() + "," +
+                                            b.imaginary().radius().to_rational().to_string();
+                                   };
+    const auto              answer = [&](const complex_algebraic& z) {
+                                       return print<integers>(z.minimal_polynomial()) + " ; " + ball(z);
+                                     };
+    if (op == "pow") {
+      std::string out;
+      try {
+        out = answer(pow(x, static_cast<std::int64_t>(std::stoll(f.at(4)))));
+      } catch (const std::domain_error&) {
+        out = "error: domain";
+      }
+      return out + " | " + ball(x);
+    }
+    if (op == "conj") {
+      return answer(conj(x)) + " | " + ball(x);
+    }
+    if (op == "re") {
+      return answer(complex_algebraic {x.real()}) + " | " + ball(x);
+    }
+    if (op == "im") {
+      return answer(complex_algebraic {x.imaginary()}) + " | " + ball(x);
+    }
+    const complex_algebraic y {complex_algebraic::roots(parse(ring, f.at(4))).at(std::stoul(f.at(5)))};
+    std::string             out;
+    if (op == "eq") {
+      out = x == y ? "1" : "0";
+    }
+    else if (op == "add") {
+      out = answer(x + y);
+    }
+    else if (op == "sub") {
+      out = answer(x - y);
+    }
+    else if (op == "mul") {
+      out = answer(x * y);
+    }
+    else if (op == "div") {
+      try {
+        out = answer(x / y);
+      } catch (const std::domain_error&) {
+        out = "error: domain";
+      }
+    }
+    else {
+      throw std::invalid_argument {"unknown operation"};
+    }
+    return out + " | " + ball(x) + " | " + ball(y);
+  }
+
   // A multivariate polynomial: its terms e1.e2…en:c separated by `|`, `0` for zero.
   template <class Ring>
   algebraical::mpolynomial<typename Ring::type> parse_mpoly(const Ring&                  ring,
@@ -406,6 +473,9 @@ namespace {
   {
     if (f.at(0) == "alg") {
       return algebraic(f);
+    }
+    if (f.at(0) == "calg") {
+      return complex_algebraic_op(f);
     }
     if (f.at(0) == "mgb") {
       if (f.at(1) == "Q") {

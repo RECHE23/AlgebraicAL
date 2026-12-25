@@ -1,4 +1,4 @@
-"""RealAlgebraic from Python: the roots of polynomials over Z and Q, exact arithmetic and comparisons (results rational
+"""RealAlgebraic and ComplexAlgebraic from Python: the roots of polynomials over Z and Q, exact arithmetic and comparisons (results rational
 and irrational, mixed with int and Fraction), integer and rational powers and real roots, the hash consistent with Fraction's, the conversions to Ball, float and
 text, and the errors."""
 import math
@@ -7,7 +7,7 @@ import unittest
 from fractions import Fraction
 
 from algebraical import real
-from algebraical.algebraic import RealAlgebraic
+from algebraical.algebraic import ComplexAlgebraic, RealAlgebraic
 
 
 class TestRealAlgebraic(unittest.TestCase):
@@ -111,6 +111,65 @@ class TestRealAlgebraic(unittest.TestCase):
         self.assertTrue(two.to_ball(200).contains(real.sqrt(2, 400)))
         with self.assertRaises(ValueError):
             two.as_fraction()
+
+
+
+class TestComplexAlgebraic(unittest.TestCase):
+    def test_roots_and_parts(self):
+        cube = ComplexAlgebraic.roots([-2, 0, 0, 1])
+        self.assertEqual(len(cube), 3)
+        self.assertEqual(cube[2], RealAlgebraic.roots([-2, 0, 0, 1])[0])
+        self.assertEqual(sum(cube, ComplexAlgebraic()), 0)
+        self.assertEqual(cube[0].conjugate(), cube[1])
+        self.assertEqual(cube[0].real.minimal_polynomial, [1, 0, 0, 4])
+        self.assertAlmostEqual(complex(cube[1]), 2 ** (1 / 3) * complex(-0.5, 3 ** 0.5 / 2))
+        self.assertTrue(cube[2].is_real() and not cube[0].is_real() and not cube[0].is_rational())
+        self.assertEqual(cube[1].minimal_polynomial, [-2, 0, 0, 1])
+        self.assertEqual((cube[1].index, cube[1].degree), (1, 3))
+        self.assertEqual(ComplexAlgebraic.from_index([2, 0, 0, -1], 1), cube[1])
+        self.assertEqual(ComplexAlgebraic.roots([Fraction(-1, 2), 1]), [ComplexAlgebraic(Fraction(1, 2))])
+        with self.assertRaises(ValueError):
+            ComplexAlgebraic.from_index([1, 0, 1], 2)
+        with self.assertRaises(ValueError):
+            ComplexAlgebraic.roots([0])
+
+    def test_arithmetic(self):
+        i = ComplexAlgebraic.i()
+        self.assertEqual(i * i, -1)
+        self.assertEqual((1 + i) ** 8, 16)
+        self.assertEqual(i ** -1, -i)
+        self.assertEqual(1 / i, i.conjugate())
+        self.assertEqual(i.reciprocal(), -i)
+        self.assertEqual(+i, i)
+        self.assertEqual(2 - i, -(i - 2))
+        self.assertEqual(ComplexAlgebraic(1 + 2j), 1 + 2 * i)
+        self.assertEqual(ComplexAlgebraic(RealAlgebraic(3)), 3)
+        root2 = RealAlgebraic.roots([-2, 0, 1])[1]
+        z = root2 + i
+        self.assertEqual(z.minimal_polynomial, [9, 0, -2, 0, 1])
+        self.assertEqual(z - root2, i)
+        self.assertEqual((z * z.conjugate()).real, 3)
+        self.assertEqual(z.imag, 1)
+        self.assertEqual(Fraction(1, 2) * (z + z.conjugate()), root2)
+        self.assertEqual(str(ComplexAlgebraic(Fraction(1, 2)) - 3 * i), "1/2 - 3i")
+        self.assertEqual(ComplexAlgebraic(Fraction(5, 2)), 2.5)
+        self.assertNotEqual(i, 2.5)
+        self.assertIn("root 1 of [1, 0, 1]", repr(i))
+        imaginary = i.to_ball(100)[1]
+        self.assertTrue(imaginary.lower() <= 1 <= imaginary.upper())
+        self.assertEqual(hash(ComplexAlgebraic(3)), hash(3))
+        self.assertEqual(hash(i), hash(ComplexAlgebraic.roots([1, 0, 1])[1]))
+        self.assertFalse(ComplexAlgebraic(0))
+        self.assertTrue(i)
+        with self.assertRaises(ZeroDivisionError):
+            i / 0
+        with self.assertRaises(ZeroDivisionError):
+            ComplexAlgebraic(0) ** -1
+        with self.assertRaises(TypeError):
+            i + [1]  # type: ignore[operator]
+        with self.assertRaises(TypeError):
+            i ** 0.5  # type: ignore[operator]
+        self.assertEqual(i.__eq__([1]), NotImplemented)
 
 
 if __name__ == "__main__":

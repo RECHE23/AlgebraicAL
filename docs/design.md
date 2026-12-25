@@ -400,6 +400,20 @@ roots evaluated to 120 digits: the minimal
 polynomial irreducible, primitive, with one root in the result's ball, which holds the value. One function, not a
 template, selects the root for every operation (an enumeration names it), so that its branches are covered once.
 
+A complex algebraic number (`poly/complex_algebraic.hpp`, `complex_algebraic`) is a root of an irreducible, primitive
+integer polynomial named by its index among the roots `complex_roots` gives at 64 bits: a computation in exact
+arithmetic, so the index means the same everywhere, and equality is exact without any refinement (the same minimal
+polynomial and the same index). The number keeps a ball that holds it and no other root; refining it takes the roots
+at twice the bits and keeps the one ball that meets the current one, doubling again while more than one does (the
+balls of one computation are disjoint and each holds a root, so the root's ball meets the old one and the others stop
+meeting it once small enough: no case analysis, and no branch the tests cannot reach). The sum and the product reuse
+the real numbers' resultants, a power their square-free characteristic polynomial, the reciprocal `x^n f(1 / x)`, the
+conjugate `f` itself; the result is the candidate whose ball meets the ball arithmetic's on the operands' balls,
+refined until one is left. The real and imaginary parts, `(z + z̄) / 2` and `(z − z̄)·(−i / 2)`, are real-valued
+numbers turned into `real_algebraic` by the same meeting of balls. The fuzzer gives the driver the operands by
+polynomial and index; the driver answers with their balls too, so that the checker finds them among SymPy's roots and
+checks the result's minimal polynomial (one root in its ball) and value.
+
 ### `matrix`
 
 `matrix<R>` is dense, its entries row by row in one vector beside the ring's context, as for `polynomial<R>`: even an
@@ -607,12 +621,12 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: complex algebraic numbers (the dense type, Kronecker's substitution, division and pseudo-division, the
+2. `poly` (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
    isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
-   algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, and complex roots by Aberth's iteration
-   proven by inclusion disks are in), and sparse multivariate polynomials with exact division, Zippel's sparse
+   algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, complex roots by Aberth's
+   iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD and Buchberger's Gröbner bases. After those: multivariate factorisation, and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
