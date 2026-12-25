@@ -14,6 +14,7 @@ Example::
     mpoly.mul(x_plus_y, x_plus_y)        # {(2, 0): 1, (1, 1): 2, (0, 2): 1}
     mpoly.to_string(mpoly.power(x_plus_y, 7, modulus=7), ["x", "y"], modulus=7)   # 'x^7 + y^7 (mod 7)'
     mpoly.gcd({(2, 0): 1, (0, 2): -1}, mpoly.power(x_plus_y, 2))                    # {(1, 0): 1, (0, 1): 1}
+    mpoly.factor({(2, 0): 2, (0, 2): -2})   # (2, [({(1, 0): 1, (0, 1): -1}, 1), ({(1, 0): 1, (0, 1): 1}, 1)])
     mpoly.groebner([{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}], order="lex")
     # [{(1, 0): 1, (0, 1): -1}, {(0, 2): 1, (0, 0): Fraction(-1, 2)}]: x − y and y² − 1/2
 """
@@ -26,7 +27,7 @@ from typing import Any, Optional, SupportsIndex, Union
 from . import _algebraical
 from .poly import _exact
 
-__all__ = ["mul", "divide", "gcd", "groebner", "reduce", "power", "derivative", "evaluate", "to_string"]
+__all__ = ["mul", "divide", "gcd", "factor", "groebner", "reduce", "power", "derivative", "evaluate", "to_string"]
 
 Coefficient = Union[int, Fraction]
 Polynomial = dict[tuple[int, ...], Coefficient]
@@ -115,6 +116,25 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     """
     ring = _Ring((a, b), modulus)
     return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
+
+
+def factor(a: Mapping[tuple[int, ...], Coefficient]) -> tuple[Coefficient, list[tuple[Polynomial, int]]]:
+    """Return the factorisation into irreducibles ``(unit, [(factor, multiplicity), ...])`` over the integers or the
+    rationals: over the integers the unit is the content with the leading coefficient's sign (in lexicographic
+    order) and the factors are primitive with positive leading coefficients; over the rationals the unit is the
+    leading coefficient and the factors are monic. The factors come by total degree, then by their text. ``(0, [])``
+    for zero.
+
+    The method: the content and the square-free parts in a main variable by GCDs, then for each part a point of the
+    other variables, the univariate image factored, and Wang's lifting of its factors with the leading coefficient
+    imposed (a recombination of the factors lifted as power series when the image splits further).
+
+    Raises:
+        ValueError: the exponent tuples differ in length, or an exponent is negative.
+    """
+    ring = _Ring((a,), None)
+    unit, factors = _algebraical.mpoly_factor(ring.kind, ring.modulus, ring.variables, *ring.inputs)
+    return ring.value(unit), [(ring.polynomial(f), m) for f, m in factors]
 
 
 _ORDERS = {"lex": 0, "grlex": 1, "grevlex": 2}

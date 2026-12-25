@@ -1,0 +1,846 @@
+/*!
+ * \file algebraical/poly/multivariate_factor.hpp
+ * \brief The factorisation into irreducibles of \ref algebraical::mpolynomial "polynomials in several variables"
+ *        over the integers and the rationals.
+ *
+ *        Its one key idea: a square-free polynomial `f`, primitive in a main variable `x`, is put at a point `a` of
+ *        the others where its leading coefficient `lc` in `x` does not vanish and it stays square-free; the
+ *        univariate image `f(x, a)` is factored over the integers, and its factors are lifted by Wang's method, one
+ *        variable at a time, modulo a prime `P` above twice the factors' coefficient bound and above the image's
+ *        leading coefficient times its discriminant (so that the images stay coprime), with `lc` imposed on every
+ *        factor: `lc^(r − 1) · f` lifts to the true factors times divisors of `lc`, and each variable's lifting stops
+ *        once the error vanishes. When the lifted factors do not multiply back (the image split further than `f`),
+ *        they are lifted again, monic, as power series in the shifted variables, and recombined as Zassenhaus does:
+ *        the subsets by increasing size, each product times `lc` shifted back, read in `(−P/2, P/2]`, made primitive
+ *        in `x` and kept when it divides. The content in `x` and the square-free parts (Yun's algorithm in `x`) come
+ *        first, by multivariate GCDs; a polynomial in `x` alone is factored as a univariate one.
+ */
+#ifndef ALGEBRAICAL_POLY_MULTIVARIATE_FACTOR_HPP
+#define ALGEBRAICAL_POLY_MULTIVARIATE_FACTOR_HPP
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../core/stop.hpp"
+#include "../field/zmod.hpp"
+#include "../integer/functions.hpp"
+#include "../integer/value.hpp"
+#include "../ntheory/primes.hpp"
+#include "../rational/value.hpp"
+#include "factor.hpp"
+#include "functions.hpp"
+#include "multivariate.hpp"
+#include "multivariate_gcd.hpp"
+#include "polynomial.hpp"
+
+namespace algebraical {
+
+  //! \brief An irreducible factor of a \ref algebraical::mpolynomial "mpolynomial" and its multiplicity.
+  //! \tparam R The coefficient ring.
+  template <class R>
+  struct mpolynomial_factor
+  {
+    mpolynomial<R> factor;       //!< The factor, of total degree at least 1.
+    std::size_t    multiplicity; //!< Its multiplicity, at least 1.
+
+    //! \brief Equality of both members. \return Whether they are equal.
+    [[nodiscard]] constexpr bool operator==(const mpolynomial_factor& other) const = default;
+  };
+
+  //! \brief A factorisation of a \ref algebraical::mpolynomial "mpolynomial": a constant times its factors' powers.
+  //! \tparam R The ring.
+  template <class R>
+  struct mpolynomial_factorization
+  {
+    R                                  unit;    //!< The constant factor.
+    std::vector<mpolynomial_factor<R>> factors; //!< The factors.
+
+    //! \brief Equality of both members. \return Whether they are equal.
+    [[nodiscard]] constexpr bool operator==(const mpolynomial_factorization& other) const = default;
+  };
+
+  namespace detail::mfactor {
+
+    using zpoly = mpolynomial<zmod>;
+
+    //! \brief How many acceptable points are tried, the one whose univariate image has the fewest factors kept.
+    inline constexpr std::size_t point_count {3};
+
+    //! \brief A term's degree in the variables other than `v`. \param[in] p The polynomial. \param[in] k The term.
+    //! \param[in] v The main variable. \return It.
+    template <class R>
+    [[nodiscard]] constexpr std::uint64_t other_degree(const mpolynomial<R>& p,
+                                                       std::size_t           k,
+                                                       std::size_t           v)
+    {
+      return total_degree_of(p.exponents(k)) - p.exponents(k)[v];
+    }
+
+    //! \brief The greatest degree of a term in the variables other than `v`. \param[in] p The polynomial, nonzero.
+    //! \param[in] v The main variable. \return It.
+    template <class R>
+    [[nodiscard]] constexpr std::uint64_t other_degree(const mpolynomial<R>& p,
+                                                       std::size_t           v)
+    {
+      std::uint64_t out {0};
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        out = std::max(out, other_degree(p, k, v));
+      }
+      return out;
+    }
+
+    //! \brief The terms of degree at most `d` in the variables other than `v`: a power series truncated.
+    //! \param[in] p The polynomial. \param[in] v The main variable. \param[in] d The degree. \return Them.
+    [[nodiscard]] constexpr zpoly truncated(const zpoly&  p,
+                                            std::size_t   v,
+                                            std::uint64_t d)
+    {
+      std::vector<monomial_term<zmod>> terms;
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        if (other_degree(p, k, v) <= d) {
+          terms.push_back({.exponents   = std::vector<std::uint64_t>(p.exponents(k).begin(), p.exponents(k).end()),
+                           .coefficient = p.coefficient(k)});
+        }
+      }
+      return zpoly::from_terms(p.variables(), terms, p.context(), p.order());
+    }
+
+    //! \brief A polynomial with each variable but `v` moved by the point's value: `p(x_w + a_w)`.
+    //! \param[in] p The polynomial. \param[in] point One value per variable (`v`'s unused). \param[in] v The main
+    //! variable. \return The shifted polynomial.
+    template <class R>
+    [[nodiscard]] constexpr mpolynomial<R> shifted(const mpolynomial<R>& p,
+                                                   std::span<const R>    point,
+                                                   std::size_t           v)
+    {
+      mpolynomial<R> out {p};
+      for (std::size_t w {0}; w < p.variables(); ++w) {
+        if (w == v || point[w].is_zero()) {
+          continue;
+        }
+        const std::vector<mpolynomial<R>> c      {out.coefficients_in(w)};
+        const mpolynomial<R>              linear {mpolynomial<R>::variable(w, p.variables(), p.context(), p.order()) +
+                                                  mpolynomial<R>::constant(point[w], p.variables(), p.order())};
+        mpolynomial<R>                    sum    {p.variables(), p.context(), p.order()};
+        for (std::size_t k {c.size()}; k > 0; --k) {
+          sum = (sum * linear) + c[k - 1];
+        }
+        out = std::move(sum);
+      }
+      return out;
+    }
+
+    //! \brief An integer polynomial modulo `m`. \param[in] p The polynomial. \param[in] m The modulus. \return It.
+    [[nodiscard]] constexpr zpoly reduced(const mpolynomial<integer>& p,
+                                          const integer&              m)
+    {
+      std::vector<monomial_term<zmod>> terms;
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(p.exponents(k).begin(), p.exponents(k).end()),
+                         .coefficient = zmod {p.coefficient(k), m}});
+      }
+      return zpoly::from_terms(p.variables(), terms, m, p.order());
+    }
+
+    //! \brief A polynomial modulo `m` read with coefficients in `(−m/2, m/2]`. \param[in] p The polynomial.
+    //! \return It, over the integers.
+    [[nodiscard]] constexpr mpolynomial<integer> symmetric(const zpoly& p)
+    {
+      std::vector<monomial_term<integer>> terms;
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        integer c {p.coefficient(k).value()};
+        if (c + c > p.context()) {
+          c -= p.context();
+        }
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(p.exponents(k).begin(), p.exponents(k).end()),
+                         .coefficient = std::move(c)});
+      }
+      return mpolynomial<integer>::from_terms(p.variables(), terms, {}, p.order());
+    }
+
+    //! \brief A polynomial in `x_v` alone as a univariate one. \param[in] p The polynomial, free of the others.
+    //! \param[in] v The variable. \return It.
+    template <class R>
+    [[nodiscard]] constexpr polynomial<R> univariate(const mpolynomial<R>& p,
+                                                     std::size_t           v)
+    {
+      std::vector<R> c(static_cast<std::size_t>(p.degree(v) + 1), p.zero());
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        c[static_cast<std::size_t>(p.exponents(k)[v])] = p.coefficient(k);
+      }
+      return polynomial<R> {std::move(c), p.context()};
+    }
+
+    //! \brief The leading coefficient in a variable. \param[in] p The polynomial, nonzero. \param[in] v The
+    //! variable. \return It, free of `x_v`.
+    template <class R>
+    [[nodiscard]] constexpr mpolynomial<R> leading_in(const mpolynomial<R>& p,
+                                                      std::size_t           v)
+    {
+      return nonzero_coefficients_in(p, v).back();
+    }
+
+    //! \brief The sum of the coefficients' absolute values. \param[in] p The polynomial. \return It.
+    [[nodiscard]] constexpr integer norm1(const mpolynomial<integer>& p)
+    {
+      integer out {};
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        out += abs(p.coefficient(k));
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The inverse of a power series free of `x_v` whose constant term is nonzero, truncated at degree `d`,
+     *        by Newton's iteration (`u ← u·(2 − c·u)` doubles the degree reached).
+     * \param[in] c The series. \param[in] v The main variable. \param[in] d The degree. \return The inverse.
+     */
+    [[nodiscard]] constexpr zpoly series_inverse(const zpoly&  c,
+                                                 std::size_t   v,
+                                                 std::uint64_t d)
+    {
+      const std::vector<std::uint64_t> origin(c.variables(), 0);
+      const zmod                       one     {c.one()};
+      const zpoly                      two     {zpoly::constant(one + one, c.variables(), c.order())};
+      zpoly                            out     {zpoly::constant(one / c.coefficient_of(origin), c.variables(), c.order())};
+      std::uint64_t                    reached {0};
+      while (reached < d) {
+        reached = std::min((2 * reached) + 1, d);
+        out     = truncated(out * (two - truncated(c * out, v, reached)), v, reached);
+      }
+      return out;
+    }
+
+    /*!
+     * \brief Hensel's lifting, linear, of a factorisation of a monic power series in `x_v` from `y = 0`: the
+     *        factors `g_i` of `F ≡ Π g_i` truncated at degree `d` in the others, each monic in `x_v`.
+     * \param[in] target `F`, monic in `x_v`, truncated at `d`. \param[in] images The factors at `y = 0`, monic and
+     *            pairwise coprime, their product `F(x, 0)`. \param[in] v The main variable. \param[in] d The degree.
+     * \param[in] stop Polled at each degree. \return The lifted factors.
+     */
+    [[nodiscard]] constexpr std::vector<zpoly> hensel(const zpoly&                         target,
+                                                      const std::vector<polynomial<zmod>>& images,
+                                                      std::size_t                          v,
+                                                      std::uint64_t                        d,
+                                                      stop_flag                            stop)
+    {
+      const std::size_t  n {target.variables()};
+      std::vector<zpoly> base;
+      std::vector<zpoly> inverse; // s_i, the inverse of Π_(j≠i) g_j modulo g_i, so that Σ s_i Π_(j≠i) g_j = 1
+      for (std::size_t i {0}; i < images.size(); ++i) {
+        polynomial<zmod> others {polynomial<zmod>::monomial(target.one(), 0)};
+        for (std::size_t j {0}; j < images.size(); ++j) {
+          if (j != i) {
+            others = others * images[j];
+          }
+        }
+        base.push_back(zpoly::from_univariate(images[i], v, n, target.order()));
+        inverse.push_back(zpoly::from_univariate(gcdext(others, images[i]).s % images[i], v, n, target.order()));
+      }
+      std::vector<zpoly> out {base};
+      for (std::uint64_t k {1}; k <= d; ++k) {
+        throw_if_stopped(stop);
+        zpoly product {out.front()};
+        for (std::size_t i {1}; i < out.size(); ++i) {
+          product = truncated(product * out[i], v, k);
+        }
+        // The error has terms of degree k alone; each factor takes its share s_i · e mod g_i, of degree below g_i's.
+        const zpoly error {truncated(target, v, k) - product};
+        for (std::size_t i {0}; i < out.size(); ++i) {
+          out[i] = out[i] + pseudo_remainder(error * inverse[i], base[i], v, stop);
+        }
+      }
+      return out;
+    }
+
+    //! \brief A point for the variables other than the main one, and the factors of the polynomial there.
+    struct evaluation
+    {
+      std::vector<integer>             point;        //!< One value per variable, the main one's 0.
+      polynomial<integer>              image;        //!< `f(x, a)`.
+      std::vector<polynomial<integer>> factors;      //!< Its irreducible factors over the integers.
+      integer                          discriminant; //!< Its discriminant, nonzero.
+    };
+
+    //! \brief A step of SplitMix64, the points' generator. \param[in,out] state The state. \return A value.
+    [[nodiscard]] constexpr std::uint64_t next_random(std::uint64_t& state) noexcept
+    {
+      state            += 0x9E3779B97F4A7C15ULL;
+      std::uint64_t z  {state};
+      z                 = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+      z                 = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+      return z ^ (z >> 31U);
+    }
+
+    /*!
+     * \brief The point: the origin first, then values drawn in a range that widens; one is acceptable when the
+     *        leading coefficient in `x_v` does not vanish there and the image is square-free. Of \ref point_count
+     *        acceptable ones the one with the fewest factors is kept, at once when it is irreducible.
+     * \param[in] f The polynomial, square-free, primitive in `x_v`. \param[in] v The main variable.
+     * \param[in] stop Polled at each point. \return The point and its image's factors.
+     */
+    [[nodiscard]] constexpr evaluation choose_point(const mpolynomial<integer>& f,
+                                                    std::size_t                 v,
+                                                    stop_flag                   stop)
+    {
+      const mpolynomial<integer> lead  {leading_in(f, v)};
+      evaluation                 best  {};
+      std::size_t                found {0};
+      std::uint64_t              state {0};
+      for (std::uint64_t attempt {0}; found < point_count; ++attempt) {
+        throw_if_stopped(stop);
+        const std::uint64_t  range {(2 * attempt) + 1};
+        std::vector<integer> point(f.variables());
+        mpolynomial<integer> image {f};
+        for (std::size_t w {0}; w < f.variables(); ++w) {
+          if (w != v) {
+            point[w] = integer {next_random(state) % range} - integer {range / 2};
+            image    = image.substitute(w, point[w]);
+          }
+        }
+        if (lead(point).is_zero()) {
+          continue;
+        }
+        const polynomial<integer> u    {univariate(image, v)};
+        integer                   disc {discriminant(u)};
+        if (disc.is_zero()) {
+          continue;
+        }
+        std::vector<polynomial<integer>> factors;
+        for (polynomial_factor<integer>& g : factor(u, stop).factors) {
+          factors.push_back(std::move(g.factor));
+        }
+        if (found == 0 || factors.size() < best.factors.size()) {
+          best = {.point = std::move(point), .image = u, .factors = std::move(factors), .discriminant = std::move(disc)};
+        }
+        ++found;
+        if (best.factors.size() == 1) {
+          found = point_count;
+        }
+      }
+      return best;
+    }
+
+    //! \brief The next subset of a given size, in lexicographic order. \param[in,out] subset The indices,
+    //! increasing. \param[in] n The set's size. \return Whether there was one.
+    [[nodiscard]] constexpr bool next_subset(std::vector<std::size_t>& subset,
+                                             std::size_t               n)
+    {
+      std::size_t k {subset.size()};
+      while (k > 0 && subset[k - 1] == n - subset.size() + k - 1) {
+        --k;
+      }
+      if (k == 0) {
+        return false;
+      }
+      ++subset[k - 1];
+      for (std::size_t j {k}; j < subset.size(); ++j) {
+        subset[j] = subset[j - 1] + 1;
+      }
+      return true;
+    }
+
+    //! \brief The images, monic, of a point's factors modulo a prime. \param[in] chosen The point.
+    //! \param[in] prime The prime. \return Them.
+    [[nodiscard]] constexpr std::vector<polynomial<zmod>> monic_images(const evaluation& chosen,
+                                                                       const integer&    prime)
+    {
+      std::vector<polynomial<zmod>> out;
+      for (const polynomial<integer>& g : chosen.factors) {
+        std::vector<zmod> c;
+        for (const integer& x : g.coefficients()) {
+          c.emplace_back(x, prime);
+        }
+        out.push_back(monic(polynomial<zmod> {std::move(c), prime}));
+      }
+      return out;
+    }
+
+    //! \brief The product of polynomials. \param[in] factors Them, at least one. \return It.
+    [[nodiscard]] constexpr zpoly product_of(std::span<const zpoly> factors)
+    {
+      zpoly out {factors.front()};
+      for (std::size_t i {1}; i < factors.size(); ++i) {
+        out = out * factors[i];
+      }
+      return out;
+    }
+
+    /*!
+     * \brief A coefficient of the Taylor expansion in one variable: that of `(x_w − a)^k`, `Σ_j C(j, k) a^(j − k) e_j`
+     *        over the coefficients `e_j` of `x_w^j`.
+     * \param[in] e The polynomial. \param[in] w The variable. \param[in] a The point. \param[in] k The power.
+     * \return It, free of `x_w`.
+     */
+    [[nodiscard]] constexpr zpoly taylor(const zpoly&  e,
+                                         std::size_t   w,
+                                         const zmod&   a,
+                                         std::uint64_t k)
+    {
+      std::vector<zpoly> c      {e.coefficients_in(w)};
+      zpoly              out    {e.variables(), e.context(), e.order()};
+      integer            choose {1}; // C(j, k)
+      zmod               power  {e.one()};
+      for (std::uint64_t j {k}; j < c.size(); ++j) {
+        c[j]   *= zmod {choose, e.context()} *power;
+        out     = out + c[j];
+        choose  = (choose * integer {j + 1}) / integer {j + 1 - k};
+        power  *= a;
+      }
+      return out;
+    }
+
+    //! \brief What the multivariate Diophantine equations of Wang's lifting share.
+    struct diophantine
+    {
+      std::vector<polynomial<zmod>>   monic;     //!< The univariate factors made monic, `ĝ_i`.
+      std::vector<polynomial<zmod>>   inverse;   //!< `ŝ_i`, with `Σ ŝ_i Π_(j≠i) ĝ_j = 1`.
+      zmod                            scale;     //!< `lc(a)^(1 − r)`.
+      std::vector<std::size_t>        variables; //!< The variables lifted, in order.
+      std::vector<zmod>               point;     //!< The point, one value per variable.
+      std::uint64_t                   degree;    //!< A bound on the solutions' degree in each variable.
+      std::size_t                     main;      //!< The main variable.
+      std::vector<std::vector<zpoly>> cofactors; //!< By level `l ≥ 1`: `Π_(j≠i) a_j`, the first `l` lifted.
+    };
+
+    //! \brief The products of all polynomials but one. \param[in] a The polynomials, nonzero. \return Them.
+    [[nodiscard]] constexpr std::vector<zpoly> cofactors_of(const std::vector<zpoly>& a)
+    {
+      std::vector<zpoly> out;
+      for (std::size_t i {0}; i < a.size(); ++i) {
+        zpoly b {zpoly::constant(a.front().one(), a.front().variables(), a.front().order())};
+        for (std::size_t j {0}; j < a.size(); ++j) {
+          if (j != i) {
+            b = b * a[j];
+          }
+        }
+        out.push_back(std::move(b));
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The solution of `Σ σ_i b_i = c` with `deg_x σ_i < deg_x a_i`, `b_i = Π_(j≠i) a_j` the cofactors of
+     *        `levels` (the `a_i` in the main variable and the first `levels` variables lifted): at the point in the
+     *        last of them recursively, then its Taylor coefficients one by one (Geddes, Czapor and Labahn's
+     *        MultivariateDiophant, modulo a prime); with no variable, `σ_i = lc(a)^(1 − r) · (ŝ_i c mod ĝ_i)`.
+     * \param[in] d The shared data, its cofactors up to `levels`. \param[in] c The right side.
+     * \param[in] levels How many variables are lifted. \param[in] stop Polled at each coefficient.
+     * \return The `σ_i`, exact when a solution of the degrees bounded exists.
+     */
+    [[nodiscard]] constexpr std::vector<zpoly> solve(const diophantine& d,
+                                                     const zpoly&       c,
+                                                     std::size_t        levels,
+                                                     stop_flag          stop)
+    {
+      std::vector<zpoly> sigma;
+      if (levels == 0) {
+        const polynomial<zmod> u {univariate(c, d.main)};
+        for (std::size_t i {0}; i < d.monic.size(); ++i) {
+          sigma.push_back(zpoly::from_univariate(d.scale * ((d.inverse[i] * u) % d.monic[i]), d.main, c.variables(),
+                                                 c.order()));
+        }
+        return sigma;
+      }
+      const std::size_t         z     {d.variables[levels - 1]};
+      const zmod&               alpha {d.point[z]};
+      const std::vector<zpoly>& b     {d.cofactors[levels]};
+      sigma = solve(d, c.substitute(z, alpha), levels - 1, stop);
+      zpoly e                         {c};
+      for (std::size_t i {0}; i < b.size(); ++i) {
+        e = e - (sigma[i] * b[i]);
+      }
+      const zpoly step  {zpoly::variable(z, c.variables(), c.context(), c.order()) -
+                         zpoly::constant(alpha, c.variables(), c.order())};
+      zpoly       power {zpoly::constant(c.one(), c.variables(), c.order())};
+      for (std::uint64_t m {1}; m <= d.degree && !e.is_zero(); ++m) {
+        throw_if_stopped(stop);
+        power = power * step;
+        const std::vector<zpoly> delta {solve(d, taylor(e, z, alpha, m), levels - 1, stop)};
+        for (std::size_t i {0}; i < sigma.size(); ++i) {
+          const zpoly change {delta[i] * power};
+          sigma[i] = sigma[i] + change;
+          e        = e - (change * b[i]);
+        }
+      }
+      return sigma;
+    }
+
+    /*!
+     * \brief Wang's lifting of a point's factorisation, one variable at a time, the leading coefficient imposed:
+     *        `F = lc^(r − 1) · f` and each factor's leading coefficient in `x_v` replaced by `lc` (at the point in
+     *        the variables not lifted yet), so that a true factorisation lifts to `(lc / lc(h_i)) · h_i`, of the
+     *        support of the `h_i`, and each variable's lifting ends once the error vanishes.
+     * \param[in] f The polynomial. \param[in] v The main variable. \param[in] chosen The point and its factors.
+     * \param[in] prime The prime. \param[in] stop Polled at each degree.
+     * \return The factors modulo the prime, or nothing when a variable's lifting ends with an error left.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<zpoly>> wang(const mpolynomial<integer>& f,
+                                                                   std::size_t                 v,
+                                                                   const evaluation&           chosen,
+                                                                   const integer&              prime,
+                                                                   stop_flag                   stop)
+    {
+      const std::size_t n {f.variables()};
+      diophantine       d {.monic     = {},
+                           .inverse   = {},
+                           .scale     = {},
+                           .variables = {},
+                           .point     = {},
+                           .degree    = 0,
+                           .main      = v,
+                           .cofactors = {}};
+      for (std::size_t w {0}; w < n; ++w) {
+        d.point.emplace_back(chosen.point[w], prime);
+        if (w != v && f.degree(w) > 0) {
+          d.variables.push_back(w);
+        }
+      }
+      const std::size_t  r      {chosen.factors.size()};
+      const zpoly        lead   {reduced(leading_in(f, v), prime)};
+      std::vector<zpoly> images {pow(lead, r - 1) * reduced(f, prime)};
+      std::vector<zpoly> leads  {lead};
+      for (const std::size_t w : d.variables) {
+        d.degree = std::max(d.degree, static_cast<std::uint64_t>(images.front().degree(w)));
+      }
+      for (std::size_t t {d.variables.size()}; t > 0; --t) {
+        images.push_back(images.back().substitute(d.variables[t - 1], d.point[d.variables[t - 1]]));
+        leads.push_back(leads.back().substitute(d.variables[t - 1], d.point[d.variables[t - 1]]));
+      }
+      std::ranges::reverse(images); // images[t]: the first t variables lifted
+      std::ranges::reverse(leads);
+      const zmod lc0 {leads.front().leading_coefficient()};
+      d.scale = lead.one() / pow(lc0, static_cast<std::uint64_t>(r - 1));
+      d.monic = monic_images(chosen, prime);
+      std::vector<zpoly> u;
+      for (std::size_t i {0}; i < r; ++i) {
+        polynomial<zmod> others {polynomial<zmod>::monomial(lead.one(), 0)};
+        for (std::size_t j {0}; j < r; ++j) {
+          if (j != i) {
+            others = others * d.monic[j];
+          }
+        }
+        d.inverse.push_back(gcdext(others, d.monic[i]).s % d.monic[i]);
+        u.push_back(zpoly::from_univariate(lc0 * d.monic[i], v, n, f.order()));
+      }
+      for (std::size_t t {1}; t < images.size(); ++t) {
+        const std::size_t w {d.variables[t - 1]};
+        // The cofactors of the factors so far, at each level below.
+        d.cofactors.assign(t, {});
+        std::vector<zpoly> below {u};
+        for (std::size_t l {t - 1}; l > 0; --l) {
+          d.cofactors[l] = cofactors_of(below);
+          for (zpoly& g : below) {
+            g = g.substitute(d.variables[l - 1], d.point[d.variables[l - 1]]);
+          }
+        }
+        for (zpoly& g : u) {
+          const zpoly top {variable_power(g, v, static_cast<std::uint64_t>(g.degree(v)))};
+          g = g - (leading_in(g, v) * top) + (leads[t] * top);
+        }
+        const zpoly step  {zpoly::variable(w, n, prime, f.order()) - zpoly::constant(d.point[w], n, f.order())};
+        zpoly       power {zpoly::constant(lead.one(), n, f.order())};
+        zpoly       e     {images[t] - product_of(u)};
+        for (std::int64_t k {1}; k <= images[t].degree(w) && !e.is_zero(); ++k) {
+          throw_if_stopped(stop);
+          power = power * step;
+          const std::vector<zpoly> delta {solve(d, taylor(e, w, d.point[w], static_cast<std::uint64_t>(k)), t - 1, stop)};
+          for (std::size_t i {0}; i < r; ++i) {
+            u[i] = u[i] + (delta[i] * power);
+          }
+          e = images[t] - product_of(u);
+        }
+        if (!e.is_zero()) {
+          return std::nullopt;
+        }
+      }
+      return u;
+    }
+
+    /*!
+     * \brief The irreducible factors of a square-free polynomial primitive in `x_v` given a point and a prime: by
+     *        Wang's lifting, kept when the factors it gives multiply to `f`; else by the lifting as power series
+     *        and the recombination (see the file's description).
+     * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The main variable.
+     * \param[in] chosen The point, its image factored into at least two. \param[in] prime The prime, above twice the
+     *            coefficients' bound and the image's `lc · disc` in absolute value. \param[out] out The factors,
+     *            appended, their leading coefficients positive. \param[in] stop Polled at each degree and subset.
+     */
+    constexpr void factor_at(const mpolynomial<integer>&        f,
+                             std::size_t                        v,
+                             const evaluation&                  chosen,
+                             const integer&                     prime,
+                             std::vector<mpolynomial<integer>>& out,
+                             stop_flag                          stop)
+    {
+      const auto primitive = [v](const zpoly& candidate) {
+                               const mpolynomial<integer> multiple {symmetric(candidate)};
+                               return gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, default_gcd_strategy)));
+                             };
+      if (const std::optional<std::vector<zpoly>> lifted {wang(f, v, chosen, prime, stop)}) {
+        std::vector<mpolynomial<integer>> found;
+        mpolynomial<integer>              product {mpolynomial<integer>::constant(integer {1}, f.variables(), f.order())};
+        for (const zpoly& g : *lifted) {
+          found.push_back(primitive(g));
+          product = product * found.back();
+        }
+        if (product == f) {
+          out.insert(out.end(), found.begin(), found.end());
+          return;
+        }
+      }
+      std::vector<zmod> point;
+      std::vector<zmod> back;
+      for (const integer& a : chosen.point) {
+        point.emplace_back(a, prime);
+        back.emplace_back(-a, prime);
+      }
+      const mpolynomial<integer> lead   {leading_in(f, v)};
+      const std::uint64_t        d      {other_degree(lead, v) + other_degree(f, v)};
+      const zpoly                F      {shifted<zmod>(reduced(f, prime), point, v)};
+      const zpoly                target {truncated(F * series_inverse(leading_in(F, v), v, d), v, d)};
+      std::vector<zpoly>         left   {hensel(target, monic_images(chosen, prime), v, d, stop)};
+      mpolynomial<integer>       rest   {f};
+      std::size_t                size   {1};
+      while (2 * size <= left.size()) {
+        const zpoly              scale  {shifted<zmod>(reduced(leading_in(rest, v), prime), point, v)};
+        std::vector<std::size_t> subset (size);
+        for (std::size_t k {0}; k < size; ++k) {
+          subset[k] = k;
+        }
+        bool found {false};
+        bool more  {true};
+        while (!found && more) {
+          throw_if_stopped(stop);
+          zpoly candidate {scale};
+          for (const std::size_t i : subset) {
+            candidate = truncated(candidate * left[i], v, d);
+          }
+          const mpolynomial<integer> h {primitive(shifted<zmod>(candidate, back, v))};
+          if (std::optional<mpolynomial<integer>> quotient {divide_if_exact(rest, h)}) {
+            out.push_back(h);
+            rest = std::move(*quotient);
+            for (std::size_t k {subset.size()}; k > 0; --k) {
+              left.erase(left.begin() + static_cast<std::ptrdiff_t>(subset[k - 1]));
+            }
+            found = true;
+          }
+          else {
+            more = next_subset(subset, left.size());
+          }
+        }
+        if (!found) {
+          ++size;
+        }
+      }
+      out.push_back(rest);
+    }
+
+    /*!
+     * \brief The irreducible factors of a square-free polynomial primitive in `x_v`, in which another variable
+     *        occurs (see the file's description).
+     * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The main variable.
+     * \param[out] out The factors, appended, their leading coefficients positive. \param[in] stop Polled at each
+     *             point, degree and subset.
+     */
+    constexpr void factor_lifted(const mpolynomial<integer>&        f,
+                                 std::size_t                        v,
+                                 std::vector<mpolynomial<integer>>& out,
+                                 stop_flag                          stop)
+    {
+      const evaluation chosen {choose_point(f, v, stop)};
+      if (chosen.factors.size() == 1) {
+        out.push_back(f);
+        return;
+      }
+      // A factor h of lc(f)·f has |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure); P above twice that, and
+      // above |lc · disc| of the image so that it divides neither and the images stay coprime.
+      const mpolynomial<integer> lead {leading_in(f, v)};
+      std::uint64_t              bits {0};
+      for (std::size_t w {0}; w < f.variables(); ++w) {
+        bits += static_cast<std::uint64_t>(lead.degree(w) + f.degree(w));
+      }
+      const integer bound {(norm1(lead) * norm1(f)) << (bits + 1)};
+      factor_at(f, v, chosen, ntheory::next_prime(std::max(bound, abs(chosen.image.leading() * chosen.discriminant))),
+                out, stop);
+    }
+
+    /*!
+     * \brief The irreducible factors of a square-free polynomial primitive in `x_v`, of positive degree in it.
+     * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The variable.
+     * \param[in] multiplicity The multiplicity to give them. \param[out] out The factors, appended.
+     * \param[in] stop Polled by the factorisations.
+     */
+    constexpr void factor_square_free(const mpolynomial<integer>&                 f,
+                                      std::size_t                                 v,
+                                      std::size_t                                 multiplicity,
+                                      std::vector<mpolynomial_factor<integer>>&   out,
+                                      stop_flag                                   stop)
+    {
+      std::vector<mpolynomial<integer>> irreducibles;
+      if (other_degree(f, v) == 0) {
+        for (const polynomial_factor<integer>& g : factor(univariate(f, v), stop).factors) {
+          irreducibles.push_back(mpolynomial<integer>::from_univariate(g.factor, v, f.variables(), f.order()));
+        }
+      }
+      else {
+        factor_lifted(f, v, irreducibles, stop);
+      }
+      for (mpolynomial<integer>& g : irreducibles) {
+        out.push_back({.factor = std::move(g), .multiplicity = multiplicity});
+      }
+    }
+
+    /*!
+     * \brief The factors of a primitive polynomial: the variables that divide it, then, in the variable of least
+     *        positive degree, the content (recursively) and the square-free parts by Yun's algorithm.
+     * \param[in] p The polynomial, primitive over the integers, its leading coefficient positive.
+     * \param[in] multiplicity The multiplicity of `p` itself. \param[out] out The factors, appended.
+     * \param[in] stop Polled by the GCDs and factorisations.
+     */
+    constexpr void factor_primitive(const mpolynomial<integer>&               p,
+                                    std::size_t                               multiplicity,
+                                    std::vector<mpolynomial_factor<integer>>& out,
+                                    stop_flag                                 stop)
+    {
+      const std::vector<std::uint64_t> m {monomial_content(p)};
+      std::size_t                      v {p.variables()};
+      for (std::size_t w {0}; w < p.variables(); ++w) {
+        if (m[w] > 0) {
+          out.push_back({.factor       = mpolynomial<integer>::variable(w, p.variables(), {}, p.order()),
+                         .multiplicity = static_cast<std::size_t>(m[w]) * multiplicity});
+        }
+      }
+      mpolynomial<integer> q {without_monomial(p, m)};
+      // The main variable: that whose leading coefficient has the least total degree (the lifting imposes it on
+      // every factor), then the least degree.
+      std::pair<std::int64_t, std::int64_t> best {};
+      for (std::size_t w {0}; w < p.variables(); ++w) {
+        if (q.degree(w) > 0) {
+          const std::pair<std::int64_t, std::int64_t> key {leading_in(q, w).total_degree(), q.degree(w)};
+          if (v == p.variables() || key < best) {
+            v    = w;
+            best = key;
+          }
+        }
+      }
+      if (v == p.variables()) {
+        return; // 1
+      }
+      gcd_strategy strategy              {default_gcd_strategy};
+      strategy.stop = stop;
+      const mpolynomial<integer> content {integer_content_in(q, v, strategy)};
+      if (!content.is_constant()) {
+        factor_primitive(content, multiplicity, out, stop);
+        q = exact_quotient(q, content);
+      }
+      // Yun: a_i = gcd(b_i, d_i), b_(i+1) = b_i / a_i, d_(i+1) = d_i / a_i − b_(i+1)'.
+      const mpolynomial<integer> slope {q.derivative(v)};
+      const mpolynomial<integer> first {gcd(q, slope, stop)};
+      mpolynomial<integer>       b     {exact_quotient(q, first)};
+      mpolynomial<integer>       d     {exact_quotient(slope, first) - b.derivative(v)};
+      for (std::size_t i {1}; !b.is_constant(); ++i) {
+        const mpolynomial<integer> a {gcd(b, d, stop)};
+        if (!a.is_constant()) {
+          factor_square_free(a, v, i * multiplicity, out, stop);
+        }
+        b = exact_quotient(b, a);
+        d = exact_quotient(d, a) - b.derivative(v);
+      }
+    }
+
+    //! \brief A polynomial over the rationals times the least common multiple of its denominators.
+    //! \param[in] p The polynomial. \return It, over the integers.
+    [[nodiscard]] constexpr mpolynomial<integer> integral(const mpolynomial<rational>& p)
+    {
+      integer scale {1};
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        scale = lcm(scale, p.coefficient(k).denominator());
+      }
+      std::vector<monomial_term<integer>> terms;
+      for (std::size_t k {0}; k < p.term_count(); ++k) {
+        const rational& c {p.coefficient(k)};
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(p.exponents(k).begin(), p.exponents(k).end()),
+                         .coefficient = c.numerator() * (scale / c.denominator())});
+      }
+      return mpolynomial<integer>::from_terms(p.variables(), terms, {}, p.order());
+    }
+
+    //! \brief The factors in a canonical order: by total degree, then by text. \param[in,out] factors The factors.
+    template <class R>
+    constexpr void sort_factors(std::vector<mpolynomial_factor<R>>& factors)
+    {
+      const auto key = [](const mpolynomial_factor<R>& f) {
+                         return std::pair {f.factor.total_degree(), f.factor.to_string()};
+                       };
+      std::ranges::sort(factors, [&key](const mpolynomial_factor<R>& a, const mpolynomial_factor<R>& b) {
+                          return key(a) < key(b);
+                        });
+    }
+  } // namespace detail::mfactor
+
+  /*!
+   * \brief The factorisation into irreducibles over the integers (see the file's description).
+   * \param[in] p The polynomial.
+   * \param[in] stop A flag that stops the factorisation, polled by the GCDs, at each point, each degree of the
+   *            lifting and each subset of the recombination; none by default.
+   * \return The unit (the content, with the leading coefficient's sign) and the irreducible factors, primitive with
+   *         positive leading coefficients, with their multiplicities, by total degree then text; the unit zero and
+   *         no factor for zero.
+   * \throws algebraical::stopped when `stop` is set.
+   */
+  [[nodiscard]] constexpr mpolynomial_factorization<integer> factor(const mpolynomial<integer>& p,
+                                                                    stop_flag                   stop = nullptr)
+  {
+    mpolynomial_factorization<integer> out {.unit = integer {}, .factors = {}};
+    if (p.is_zero()) {
+      return out;
+    }
+    out.unit = content(p);
+    if (p.leading_coefficient().is_negative()) {
+      out.unit = -out.unit;
+    }
+    detail::mfactor::factor_primitive(detail::exact_quotient(p, mpolynomial<integer>::constant(out.unit, p.variables(),
+                                                                                               p.order())),
+                                      1, out.factors, stop);
+    detail::mfactor::sort_factors(out.factors);
+    return out;
+  }
+
+  /*!
+   * \brief The factorisation into irreducibles over the rationals: those over the integers of the polynomial
+   *        times its denominators, made monic.
+   * \param[in] p The polynomial. \param[in] stop A flag that stops the factorisation, as for the integers.
+   * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by
+   *         total degree then text; the unit zero and no factor for zero.
+   * \throws algebraical::stopped when `stop` is set.
+   */
+  [[nodiscard]] constexpr mpolynomial_factorization<rational> factor(const mpolynomial<rational>& p,
+                                                                     stop_flag                    stop = nullptr)
+  {
+    mpolynomial_factorization<rational> out {.unit = rational {}, .factors = {}};
+    if (p.is_zero()) {
+      return out;
+    }
+    out.unit = p.leading_coefficient();
+    for (const mpolynomial_factor<integer>& f : factor(detail::mfactor::integral(p), stop).factors) {
+      std::vector<monomial_term<rational>> terms;
+      for (std::size_t k {0}; k < f.factor.term_count(); ++k) {
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(f.factor.exponents(k).begin(), f.factor.exponents(k).end()),
+                         .coefficient = rational {f.factor.coefficient(k)} / rational {f.factor.leading_coefficient()}});
+      }
+      out.factors.push_back({.factor       = mpolynomial<rational>::from_terms(p.variables(), terms, {}, p.order()),
+                             .multiplicity = f.multiplicity});
+    }
+    detail::mfactor::sort_factors(out.factors);
+    return out;
+  }
+} // namespace algebraical
+
+#endif // ALGEBRAICAL_POLY_MULTIVARIATE_FACTOR_HPP

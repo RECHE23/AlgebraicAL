@@ -100,6 +100,20 @@ class TestMpoly(unittest.TestCase):
         with self.assertRaises(ValueError):
             mpoly.groebner([{(1,): 2}], modulus=6)
 
+    def test_factor(self):
+        x_plus_y, x_minus_y = {(1, 0): 1, (0, 1): 1}, {(1, 0): 1, (0, 1): -1}
+        square = mpoly.power(x_plus_y, 2)
+        unit, factors = mpoly.factor(mpoly.mul({(0, 0): -6}, mpoly.mul(square, x_minus_y)))
+        self.assertEqual(unit, -6)
+        self.assertEqual(factors, [(x_plus_y, 2), (x_minus_y, 1)])
+        unit, factors = mpoly.factor({(2, 0): Fraction(1, 2), (0, 2): Fraction(-1, 2), (0, 0): Fraction(0)})
+        self.assertEqual(unit, Fraction(1, 2))
+        self.assertEqual(sorted(sorted(f.items()) for f, _ in factors), sorted([sorted(x_plus_y.items()), sorted(x_minus_y.items())]))
+        self.assertEqual(mpoly.factor({}), (0, []))
+        self.assertEqual(mpoly.factor({(0, 0, 0): 5}), (5, []))
+        with self.assertRaises(ValueError):
+            mpoly.factor({(1, 0): 1, (1,): 1})
+
     def test_against_sympy(self):
         try:
             import sympy  # pylint: disable=import-outside-toplevel
@@ -121,6 +135,13 @@ class TestMpoly(unittest.TestCase):
         for k in range(3):
             katsura.append(sympy.expand(sum(U(l) * U(k - l) for l in range(-3, 4)) - U(k)))
         theirs = sympy.groebner(katsura, *u, order="grevlex", domain=sympy.QQ)
+        product = sympy.Poly(sympy.expand((x * y - z + 2) ** 2 * (x ** 2 - 3 * y * z) * (x + y + z) * -4), x, y, z)
+        unit, factors = mpoly.factor({e: int(c) for e, c in product.as_dict().items()})
+        theirs_unit, theirs_factors = product.factor_list()
+        self.assertEqual(abs(unit), abs(int(theirs_unit)))
+        self.assertEqual(sorted((sorted(f.items()), m) for f, m in factors),
+                         sorted((sorted((e, int(c) * (1 if g.LC() > 0 else -1)) for e, c in g.as_dict().items()), m)
+                                for g, m in theirs_factors))
         ours = mpoly.groebner([{e: int(c) for e, c in sympy.Poly(f, *u).as_dict().items()} for f in katsura])
         self.assertEqual(sorted(map(sorted, (p.items() for p in ours))),
                          sorted(map(sorted, ({e: Fraction(int(c.numerator), int(c.denominator))

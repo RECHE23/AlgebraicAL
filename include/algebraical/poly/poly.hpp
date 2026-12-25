@@ -18,6 +18,7 @@
 #include "groebner.hpp"
 #include "modular.hpp"
 #include "multivariate.hpp"
+#include "multivariate_factor.hpp"
 #include "multivariate_gcd.hpp"
 #include "polynomial.hpp"
 #include "prime_field.hpp"

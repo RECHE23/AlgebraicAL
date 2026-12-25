@@ -772,6 +772,84 @@ def mpoly_text(ring, terms):
     return "|".join(".".join(map(str, e)) + ":" + ring.text(c) for e, c in terms) or "0"
 
 
+class MFactor:
+    """A check of a multivariate factorisation against SymPy's factor_list: the unit (over Z the content with the
+    leading coefficient's sign, over Q the leading coefficient, in the monomial order) and the factors with their
+    multiplicities, each primitive with a positive leading coefficient over Z, monic over Q, in any order."""
+
+    def __init__(self, ring, order, n, poly):
+        self.ring, self.order, self.n, self.poly = ring, order, n, poly
+
+    def __str__(self):
+        return f"the factorisation of {self.poly.as_expr()} over {self.ring.name()}"
+
+    def normal(self, f):
+        terms = f.terms(order=self.order)
+        lead = terms[0][1]
+        if self.ring.kind == "Q":
+            return frozenset((e, Fraction(int(sympy.Rational(c / lead).p), int(sympy.Rational(c / lead).q)))
+                             for e, c in terms), 1
+        sign = -1 if lead < 0 else 1
+        return frozenset((e, sign * int(c)) for e, c in terms), sign
+
+    def matches(self, got):
+        unit, factors = self.poly.factor_list()
+        expected = {}
+        for f, m in factors:
+            key, sign = self.normal(f)
+            expected[key] = expected.get(key, 0) + m
+            unit = unit * sign ** m
+        lead = self.poly.terms(order=self.order)[0][1]
+        if self.ring.kind == "Q":
+            unit = lead
+        parts = got.split(" ; ")
+        if parts[0] != self.ring.text(Fraction(int(sympy.Rational(unit).p), int(sympy.Rational(unit).q))
+                                      if self.ring.kind == "Q" else int(unit)):
+            return False
+        found = {}
+        for part in parts[1:]:
+            body, _, m = part.rpartition("^")
+            key = frozenset((tuple(int(x) for x in e.split(".")), Fraction(c) if self.ring.kind == "Q" else int(c))
+                            for e, c in (t.split(":") for t in body.split("|")))
+            found[key] = found.get(key, 0) + int(m)
+        return found == expected
+
+
+def mfactor_case(rng):
+    """A product of one to three small factors in one to four variables, some squared, times a constant and at
+    times a variable, over Z or Q."""
+    kind = rng.choice(["Z", "Z", "Q"])
+    ring = Ring(kind)
+    n = rng.choice([1, 2, 2, 3, 3, 4])
+    order = rng.choice(["lex", "grlex", "grevlex"])
+    symbols = sympy.symbols(f"y0:{n}")
+    domain = sympy.QQ if kind == "Q" else sympy.ZZ
+    reach = rng.choice([1, 2, 3])
+
+    def draw():
+        out = {}
+        for _ in range(rng.randint(2, 4)):
+            e = tuple(rng.randint(0, reach) for _ in range(n))
+            c = rng.choice([c for c in range(-5, 6) if c])
+            out[e] = Fraction(c, rng.choice([1, 1, 2, 3])) if kind == "Q" else c
+        return sympy.Poly.from_dict(out, *symbols, domain=domain)
+
+    product = sympy.Poly.from_dict({(0,) * n: rng.choice([1, 1, -1, 2, -6, 12])}, *symbols, domain=domain)
+    for _ in range(rng.randint(1, 3)):
+        f = draw()
+        if f.is_zero:
+            continue
+        product = product * f ** rng.choice([1, 1, 1, 2])
+    if rng.randrange(4) == 0:
+        product = product * sympy.Poly(symbols[rng.randrange(n)], *symbols, domain=domain)
+    if product.is_zero:
+        product = sympy.Poly.from_dict({(0,) * n: 1}, *symbols, domain=domain)
+    terms = []
+    for e, c in product.terms(order=order):
+        terms.append((e, Fraction(int(sympy.Rational(c).p), int(sympy.Rational(c).q)) if kind == "Q" else int(c)))
+    return f"mfactor {ring.name()} {order} {n} {mpoly_text(ring, terms)}", MFactor(ring, order, n, product)
+
+
 def mpoly_case(rng):
     """A product of two polynomials in one to four variables, dense or sparse, its terms in a random order."""
     kind = rng.choice(["Z", "Z", "Q", "P", "C"])
@@ -930,7 +1008,7 @@ def make_case(rng):
     if rng.randrange(30) == 0:
         return complex_algebraic_case(rng)
     if rng.randrange(10) == 0:
-        return rng.choice([mpoly_case, mpoly_exact_case, groebner_case])(rng)
+        return rng.choice([mpoly_case, mpoly_exact_case, groebner_case, mfactor_case])(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs", "complexroots"])
@@ -1057,7 +1135,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, ComplexRoots, Algebraic, ComplexAlgebraic)) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, ComplexRoots, Algebraic, ComplexAlgebraic, MFactor)) else got == expected):
                 print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")

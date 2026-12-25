@@ -33,6 +33,8 @@
 //   mgcd R O n a b                              their GCD so (Z, Q or a prime)
 //   mgb R O n f1;f2;…                           the reduced Gröbner basis of the polynomials (Q or a prime), its
 //                                               elements so, separated by ` ; ` (`none` for the zero ideal)
+//   mfactor R O n a                             the factorisation over R (Z or Q): the unit, then each irreducible
+//                                               factor so with ^multiplicity, separated by ` ; `
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
 //                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
@@ -447,6 +449,26 @@ namespace {
   }
 
   template <class Ring>
+  std::string mfactor_op(const Ring&                     ring,
+                         const std::vector<std::string>& f)
+  {
+    algebraical::monomial_order order {algebraical::monomial_order::lex};
+    if (f.at(2) == "grlex") {
+      order = algebraical::monomial_order::grlex;
+    }
+    else if (f.at(2) == "grevlex") {
+      order = algebraical::monomial_order::grevlex;
+    }
+    using R = typename Ring::type;
+    const algebraical::mpolynomial_factorization<R> result {factor(parse_mpoly(ring, std::stoul(f.at(3)), order, f.at(4)))};
+    std::string                                     out    {Ring::print(result.unit)};
+    for (const algebraical::mpolynomial_factor<R>& g : result.factors) {
+      out += " ; " + mpoly_text<R, Ring>(g.factor) + "^" + std::to_string(g.multiplicity);
+    }
+    return out;
+  }
+
+  template <class Ring>
   std::string groebner_op(const Ring&                     ring,
                           const std::vector<std::string>& f)
   {
@@ -476,6 +498,12 @@ namespace {
     }
     if (f.at(0) == "calg") {
       return complex_algebraic_op(f);
+    }
+    if (f.at(0) == "mfactor") {
+      if (f.at(1) == "Q") {
+        return mfactor_op(rationals {}, f);
+      }
+      return mfactor_op(integers {}, f);
     }
     if (f.at(0) == "mgb") {
       if (f.at(1) == "Q") {

@@ -378,6 +378,30 @@ order. A reduction step `p − c·x^m·g` is one merge, since multiplying by a m
 algebra modulo primes) are the next step. Cyclic-5 over Q in grevlex: 13 ms against SymPy's 0.35 s (the same 20
 elements, 232 terms); Katsura-5: 69 ms against 0.84 s; cyclic-6 and Katsura-6 modulo 32003: 0.29 s and 0.25 s.
 
+The factorisation of a multivariate polynomial over Z (`poly/multivariate_factor.hpp`; over Q through Z) first
+takes out the content, the variables that divide, then in a main variable `x` the content (factored recursively)
+and the square-free parts (Yun's algorithm, by multivariate GCDs). The main variable is that whose leading
+coefficient has the least total degree, since the lifting imposes it on every factor: that choice alone made random
+products in three to five variables up to three times faster. A square-free part in `x` alone is factored as a univariate polynomial.
+Otherwise a point of the other variables is chosen (the origin first, then values in a range that widens) where
+the leading coefficient does not vanish and the image `f(x, a)` stays square-free; of three such points the one whose
+image has the fewest factors over Z is kept, at once when it is irreducible, which proves `f` irreducible. The image's
+factors are lifted by Wang's method modulo one prime `P`, above twice Mahler's bound `2^(Σ deg) |lc·f|_1` on the
+factors of `lc·f` and above `|lc · disc|` of the image (so that the images stay coprime, with no test to fail): `F =
+lc^(r−1) f`, each factor's leading coefficient replaced by `lc` evaluated at the variables not lifted yet, one
+variable at a time, each Taylor coefficient of the error a multivariate Diophantine equation solved recursively
+(Geddes, Czapor and Labahn's MultivariateDiophant), down to `σ_i = lc^(1−r) (ŝ_i c mod ĝ_i)` in `x` alone; a
+variable's lifting stops once the error vanishes, so that a true factorisation costs the factors' support, not
+the bound's. The Taylor coefficients come from the binomial sums `Σ_j C(j, k) a^(j−k) e_j` (the shift they replaced
+took three quarters of the time), the cofactors of each level once per variable. The factors lifted are read in
+`(−P/2, P/2]` and made primitive in `x`; when they multiply back to `f` they are the factorisation. When they do not
+(the image split further than `f`, or the prime was too small), the image's factors are lifted again, monic, as
+power series in the shifted variables truncated past the degree any factor of `lc·f` reaches, and Zassenhaus's
+recombination tries their subsets by increasing size, each product times `lc` shifted back, made primitive and kept
+when it divides. Wang's precomputation of the factors' leading coefficients (from the factors of `lc` and their
+values at the point) would spare `lc^(r−1)`; it is the next step. Random products of three or four factors in three
+to five variables: 1.0 to 5.2 times SymPy's speed, and 8 to 28 times in two variables of degree 24.
+
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
 an irrational root never sits at a dyadic end, so the polynomial's sign there is never 0. The roots of a polynomial
@@ -627,7 +651,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
    algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, complex roots by Aberth's
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
-   GCD and Buchberger's Gröbner bases. After those: multivariate factorisation, and F4.
+   GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z and Q by Wang's lifting. After those:
+   Wang's leading coefficients, the multivariate factorisation over GF(p), and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass
