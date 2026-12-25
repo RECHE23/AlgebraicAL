@@ -24,7 +24,7 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   immediate; `roots`, `i()`, `from_index`, the four operations, `conj`, `pow`, `real()` and `imaginary()` as
   `real_algebraic`, `to_ball`, `to_string`, and the embedding of a `real_algebraic`. Python:
   `algebraic.ComplexAlgebraic` (mixing with `int`, `Fraction`, `complex` and `RealAlgebraic`). The fuzzer checks the
-  operations against SymPy's roots.
+  operations against mpmath's roots at 130 digits, and the minimal polynomials' irreducibility with SymPy.
 
 ### Fixed
 
