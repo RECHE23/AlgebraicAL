@@ -358,7 +358,10 @@ down, where unlucky primes are easy to build, and drive each failure modulo 5, w
 point and `y⁵` equals `y`. Past the primes
 (never at `2^62`) the heuristic GCD of Char, Geddes and Gonnet answers (the last variable at a large integer `ξ`, the
 values' GCD read back from balanced digits in base `ξ`), then the primitive polynomial remainder sequence. Over Q the
-GCD is the integer multiples' made monic, over `Z/pZ` the remainder sequence's. Two products `f·u`, `f·w` of 3 060
+GCD is the integer multiples' made monic. Over `Z/pZ`, for a prime between 1010 and `2^62`, Zippel's method runs with
+that one prime: contents out, `γ` the leading coefficients' GCD, the image's primitive part kept if it divides both,
+four draws of points before the remainder sequence, which alone serves the other moduli (two polynomials in three
+variables of degree 13 modulo 65 537 that it took 132 s over: 1 ms). Two products `f·u`, `f·w` of 3 060
 terms in four variables, `f` of degree 8: 0.20 s against SymPy's 2.4 s (the heuristic GCD alone, 0.62 s); two sparse
 products of 12 terms in six variables of degree up to 55: 2 ms against SymPy's 8.5 s (the heuristic alone, 4.8 s,
 its integers growing with each variable evaluated).

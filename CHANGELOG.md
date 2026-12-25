@@ -65,6 +65,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `real_roots`, `complex_roots` and the multivariate `gcd`: each takes a `stop_flag` (null by default) polled between
   units of work, and the Python binding runs them past a size test on a thread of its own, as `ntheory.factor` does.
   The multivariate division and GCD now always release the GIL.
+- **Multivariate GCD modulo a prime**: it ran the primitive remainder sequence, whose coefficients in the other
+  variables swell; two polynomials in three variables of degree 13 modulo 65 537 took 132 s. For a prime between 1010
+  and `2^62` it now runs Zippel's sparse method with that prime (1 ms there), checked by division, with the remainder
+  sequence after four failed draws and for every other modulus.
 
 ## 2026.12.14 — 2026-12-24
 

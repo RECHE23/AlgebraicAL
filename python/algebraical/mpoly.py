@@ -106,7 +106,8 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     """Return the greatest common divisor of ``a`` and ``b``; ``{}`` when both are zero.
 
     Over the integers its leading coefficient (in lexicographic order) is positive and its content the GCD of the
-    contents (Zippel's sparse modular method); over the rationals and modulo a prime it is monic.
+    contents (Zippel's sparse modular method); over the rationals and modulo a prime it is monic (Zippel's method too,
+    for a prime between 1010 and 2**62).
 
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime and a

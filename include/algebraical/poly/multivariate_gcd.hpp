@@ -9,12 +9,14 @@
  *        a time: the first image gives its monomials, and every later one is a small linear system (transposed
  *        Vandermonde) at powers of one point; the primes then combine by the Chinese remainder theorem, and the
  *        result is kept only if it divides both. Past the primes the heuristic GCD of Char, Geddes and Gonnet, then
- *        the primitive polynomial remainder sequence.
+ *        the primitive polynomial remainder sequence. Over a prime field of word size the same method with that one
+ *        prime, the remainder sequence when it fails four draws; over other moduli the remainder sequence.
  */
 #ifndef ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
 #define ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
 
 #include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -325,6 +327,10 @@ namespace algebraical {
 
     //! \brief The draws of an evaluation point the modular GCD makes before it gives the prime up.
     inline constexpr int point_tries {16};
+
+    //! \brief The draws of points \ref algebraical::detail::prime_field_gcd "prime_field_gcd" makes before the
+    //!        primitive remainder sequence.
+    inline constexpr int field_gcd_tries {4};
 
     //! \brief The methods the GCD over the integers tries, in turn, before the primitive remainder sequence.
     struct gcd_strategy
@@ -1068,6 +1074,123 @@ namespace algebraical {
       }
       return mpolynomial<R>::from_terms(p.variables(), terms, p.context(), p.order());
     }
+
+    //! \brief The bounds of the primes for which \ref prime_field_gcd runs: above that of the points' supply (a
+    //!        thousand points or more), below `2^62` (the word arithmetic's).
+    //! \param[in] p The modulus. \return Whether it is in range; its primality is checked apart.
+    [[nodiscard]] constexpr bool word_field(const integer& p)
+    {
+      return p > integer {modular_floor} && p < integer {word_prime_start};
+    }
+
+    //! \brief A polynomial over a word prime field as a word polynomial. \param[in] f The polynomial.
+    //! \param[in] p The prime, its modulus. \return The image, in `f`'s order.
+    [[nodiscard]] constexpr word_mpoly word_image(const mpolynomial<zmod>& f,
+                                                  limb                     p)
+    {
+      word_mpoly out {f.variables()};
+      for (std::size_t k {0}; k < f.term_count(); ++k) {
+        out.push(f.exponents(k), word_residue(f.coefficient(k).value(), p));
+      }
+      return out;
+    }
+
+    //! \brief A word polynomial as one over the prime field. \param[in] f The polynomial. \param[in] modulus The
+    //! prime. \param[in] order The monomial order. \return It.
+    [[nodiscard]] constexpr mpolynomial<zmod> field_polynomial(const word_mpoly&     f,
+                                                               const integer&        modulus,
+                                                               const monomial_order& order)
+    {
+      std::vector<monomial_term<zmod>> terms;
+      for (std::size_t k {0}; k < f.size(); ++k) {
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(f.monomial(k).begin(), f.monomial(k).end()),
+                         .coefficient = zmod {integer {f.coefficients[k]}, modulus}});
+      }
+      return mpolynomial<zmod>::from_terms(f.n, terms, modulus, order);
+    }
+
+    [[nodiscard]] constexpr mpolynomial<zmod> prime_field_gcd(const mpolynomial<zmod>& a,
+                                                              const mpolynomial<zmod>& b,
+                                                              int                      tries,
+                                                              stop_flag                stop);
+
+    /*!
+     * \brief The content in one variable over a word prime field, by \ref prime_field_gcd, stopping at 1.
+     * \param[in] p The polynomial, nonzero. \param[in] v The variable. \param[in] tries,stop As for
+     *            \ref prime_field_gcd. \return The content, monic.
+     */
+    [[nodiscard]] constexpr mpolynomial<zmod> field_content_in(const mpolynomial<zmod>& p,
+                                                               std::size_t              v,
+                                                               int                      tries,
+                                                               stop_flag                stop)
+    {
+      const std::vector<mpolynomial<zmod>> c   {nonzero_coefficients_in(p, v)};
+      mpolynomial<zmod>                    out {gcd_normal(c.front())};
+      for (std::size_t k {1}; k < c.size() && !out.is_constant(); ++k) {
+        out = prime_field_gcd(out, c[k], tries, stop);
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The GCD over a prime field of word size by Zippel's method, as over the integers with one prime: the
+     *        contents in the first variable `x_v` that occurs taken out (their GCD a factor of the answer), `γ` the
+     *        GCD of the leading coefficients in `x_v`, then \ref zippel_gcd; its primitive part in `x_v` is the GCD
+     *        when it divides both, the points being drawn again otherwise, up to `tries` times, before the primitive
+     *        remainder sequence. An image of degree 0 in `x_v` proves the primitive parts coprime: no evaluation
+     *        lowers the degree of a GCD whose leading coefficients stay nonzero.
+     * \param[in] a,b The polynomials, nonzero, their modulus a prime for which \ref word_field holds.
+     * \param[in] tries The number of draws. \param[in] stop Polled at each point and remainder step.
+     * \return The GCD, monic.
+     */
+    [[nodiscard]] constexpr mpolynomial<zmod> prime_field_gcd(const mpolynomial<zmod>& a,
+                                                              const mpolynomial<zmod>& b,
+                                                              int                      tries,
+                                                              stop_flag                stop)
+    {
+      const std::size_t v {main_variable(a, b)};
+      if (v == a.variables()) {
+        return constant_gcd(a, b);
+      }
+      const mpolynomial<zmod> ca {field_content_in(a, v, tries, stop)};
+      const mpolynomial<zmod> cb {field_content_in(b, v, tries, stop)};
+      mpolynomial<zmod>       c  {prime_field_gcd(ca, cb, tries, stop)};
+      const mpolynomial<zmod> f  {exact_quotient(a, ca)};
+      const mpolynomial<zmod> g  {exact_quotient(b, cb)};
+      if (f.degree(v) == 0 || g.degree(v) == 0) {
+        return c; // the primitive part free of x_v is a unit
+      }
+      const mpolynomial<zmod>  gamma {prime_field_gcd(nonzero_coefficients_in(f, v).back(), nonzero_coefficients_in(g, v).back(),
+                                                      tries, stop)};
+      std::vector<std::size_t> params;
+      for (std::size_t w {0}; w < a.variables(); ++w) {
+        if (w != v && (f.degree(w) > 0 || g.degree(w) > 0)) {
+          params.push_back(w);
+        }
+      }
+      const integer&                   p       {a.context()};
+      const limb                       prime   {p.to<limb>()};
+      const ntheory::detail::modulus64 modulus {prime};
+      const word_mpoly                 fp      {word_image(f, prime)};
+      const word_mpoly                 gp      {word_image(g, prime)};
+      const word_mpoly                 lead    {word_image(gamma, prime)};
+      point_source                     points  {};
+      for (int attempt {0}; attempt < tries; ++attempt) {
+        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, lead, v, params, points, modulus, stop)};
+        if (image.has_value()) {
+          if (image->degree(v) == 0) {
+            return c;
+          }
+          const mpolynomial<zmod>                       scaled {field_polynomial(*image, p, a.order())};
+          const mpolynomial<zmod>                       h      {exact_quotient(scaled, field_content_in(scaled, v, tries, stop))};
+          const std::array<const mpolynomial<zmod>*, 2> both   {&f, &g};
+          if (std::ranges::all_of(both, [&h](const mpolynomial<zmod>* q) { return divide_if_exact(*q, h).has_value(); })) {
+            return gcd_normal(c * h);
+          }
+        }
+      }
+      return gcd_normal(c * prs_gcd(f, g, stop));
+    }
   } // namespace detail
 
   /*!
@@ -1077,7 +1200,8 @@ namespace algebraical {
    *        exponent) come out first, so that the cost follows the spread of the exponents and not their size. Then,
    *        over the integers Zippel's sparse modular method,
    *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
-   *        multiples; over a prime field the primitive remainder sequence.
+   *        multiples; over a prime field between 1010 and `2^62` Zippel's method with that prime (\ref
+   *        detail::prime_field_gcd), otherwise the primitive remainder sequence.
    * \param[in] a,b The polynomials, of the same ring, variables and order.
    * \param[in] stop A flag that stops the computation, polled at each prime, evaluation point and remainder step;
    *            none by default.
@@ -1143,6 +1267,11 @@ namespace algebraical {
       return detail::gcd_normal(out);
     }
     else {
+      if constexpr (std::same_as<R, zmod>) {
+        if (!a.is_zero() && !b.is_zero() && detail::word_field(a.context()) && ntheory::is_prime(a.context())) {
+          return detail::prime_field_gcd(a, b, detail::field_gcd_tries, stop);
+        }
+      }
       return detail::prs_gcd(a, b, stop);
     }
   }

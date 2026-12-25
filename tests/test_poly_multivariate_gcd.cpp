@@ -1,7 +1,8 @@
 // Exact division and GCDs of sparse multivariate polynomials: quotients checked by products, inexact divisions by
 // a monomial or a coefficient, the content and primitive part, GCDs over the integers (heuristic, the heuristic's
-// failures, the primitive remainder sequence alone), the rationals and a prime field, checked against known
-// factors and by the coprimality of the cofactors, and the errors.
+// failures, the primitive remainder sequence alone), the rationals and prime fields (small, by the remainder sequence;
+// of word size, by Zippel's method, its failed draws and its fallback), checked against known factors and by the
+// coprimality of the cofactors, and the errors.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -187,6 +188,8 @@ TEST(poly_multivariate_gcd)
     check_gcds(ring3<integer> {.context  = {}, .order = order}, small);
     check_gcds(ring3<rational> {.context = {}, .order = order}, q_gcd);
     check_gcds(ring3<zmod> {.context     = integer {7}, .order = order}, f_gcd);
+    check_gcds(ring3<zmod> {.context     = integer {1019}, .order = order}, f_gcd);
+    check_gcds(ring3<zmod> {.context     = integer {65537}, .order = order}, f_gcd);
   }
   // Over Z the content is the GCD of the contents, the leading coefficient positive; over a field monic.
   const ring3<integer> r {.context = {}, .order = monomial_order::lex};
@@ -267,6 +270,77 @@ TEST(poly_multivariate_gcd_high_degrees)
   const P top {P::from_integers(1, {{.exponents = {(std::uint64_t {1} << 63U) - 1}, .coefficient = integer {1}}})};
   EXPECT_THROWS(static_cast<void>(top.coefficients_in(0)), std::length_error);
   EXPECT(P {1}.coefficients_in(0).empty());
+}
+
+TEST(poly_multivariate_gcd_prime_field)
+{
+  namespace d = algebraical::detail;
+  using F     = mpolynomial<zmod>;
+  using T     = algebraical::monomial_term<integer>;
+  // The primitive remainder sequence took two minutes over these; Zippel's method answers at once.
+  const integer        p65537 {65537};
+  const std::vector<T> slow_a {{.exponents = {7, 0, 6}, .coefficient = integer {33249}},
+    {.exponents = {6, 0, 6}, .coefficient = integer {12248}},
+    {.exponents = {6, 1, 0}, .coefficient = integer {34643}},
+    {.exponents = {5, 1, 0}, .coefficient = integer {56374}},
+    {.exponents = {2, 0, 4}, .coefficient = integer {18169}},
+    {.exponents = {1, 3, 2}, .coefficient = integer {35688}},
+    {.exponents = {1, 0, 4}, .coefficient = integer {10304}},
+    {.exponents = {0, 3, 2}, .coefficient = integer {25044}}};
+  const std::vector<T> slow_b {{.exponents = {6, 0, 5}, .coefficient = integer {59911}},
+    {.exponents = {5, 0, 5}, .coefficient = integer {283}},
+    {.exponents = {3, 3, 4}, .coefficient = integer {34456}},
+    {.exponents = {2, 3, 4}, .coefficient = integer {13690}},
+    {.exponents = {4, 1, 0}, .coefficient = integer {55966}},
+    {.exponents = {3, 1, 0}, .coefficient = integer {61487}},
+    {.exponents = {1, 3, 0}, .coefficient = integer {50451}},
+    {.exponents = {0, 3, 0}, .coefficient = integer {11406}}};
+  const F              sa     {F::from_integers(3, slow_a, p65537, monomial_order::grlex)};
+  const F              sb     {F::from_integers(3, slow_b, p65537, monomial_order::grlex)};
+  const F              root   {F::variable(0, 3, p65537, monomial_order::grlex) +
+                               F::constant(zmod {integer {63312}, p65537}, 3, monomial_order::grlex)};
+  EXPECT(gcd(sa, sb) == root);
+  // A draw whose skeleton misses terms, either way round: the candidate fails to divide, and the next draw answers
+  // (modulo 1019).
+  const integer        p1019  {1019};
+  const std::vector<T> miss_a {{.exponents = {2, 2, 2}, .coefficient = integer {938}},
+    {.exponents = {2, 0, 1}, .coefficient = integer {270}},
+    {.exponents = {1, 3, 4}, .coefficient = integer {58}},
+    {.exponents = {1, 1, 3}, .coefficient = integer {486}},
+    {.exponents = {1, 1, 0}, .coefficient = integer {679}},
+    {.exponents = {0, 2, 2}, .coefficient = integer {407}}};
+  const std::vector<T> miss_b {{.exponents = {2, 2, 4}, .coefficient = integer {440}},
+    {.exponents = {2, 0, 3}, .coefficient = integer {911}},
+    {.exponents = {1, 1, 2}, .coefficient = integer {136}}};
+  const F              ma     {F::from_integers(3, miss_a, p1019)};
+  const F              mb     {F::from_integers(3, miss_b, p1019)};
+  EXPECT(d::prime_field_gcd(ma, mb, d::field_gcd_tries, nullptr) == d::prs_gcd(ma, mb, nullptr));
+  EXPECT(d::prime_field_gcd(mb, ma, d::field_gcd_tries, nullptr) == d::prs_gcd(mb, ma, nullptr));
+  // A draw at which Zippel's method finds no image (modulo 1013, two variables).
+  const integer        p1013  {1013};
+  const std::vector<T> none_a {{.exponents = {2, 4}, .coefficient = integer {50}},
+    {.exponents = {2, 3}, .coefficient = integer {505}},
+    {.exponents = {0, 5}, .coefficient = integer {890}},
+    {.exponents = {0, 4}, .coefficient = integer {885}},
+    {.exponents = {0, 3}, .coefficient = integer {94}},
+    {.exponents = {0, 2}, .coefficient = integer {139}}};
+  const std::vector<T> none_b {{.exponents = {1, 3}, .coefficient = integer {727}},
+    {.exponents = {1, 2}, .coefficient = integer {353}},
+    {.exponents = {0, 3}, .coefficient = integer {960}},
+    {.exponents = {0, 2}, .coefficient = integer {545}},
+    {.exponents = {0, 1}, .coefficient = integer {467}}};
+  const F              na     {F::from_integers(2, none_a, p1013)};
+  const F              nb     {F::from_integers(2, none_b, p1013)};
+  EXPECT(d::prime_field_gcd(na, nb, d::field_gcd_tries, nullptr) == d::prs_gcd(na, nb, nullptr));
+  // No draw at all: the remainder sequence.
+  EXPECT(d::prime_field_gcd(ma, mb, 0, nullptr) == d::prs_gcd(ma, mb, nullptr));
+  // Outside the word primes the remainder sequence answers: a composite modulus, a prime past 2^62.
+  for (const integer& m : {integer {1027}, algebraical::ntheory::next_prime(integer {algebraical::detail::word_prime_start})}) {
+    const ring3<zmod> r {.context = m, .order = monomial_order::lex};
+    const F           a {(r.x(0) + r.c(1)) * (r.x(1) + r.c(1))};
+    const F           b {(r.x(0) + r.c(1)) * (r.x(1) + r.c(2))};
+    EXPECT(gcd(a, b) == r.x(0) + r.c(1));
+  }
 }
 
 TEST(poly_multivariate_modular_gcd)
