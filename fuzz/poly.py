@@ -1057,7 +1057,7 @@ def main():
             print(run.stderr[-2000:])
             return 1
         for k, ((line, expected), got) in enumerate(zip(cases, answers)):
-            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, ComplexRoots, Algebraic)) else got == expected):
+            if not (expected.matches(got) if isinstance(expected, (Bezout, RealRoots, ComplexRoots, Algebraic, ComplexAlgebraic)) else got == expected):
                 print(f"fuzz/poly.py: DISAGREEMENT (seed {args.seed}, case {done + k})")
                 print(f"  case:     {line[:4000]}")
                 print(f"  expected: {str(expected)[:4000]}")
