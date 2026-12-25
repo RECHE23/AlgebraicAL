@@ -207,7 +207,8 @@ In `algebraical`:
   `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s); cyclic-5's Gröbner basis over Q 13 ms (SymPy 0.35 s).
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
-  operations (by resultants), and conversions to a ball, a `double` and text.
+  operations (by resultants), integer and rational powers, real `n`-th roots, and conversions to a ball, a `double`
+  and text.
 
 ```cpp
 using ipoly = algebraical::polynomial<algebraical::integer>;
@@ -338,11 +339,13 @@ third = Ball(Fraction(1, 3), precision=64)
 `algebraical.algebraic` holds `RealAlgebraic`, exact real algebraic numbers:
 
 ```python
+from fractions import Fraction
 from algebraical.algebraic import RealAlgebraic
 
 two, three = RealAlgebraic.roots([-2, 0, 1])[1], RealAlgebraic.roots([-3, 0, 1])[1]   # √2, √3
 (two + three).minimal_polynomial              # [1, 0, -10, 0, 1]
 (two + three) * (three - two) == 1            # True
+(RealAlgebraic(2) ** Fraction(1, 3)).minimal_polynomial   # [-2, 0, 0, 1], ∛2
 ```
 
 `factor`, `is_prime` on large numbers, polynomial factorisations and the other long computations run without the

@@ -1996,6 +1996,13 @@ namespace {
                                                           if (name == "div") {
                                                             return a / b;
                                                           }
+                                                          // The exponent and the degree cross as integers.
+                                                          if (name == "pow") {
+                                                            return pow(a, b.to_rational().numerator().to<std::int64_t>());
+                                                          }
+                                                          if (name == "root") {
+                                                            return root(a, b.to_rational().numerator().to<std::uint64_t>());
+                                                          }
                                                           throw std::invalid_argument {"algebraic: unknown operation " +
                                                                                        name};
                                                         }));

@@ -15,6 +15,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   (20 elements) in 13 ms, SymPy 0.35 s; Katsura-5 69 ms, SymPy 0.84 s; cyclic-6 modulo 32003 0.29 s. The reduction
   steps are members of `mpolynomial`: `subtract_multiple` (`p − c·x^m·g` by one merge) and `take_leading`. Python:
   `mpoly.groebner` and `mpoly.reduce`. The fuzzer checks bases against SymPy's.
+- **Powers and roots of real algebraic numbers**: `pow(x, k)` for an integer `k` (`y^k mod f`, a constant for a
+  rational power, else the square-free part of `res_y(f(y), D·t − R(y))`, no factorisation), `root(x, n)` the real
+  `n`-th root (a root of `f(y^n)`), and `pow(x, p/q)`. `(2^(1/5) + 3^(1/3))^7`, of degree 15, in 1 ms. Python:
+  `RealAlgebraic.__pow__` (an `int` or a `Fraction`) and `RealAlgebraic.root`. The fuzzer checks both against SymPy.
 
 ### Fixed
 

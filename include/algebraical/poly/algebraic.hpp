@@ -2,7 +2,7 @@
  * \file algebraical/poly/algebraic.hpp
  * \brief Real algebraic numbers, exact: \ref algebraical::real_algebraic, a rational or an irrational root of an
  *        irreducible integer polynomial held by an isolating interval; the real roots of a polynomial as such
- *        numbers, their exact comparison, and their arithmetic by resultants.
+ *        numbers, their exact comparison, their arithmetic by resultants, their powers and their real roots.
  */
 #ifndef ALGEBRAICAL_POLY_ALGEBRAIC_HPP
 #define ALGEBRAICAL_POLY_ALGEBRAIC_HPP
@@ -17,11 +17,13 @@
 #include <utility>
 #include <vector>
 
+#include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
 #include "../real/ball.hpp"
 #include "factor.hpp"
 #include "functions.hpp"
+#include "modular.hpp"
 #include "polynomial.hpp"
 #include "real_roots.hpp"
 #include "roots.hpp"
@@ -101,6 +103,57 @@ namespace algebraical {
         values.push_back(resultant(f, polynomial<integer> {std::move(scaled)}));
       }
       return interpolate(values);
+    }
+
+    /*!
+     * \brief `y^k mod f` over the rationals, by repeated squaring: the coordinates of `α^k` on `1, α, …, α^(n−1)`
+     *        for a root `α` of `f`.
+     * \param[in] f The polynomial, of degree at least 2. \param[in] k The power. \return The remainder.
+     */
+    [[nodiscard]] constexpr polynomial<rational> power_residue(const polynomial<rational>& f,
+                                                               std::uint64_t               k)
+    {
+      polynomial<rational> out  {rational {1}};
+      polynomial<rational> base {rational {}, rational {1}};
+      for (std::uint64_t e {k}; e != 0; e >>= 1U) {
+        if ((e & 1U) != 0) {
+          out = div_rem(out * base, f).remainder;
+        }
+        base = div_rem(base * base, f).remainder;
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The minimal polynomial of `α^k` for a root `α` of an irreducible `f` of degree `n`, when `r(y) = y^k mod f`
+     *        is not a constant: with `r = R / D`, `R` an integer polynomial, the values `res_y(f(y), D·t − R(y))` at
+     *        `t = 0, …, n` interpolate `lc(f)^deg R · D^n · ∏ (x − α_i^k)`, the characteristic polynomial of `α^k`
+     *        over `Q(α)`, a power of its minimal polynomial: its square-free part.
+     * \param[in] f The polynomial. \param[in] r `y^k mod f`, of degree at least 1.
+     * \return The minimal polynomial, primitive, its leading coefficient positive.
+     */
+    [[nodiscard]] constexpr polynomial<integer> power_polynomial(const polynomial<integer>&  f,
+                                                                 const polynomial<rational>& r)
+    {
+      integer scale {1};
+      for (const rational& c : r.coefficients()) {
+        scale = lcm(scale, c.denominator());
+      }
+      std::vector<integer> lowered;
+      lowered.reserve(r.coefficients().size());
+      for (const rational& c : r.coefficients()) {
+        lowered.push_back(-(c.numerator() * (scale / c.denominator())));
+      }
+      const auto           count {static_cast<std::size_t>(f.degree()) + 1};
+      std::vector<integer> values;
+      values.reserve(count);
+      for (std::size_t t {0}; t < count; ++t) {
+        std::vector<integer> h {lowered};
+        h[0] += scale * integer {static_cast<std::uint64_t>(t)};
+        values.push_back(resultant(f, polynomial<integer> {std::move(h)}));
+      }
+      const polynomial<integer> p {interpolate(values)};
+      return positive_leading(*divide_if_exact(p, gcd(p, derivative(p))));
     }
 
     //! \brief An integer polynomial over the rationals. \param[in] p The polynomial. \return It.
@@ -203,15 +256,41 @@ namespace algebraical {
     //! \brief The operations whose result \ref select looks for (a shift is a sum, a scaling a product).
     enum class operation : std::uint8_t
     {
-      sum,       //!< `x + y`.
-      product,   //!< `x · y`.
-      reciprocal //!< `1 / x`.
+      sum,        //!< `x + y`.
+      product,    //!< `x · y`.
+      reciprocal, //!< `1 / x`.
+      power       //!< `x^y`, `y` a natural number.
     };
 
+    //! \brief A rational to a natural power. \param[in] x The rational. \param[in] k The power. \return `x^k`.
+    [[nodiscard]] static constexpr rational power_of(const rational& x,
+                                                     std::uint64_t   k)
+    {
+      return rational {pow(x.numerator(), k), pow(x.denominator(), k)};
+    }
+
     /*!
-     * \brief An open interval holding `x + y`, `x · y` or `1 / x`, from the operands' intervals (a rational's a point):
-     *        the sum of the ends, the extreme products of the ends, or the reciprocals of the ends once `x`'s interval
-     *        excludes 0.
+     * \brief The least closed interval holding `t^k` for every `t` in `[low, high]`, an interval that does not hold 0
+     *        inside (a point, or a cell `[c·2^e, (c + 1)·2^e]` of the dyadic grid): the powers of the ends, in their
+     *        order, which an even `k` reverses below 0.
+     * \param[in] low,high The interval. \param[in] k The power. \return The interval of the powers.
+     */
+    [[nodiscard]] static constexpr std::pair<rational, rational> power_hull(const rational& low,
+                                                                            const rational& high,
+                                                                            std::uint64_t   k)
+    {
+      rational a {power_of(low, k)};
+      rational b {power_of(high, k)};
+      if ((k & 1U) != 0 || low.sign() >= 0) {
+        return {std::move(a), std::move(b)};
+      }
+      return {std::move(b), std::move(a)};
+    }
+
+    /*!
+     * \brief An open interval holding `x + y`, `x · y`, `1 / x` or `x^y`, from the operands' intervals (a rational's a
+     *        point): the sum of the ends, the extreme products of the ends, the reciprocals of the ends once `x`'s
+     *        interval excludes 0, or \ref power_hull (`x` irrational, so strictly inside it).
      * \param[in] op The operation. \param[in,out] x The first operand, refined for a reciprocal until its interval
      *        excludes 0. \param[in] y The second operand (not read for a reciprocal). \return The interval.
      */
@@ -221,6 +300,9 @@ namespace algebraical {
     {
       if (op == operation::sum) {
         return {x.lower() + y.lower(), x.upper() + y.upper()};
+      }
+      if (op == operation::power) {
+        return power_hull(x.lower(), x.upper(), y.value_.numerator().to<std::uint64_t>());
       }
       if (op == operation::reciprocal) {
         while (x.lower().sign() * x.upper().sign() <= 0) {
@@ -298,6 +380,80 @@ namespace algebraical {
       }
       return select(candidates(detail::substitute(x.minimal_, rational {1} / r, rational {})), operation::product, x,
                     real_algebraic {r});
+    }
+
+    //! \brief The lower end of a candidate's interval, its value when rational. \param[in] c The candidate.
+    //! \return It.
+    [[nodiscard]] static constexpr rational lower_of(const candidate& c)
+    {
+      if (c.point) {
+        return c.value;
+      }
+      return detail::lower_end(c.root);
+    }
+
+    //! \brief The upper end of a candidate's interval, its value when rational. \param[in] c The candidate.
+    //! \return It.
+    [[nodiscard]] static constexpr rational upper_of(const candidate& c)
+    {
+      if (c.point) {
+        return c.value;
+      }
+      return detail::upper_end(c.root);
+    }
+
+    /*!
+     * \brief `x^k` for a natural `k`: a rational's power; for an irrational, the constant `y^k mod f` when it is
+     *        one, else the root of \ref detail::power_polynomial that the interval's powers meet alone.
+     * \param[in] x The number. \param[in] k The power. \return `x^k`, with `0^0 = 1`.
+     */
+    [[nodiscard]] static constexpr real_algebraic power(const real_algebraic& x,
+                                                        std::uint64_t         k)
+    {
+      if (x.is_rational()) {
+        return real_algebraic {power_of(x.value_, k)};
+      }
+      const polynomial<rational> r {detail::power_residue(detail::over_rationals(x.minimal_), k)};
+      if (r.degree() == 0) {
+        return real_algebraic {r.coefficient(0)};
+      }
+      return select(candidates(detail::power_polynomial(x.minimal_, r)), operation::power, x, real_algebraic {k});
+    }
+
+    /*!
+     * \brief The real `n`-th root of `x` among the real roots of `f(y^n)`: those whose intervals' `n`-th powers miss
+     *        `x`'s interval are dropped (and, for an even `n`, those not positive), the rest and `x` refined until one
+     *        is left (`t ↦ t^n` is one-to-one on the reals for an odd `n`, on the positive reals for an even one).
+     *        Only an irrational `x` leaves more than one: for a rational `p / q`, `q·y^n − p` has one real root, or two
+     *        opposite ones of which the negative goes; and then no candidate is rational (`β^n` would be a rational
+     *        root of `x`'s minimal polynomial), so all are refined.
+     * \param[in] pool The candidates. \param[in] x The number, nonzero, positive for an even `n`.
+     * \param[in] n The degree. \return The root.
+     */
+    [[nodiscard]] static constexpr real_algebraic root_select(std::vector<candidate> pool,
+                                                              real_algebraic         x,
+                                                              std::uint64_t          n)
+    {
+      const bool even {(n & 1U) == 0};
+      const auto keep = [&] {
+                          std::erase_if(pool, [&](const candidate& c) {
+                                          const rational high {upper_of(c)};
+                                          if (even && !(rational {} < high)) {
+                                            return true;
+                                          }
+                                          const std::pair<rational, rational> image {power_hull(lower_of(c), high, n)};
+                                          return image.second < x.lower() || x.upper() < image.first;
+                                        });
+                        };
+      keep();
+      while (pool.size() > 1) {
+        for (candidate& c : pool) {
+          detail::refine(c.factor.coefficients(), c.root);
+        }
+        x.refine();
+        keep();
+      }
+      return from(std::move(pool.at(0)));
     }
 
   public:
@@ -626,6 +782,65 @@ namespace algebraical {
         return scaled(a, b.value_);
       }
       return select(candidates_of_all(detail::product_polynomial(a.minimal_, b.minimal_)), operation::product, a, b);
+    }
+
+    /*!
+     * \brief An integer power. \param[in] x The base. \param[in] k The exponent; `0^0` is 1.
+     * \return `x^k`, by `y^|k| mod f` and a resultant (the reciprocal's for a negative `k`).
+     * \throws algebraical::division_by_zero when `x` is zero and `k` negative.
+     */
+    [[nodiscard]] friend constexpr real_algebraic pow(const real_algebraic& x,
+                                                      std::int64_t          k)
+    {
+      if (k < 0) {
+        return power(x.reciprocal(), 0U - static_cast<std::uint64_t>(k));
+      }
+      return power(x, static_cast<std::uint64_t>(k));
+    }
+
+    /*!
+     * \brief The real `n`-th root: for an odd `n` the one real root of `y^n = x`, for an even `n` the nonnegative
+     *        one; a root of `f(y^n)`, `f` the minimal polynomial, whose factors give the candidates.
+     * \param[in] x The number. \param[in] n The degree, at least 1. \return `x^(1/n)`.
+     * \throws std::domain_error when `n` is 0, or `n` even and `x` negative.
+     * \throws std::length_error when `f(y^n)` has more coefficients than a `std::vector` can hold.
+     */
+    [[nodiscard]] friend constexpr real_algebraic root(const real_algebraic& x,
+                                                       std::uint64_t         n)
+    {
+      if (n == 0) {
+        throw std::domain_error {"real_algebraic: a root of degree 0"};
+      }
+      const int s {x.sign()};
+      if ((n & 1U) == 0 && s < 0) {
+        throw std::domain_error {"real_algebraic: an even root of a negative number"};
+      }
+      if (s == 0) {
+        return real_algebraic {};
+      }
+      const polynomial<integer> f {x.minimal_polynomial()};
+      const auto                d {static_cast<std::uint64_t>(f.degree())};
+      std::vector<integer>      c;
+      if (n > (c.max_size() - 1) / d) {
+        throw std::length_error {"real_algebraic: a root of too high a degree"};
+      }
+      c.resize(static_cast<std::size_t>(d * n) + 1);
+      for (std::uint64_t i {0}; i <= d; ++i) {
+        c[static_cast<std::size_t>(i * n)] = f.coefficient(static_cast<std::size_t>(i));
+      }
+      return root_select(candidates_of_all(polynomial<integer> {std::move(c)}), x, n);
+    }
+
+    /*!
+     * \brief A rational power, `(x^(1/q))^p` for `e = p / q` in lowest terms.
+     * \param[in] x The base. \param[in] e The exponent. \return `x^e`.
+     * \throws std::domain_error when `q` is even and `x` negative. \throws algebraical::division_by_zero when `x`
+     *         is zero and `e` negative. \throws std::out_of_range when `p` or `q` does not fit 64 bits.
+     */
+    [[nodiscard]] friend constexpr real_algebraic pow(const real_algebraic& x,
+                                                      const rational&       e)
+    {
+      return pow(root(x, e.denominator().to<std::uint64_t>()), e.numerator().to<std::int64_t>());
     }
 
     //! \brief The quotient. \param[in] a,b The operands. \return `a / b`.

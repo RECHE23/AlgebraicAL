@@ -1,5 +1,5 @@
 """RealAlgebraic from Python: the roots of polynomials over Z and Q, exact arithmetic and comparisons (results rational
-and irrational, mixed with int and Fraction), the hash consistent with Fraction's, the conversions to Ball, float and
+and irrational, mixed with int and Fraction), integer and rational powers and real roots, the hash consistent with Fraction's, the conversions to Ball, float and
 text, and the errors."""
 import math
 from decimal import Decimal
@@ -50,6 +50,33 @@ class TestRealAlgebraic(unittest.TestCase):
             RealAlgebraic(0).reciprocal()
         with self.assertRaises(TypeError):
             two + [1]  # type: ignore[operator]
+
+    def test_powers_and_roots(self):
+        two = self.two
+        self.assertEqual(two ** 2, 2)
+        self.assertEqual((two ** 3).minimal_polynomial, [-8, 0, 1])
+        self.assertEqual(two ** -2, Fraction(1, 2))
+        self.assertEqual(((two + 1) ** 5).minimal_polynomial, [-1, -82, 1])
+        self.assertEqual(RealAlgebraic(2) ** Fraction(1, 2), two)
+        self.assertEqual(RealAlgebraic(8) ** Fraction(-2, 3), Fraction(1, 4))
+        cube = RealAlgebraic(-2) ** Fraction(1, 3)
+        self.assertEqual(cube.minimal_polynomial, [2, 0, 0, 1])
+        self.assertAlmostEqual(float(cube), -(2 ** (1 / 3)))
+        self.assertEqual(two.root(3).minimal_polynomial, [-2, 0, 0, 0, 0, 0, 1])
+        self.assertEqual((3 + 2 * two).root(2), two + 1)
+        self.assertEqual(RealAlgebraic(0).root(2), 0)
+        with self.assertRaises(ValueError):
+            (-two).root(2)
+        with self.assertRaises(ValueError):
+            two.root(0)
+        with self.assertRaises(TypeError):
+            two.root(2.0)  # type: ignore[arg-type]
+        with self.assertRaises(ZeroDivisionError):
+            RealAlgebraic(0) ** -1
+        with self.assertRaises(TypeError):
+            two ** 0.5  # type: ignore[operator]
+        with self.assertRaises(OverflowError):
+            two ** (2 ** 70)
 
     def test_comparisons_and_hashing(self):
         two, three = self.two, self.three

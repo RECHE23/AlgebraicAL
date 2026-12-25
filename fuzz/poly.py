@@ -388,12 +388,15 @@ class Algebraic:
     evaluated to 120 digits. A sum, difference, product or quotient must come with a primitive, irreducible minimal
     polynomial (positive leading coefficient) that has exactly one root in the returned ball (Sturm's count), and the
     ball must hold α O β to within 10^-100 of its magnitude; an order must agree with the values (equal only when the
-    operands are one root); a quotient by zero raises."""
+    operands are one root); a quotient by zero raises. For pow and root, b is the integer k and j unused: α^k (raising
+    for α = 0 and k < 0), or the real k-th root (raising for an even k and α < 0)."""
 
     def __init__(self, op, a, i, b, j):
         self.op, self.a, self.i, self.b, self.j = op, a, i, b, j
 
     def __str__(self):
+        if self.op in ("pow", "root"):
+            return f"root {self.i} of {self.a} {self.op} {self.b}"
         return f"root {self.i} of {self.a} {self.op} root {self.j} of {self.b}"
 
     @staticmethod
@@ -402,6 +405,15 @@ class Algebraic:
         return sympy.Poly(list(reversed(p)), x).sqf_part().real_roots()[k]
 
     def matches(self, got):
+        if self.op in ("pow", "root"):
+            va, k = self.root(self.a, self.i).evalf(120), self.b
+            if self.op == "pow":
+                if va == 0 and k < 0:
+                    return got == "error: domain"
+                return self.ball_holds(got, va ** k if k != 0 else sympy.Integer(1))
+            if k % 2 == 0 and va < 0:
+                return got == "error: domain"
+            return self.ball_holds(got, sympy.sign(va) * abs(va) ** sympy.Rational(1, k))
         alpha, beta = self.root(self.a, self.i), self.root(self.b, self.j)
         va, vb = alpha.evalf(120), beta.evalf(120)
         if self.op == "cmp":
@@ -411,6 +423,10 @@ class Algebraic:
         if self.op == "div" and vb == 0:
             return got == "error: domain"
         expected = {"add": va + vb, "sub": va - vb, "mul": va * vb, "div": va / vb if vb != 0 else 0}[self.op]
+        return self.ball_holds(got, expected)
+
+    @staticmethod
+    def ball_holds(got, expected):
         if " ; " not in got:
             return False
         poly_text, ball_text = got.split(" ; ")
@@ -444,8 +460,13 @@ def algebraic_poly(rng):
 
 
 def algebraic_case(rng):
-    op = rng.choice(["add", "sub", "mul", "div", "cmp"])
+    op = rng.choice(["add", "sub", "mul", "div", "cmp", "pow", "root"])
     a = algebraic_poly(rng)
+    if op in ("pow", "root"):
+        x = sympy.Symbol("x")
+        i = rng.randrange(len(sympy.Poly(list(reversed(a)), x).sqf_part().real_roots()))
+        k = rng.randrange(-6, 9) if op == "pow" else rng.randrange(1, 6)
+        return f"alg {op} {','.join(map(str, a))} {i} {k}", Algebraic(op, a, i, k, 0)
     b = a if rng.randrange(5) == 0 else algebraic_poly(rng)
     x = sympy.Symbol("x")
     count_a = len(sympy.Poly(list(reversed(a)), x).sqf_part().real_roots())

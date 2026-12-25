@@ -12,9 +12,11 @@ irrationals coming from resultants. A Python ``int``, ``Fraction`` or ``Decimal`
     (two + three) * (three - two) == 1        # True
     str(two * three)                          # '2.4494897427831781e0', √6
     (two * two).as_fraction()                 # Fraction(2, 1)
+    RealAlgebraic(2) ** Fraction(1, 3)        # ∛2, minimal polynomial [-2, 0, 0, 1]
+    (two + 1) ** 5                            # minimal polynomial [-1, -82, 1]
 
-A division by zero raises ``ZeroDivisionError``; ``as_fraction`` of an irrational and the roots of zero raise
-``ValueError``.
+A division by zero raises ``ZeroDivisionError`` (``0 ** -1`` too); ``as_fraction`` of an irrational, the roots of zero
+and an even root of a negative number raise ``ValueError``; an exponent or a degree past 64 bits ``OverflowError``.
 """
 import math
 from decimal import Decimal
@@ -190,6 +192,32 @@ class RealAlgebraic:
             ZeroDivisionError: ``x`` is zero.
         """
         return RealAlgebraic._of(_algebraical.algebraic_op("inv", self._value, None))
+
+    def root(self, n: int) -> "RealAlgebraic":
+        """Return the real ``n``-th root: the only one for an odd ``n``, the nonnegative one for an even ``n``.
+
+        Raises:
+            ValueError: ``n`` is not positive, or ``n`` is even and ``x`` negative.
+        """
+        if isinstance(n, bool) or not isinstance(n, int):
+            raise TypeError("RealAlgebraic.root: the degree must be an int")
+        if n < 1:
+            raise ValueError("RealAlgebraic.root: the degree must be positive")
+        return RealAlgebraic._of(_algebraical.algebraic_op("root", self._value, RealAlgebraic(n)._value))
+
+    def __pow__(self, exponent: Union[int, Rational]) -> "RealAlgebraic":
+        """Return ``x ** e`` for an integer or a rational ``e = p / q`` in lowest terms: ``(x^(1/q))^p``, the real
+        root of :meth:`root` to the power ``p``.
+
+        Raises:
+            ZeroDivisionError: ``x`` is zero and ``e`` negative.
+            ValueError: ``q`` is even and ``x`` negative.
+        """
+        if isinstance(exponent, bool) or not isinstance(exponent, (int, Rational)):
+            return NotImplemented
+        e = Fraction(exponent)
+        base = self if e.denominator == 1 else self.root(e.denominator)
+        return RealAlgebraic._of(_algebraical.algebraic_op("pow", base._value, RealAlgebraic(e.numerator)._value))
 
     def _binary(self, name: str, other: object, reflected: bool) -> Any:
         operand = self._operand(other)

@@ -4,6 +4,7 @@
 // by resultants (results rational or irrational, of degree 4 and 6), with rationals by substitution, quotients, and
 // the conversions to a ball, a double and text.
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
 #include <limits>
 #include <stdexcept>
@@ -140,6 +141,39 @@ TEST(poly_algebraic_arithmetic)
   // A negative reciprocal, and division by zero.
   EXPECT((-two).reciprocal() == -(two.reciprocal()) && real_algebraic {rational(1, 3)}.reciprocal() == real_algebraic {3});
   EXPECT_THROWS(static_cast<void>(two / real_algebraic {}), algebraical::division_by_zero);
+}
+
+TEST(poly_algebraic_powers_and_roots)
+{
+  const real_algebraic two  {root_of(2)};
+  const real_algebraic cube {real_algebraic::roots(ipoly {2, 0, 0, 1}).front()}; // −∛2
+  // Integer powers: rational ones (√2², ∛2³, 0⁰, a rational's), irrational ones and their minimal polynomials.
+  EXPECT(pow(two, 2).to_rational() == rational {2} && pow(-cube, 3).to_rational() == rational {2});
+  EXPECT(pow(two, 0) == real_algebraic {1} && pow(real_algebraic {}, 0) == real_algebraic {1});
+  EXPECT(pow(real_algebraic {rational(-2, 3)}, 3) == real_algebraic {rational(-8, 27)});
+  EXPECT(pow(two, 3).minimal_polynomial() == (ipoly {-8, 0, 1}) && pow(two, 1) == two);
+  EXPECT(pow(two, -3).minimal_polynomial() == (ipoly {-1, 0, 8}) && pow(two, -3) * pow(two, 3) == real_algebraic {1});
+  const real_algebraic silver {two + real_algebraic {1}};
+  EXPECT(pow(silver, 5).minimal_polynomial() == (ipoly {-1, -82, 1}));
+  // An even power of a negative irrational: (−∛2)² = ∛4.
+  EXPECT(pow(cube, 2).minimal_polynomial() == (ipoly {-4, 0, 0, 1}) && pow(cube, 2) > real_algebraic {});
+  EXPECT_THROWS(static_cast<void>(pow(real_algebraic {}, -1)), algebraical::division_by_zero);
+  // Real roots: of rationals (exact or not), of irrationals (odd of either sign, even of a positive one).
+  EXPECT(root(real_algebraic {4}, 2) == real_algebraic {2} && root(real_algebraic {-8}, 3) == real_algebraic {-2});
+  EXPECT(root(real_algebraic {2}, 2) == two && root(real_algebraic {-2}, 3) == cube && root(two, 1) == two);
+  EXPECT(root(real_algebraic {4}, 4) == two && root(real_algebraic {}, 2) == real_algebraic {});
+  const real_algebraic sixth {root(two, 3)};
+  EXPECT(sixth.minimal_polynomial() == (ipoly {-2, 0, 0, 0, 0, 0, 1}) && pow(sixth, 6).to_rational() == rational {2});
+  EXPECT(root(-two, 3) == -sixth);
+  EXPECT(root(silver, 2).minimal_polynomial() == (ipoly {-1, 0, -2, 0, 1}));
+  EXPECT(root(real_algebraic {3} + (real_algebraic {2} *two), 2) == silver); // √(3 + 2√2) = 1 + √2
+  // Rational exponents: 2^(3/2), 8^(−2/3).
+  EXPECT(pow(real_algebraic {2}, rational(3, 2)) == pow(two, 3));
+  EXPECT(pow(real_algebraic {8}, rational(-2, 3)) == real_algebraic {rational(1, 4)});
+  // The errors.
+  EXPECT_THROWS(static_cast<void>(root(two, 0)), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(root(-two, 2)), std::domain_error);
+  EXPECT_THROWS(static_cast<void>(root(two, std::uint64_t {1} << 62U)), std::length_error);
 }
 
 TEST(poly_algebraic_conversions)

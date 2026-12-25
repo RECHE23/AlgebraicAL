@@ -387,8 +387,16 @@ dyadic grid are nested or disjoint, and each holds one root of the polynomial al
 `res_y(f(y), y^n g(x / y))`, each interpolated from its `m·n + 1` values at `x = 0, 1, …` (resultants of integer
 polynomials), then factored; the result is the one root of a factor that the sum or product of the operands'
 intervals meets, the intervals refined until one candidate is left. A rational operand needs no resultant: `x + r`
-is a root of `f(x − r)`, `r·x` of `f(x / r)` and `1 / x` of `x^n f(1 / x)`, irreducible with `f`. The fuzzer checks
-sums, differences, products, quotients and comparisons against SymPy's roots evaluated to 120 digits: the minimal
+is a root of `f(x − r)`, `r·x` of `f(x / r)` and `1 / x` of `x^n f(1 / x)`, irreducible with `f`. A power `α^k`
+takes `r(y) = y^k mod f` by repeated squaring, the coordinates of `α^k` on `1, α, …, α^(n−1)`: a constant is the
+rational power; otherwise, with `r = R / D`, `res_y(f(y), D·t − R(y))` at `t = 0, …, n` interpolates the
+characteristic polynomial of `α^k` over `Q(α)`, a power of its minimal polynomial, which is then its square-free part
+(no factorisation); the root is the one the powers of the interval's ends meet (an interval of the dyadic grid never
+holds 0 inside, so its powers are those of its ends). The real `n`-th root is a root of `f(y^n)`, factored: the
+candidates whose intervals' `n`-th powers miss the operand's interval go (for an even `n`, the negative ones too),
+until one is left; a rational exponent `p / q` is the `q`-th root to the power `p`. `(2^(1/5) + 3^(1/3))^7`, of degree
+15: 1 ms. The fuzzer checks sums, differences, products, quotients, powers, roots and comparisons against SymPy's
+roots evaluated to 120 digits: the minimal
 polynomial irreducible, primitive, with one root in the result's ball, which holds the value. One function, not a
 template, selects the root for every operation (an enumeration names it), so that its branches are covered once.
 
@@ -599,11 +607,11 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
 
 1. `ntheory`, its second part: segmented sieves (ECM, the quadratic sieve, discrete logarithms and primitive roots are
    in).
-2. `poly`: roots and powers of real algebraic numbers, and complex algebraic numbers (the dense type, Kronecker's substitution, division and pseudo-division, the
+2. `poly`: complex algebraic numbers (the dense type, Kronecker's substitution, division and pseudo-division, the
    subresultant and the multimodular GCD and resultant, the square-free decomposition, factorisation over GF(p) with
    Newton's division, over Z (Zassenhaus, then van Hoeij) and Q, roots over GF(p), rational roots and real root
    isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
-   algebraic numbers with exact comparison and arithmetic by resultants, and complex roots by Aberth's iteration
+   algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, and complex roots by Aberth's iteration
    proven by inclusion disks are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD and Buchberger's Gröbner bases. After those: multivariate factorisation, and F4.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite

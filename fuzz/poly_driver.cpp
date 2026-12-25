@@ -37,6 +37,8 @@
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
 //                                               div (the minimal polynomial of α O β ; its ball of 200 bits as
 //                                               midpoint,radius), or cmp (−1, 0 or 1)
+//   alg O a i k                                 α as above to the power k (O pow, k an integer) or its real k-th root
+//                                               (O root, k positive), answered as add is
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -273,14 +275,26 @@ namespace {
     throw std::invalid_argument {"unknown operation"};
   }
 
-  // The alg operation: two real algebraic numbers and their sum, difference, product, quotient or order.
+  // The alg operation: two real algebraic numbers and their sum, difference, product, quotient or order; or one's
+  // integer power or real root.
   std::string algebraic(const std::vector<std::string>& f)
   {
     using algebraical::real_algebraic;
     const integers       ring {};
     const real_algebraic x    {real_algebraic::roots(parse(ring, f.at(2))).at(std::stoul(f.at(3)))};
-    const real_algebraic y    {real_algebraic::roots(parse(ring, f.at(4))).at(std::stoul(f.at(5)))};
     const std::string&   op   {f.at(1)};
+    const auto           ball = [](const real_algebraic& out) {
+                                  const algebraical::real::ball b {out.to_ball(200)};
+                                  return print<integers>(out.minimal_polynomial()) + " ; " +
+                                         b.midpoint().to_rational().to_string() + "," + b.radius().to_rational().to_string();
+                                };
+    if (op == "pow") {
+      return ball(pow(x, static_cast<std::int64_t>(std::stoll(f.at(4)))));
+    }
+    if (op == "root") {
+      return ball(root(x, static_cast<std::uint64_t>(std::stoull(f.at(4)))));
+    }
+    const real_algebraic y {real_algebraic::roots(parse(ring, f.at(4))).at(std::stoul(f.at(5)))};
     if (op == "cmp") {
       const auto order {x <=> y};
       return order < 0 ? "-1" : (order > 0 ? "1" : "0");
@@ -301,9 +315,7 @@ namespace {
     else {
       throw std::invalid_argument {"unknown operation"};
     }
-    const algebraical::real::ball b {out.to_ball(200)};
-    return print<integers>(out.minimal_polynomial()) + " ; " + b.midpoint().to_rational().to_string() + "," +
-           b.radius().to_rational().to_string();
+    return ball(out);
   }
 
   // A multivariate polynomial: its terms e1.e2…en:c separated by `|`, `0` for zero.
