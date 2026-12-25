@@ -396,7 +396,7 @@ TEST(matrix_lattice_l2_budget)
     integer_rows rows      {.values = knapsack.entries(), .width = 4};
     integer_rows transform {algebraical::detail::identity_rows(3)};
     l2_reduction pass      {rows, transform, true, integer {3}, integer {4}, budget};
-    EXPECT(pass.run() == (budget.exchanges > 100));
+    EXPECT(pass.run(nullptr) == (budget.exchanges > 100));
     const imatrix b        {3, 4, rows.values, {}};
     const imatrix u        {3, 3, transform.values, {}};
     EXPECT(u * knapsack == b);

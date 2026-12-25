@@ -60,6 +60,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   the roots, tight clusters, several square-free parts and roots of very different sizes; GCDs with a common factor
   `y_i − c`, `c` from 10^4 to 10^6, and exponents past 10^9; `gamma` and `digamma` at `±2^−k` far below `2^−(p+310)`;
   tiny arguments of more bits than the result, halfway cases among them.
+- **Ctrl-C** now stops lattice reduction (`lll`, `lll_with_transform`, `lll_floating`,
+  `lll_floating_with_transform`), the factorisation of integer and rational polynomials, `real_root_intervals`,
+  `real_roots`, `complex_roots` and the multivariate `gcd`: each takes a `stop_flag` (null by default) polled between
+  units of work, and the Python binding runs them past a size test on a thread of its own, as `ntheory.factor` does.
+  The multivariate division and GCD now always release the GIL.
 
 ## 2026.12.14 — 2026-12-24
 

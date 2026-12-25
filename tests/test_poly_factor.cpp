@@ -254,10 +254,10 @@ TEST(poly_factor_van_hoeij)
   // Started at the prime itself, far below the reconstruction bound: no trace fits, the lifting goes on, and the
   // first partitions may not divide.
   for (const ipoly& f : {two, sd5, many}) {
-    const algebraical::detail::modular_image image {algebraical::detail::choose_prime(f)};
+    const algebraical::detail::modular_image image {algebraical::detail::choose_prime(f, nullptr)};
     EXPECT(image.factors.size() >= algebraical::detail::van_hoeij_threshold);
     std::vector<ipoly> out;
-    algebraical::detail::van_hoeij(f, image, image.prime, out);
+    algebraical::detail::van_hoeij(f, image, image.prime, out, nullptr);
     ipoly product {1};
     for (const ipoly& g : out) {
       product *= g;

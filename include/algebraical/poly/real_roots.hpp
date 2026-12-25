@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../integer/value.hpp"
 #include "../rational/functions.hpp"
 #include "../rational/value.hpp"
@@ -400,11 +401,13 @@ namespace algebraical {
      *        at each level; here they grow with the partial quotients only.
      * \param[in] f The coefficients. \param[in] scale The exponent `K` of a bound `2^K` of the roots.
      * \param[in] factor The factor's index. \param[out] out Receives the roots, in the cells of \ref dyadic_cell.
+     * \param[in] stop Polled at each node.
      */
     constexpr void isolate_positive(const integer_coefficients& f,
                                     std::int64_t                scale,
                                     std::size_t                 factor,
-                                    std::vector<isolated_root>& out)
+                                    std::vector<isolated_root>& out,
+                                    stop_flag                   stop)
     {
       struct node
       {
@@ -416,6 +419,7 @@ namespace algebraical {
       std::vector<node> pending;
       pending.push_back({.g = f, .m = {.a = integer {1}, .b = integer {}, .c = integer {}, .d = integer {1}}});
       while (!pending.empty()) {
+        algebraical::detail::throw_if_stopped(stop);
         node current            {std::move(pending.back())};
         pending.pop_back();
         integer_coefficients& g {current.g};
@@ -509,11 +513,12 @@ namespace algebraical {
      * \brief The roots of a square-free factor: 0 when it divides, then the positive ones and the negative ones (the
      *        positive roots of `f(−x)`, mirrored), within Cauchy's bound `1 + max |a_i| / |a_n| ≤ 2^K`.
      * \param[in] f The factor's coefficients, square-free, of degree at least 1. \param[in] factor Its index.
-     * \param[out] out Receives the roots.
+     * \param[out] out Receives the roots. \param[in] stop Polled at each node of the isolation.
      */
     constexpr void isolate_square_free(integer_coefficients        f,
                                        std::size_t                 factor,
-                                       std::vector<isolated_root>& out)
+                                       std::vector<isolated_root>& out,
+                                       stop_flag                   stop = nullptr)
     {
       if (f.front().is_zero()) {
         out.push_back({.c = integer {}, .e = 0, .exact = true, .left_sign = 0, .factor = factor, .grid = 2});
@@ -529,12 +534,12 @@ namespace algebraical {
       }
       const auto excess {static_cast<std::int64_t>(largest) - static_cast<std::int64_t>(f[n].bit_length()) + 1};
       const auto scale  {std::max(excess, std::int64_t {0}) + 1};
-      isolate_positive(f, scale, factor, out);
+      isolate_positive(f, scale, factor, out, stop);
       for (std::size_t i {1}; i <= n; i += 2) {
         f[i] = -f[i];
       }
       const std::size_t from {out.size()};
-      isolate_positive(f, scale, factor, out);
+      isolate_positive(f, scale, factor, out, stop);
       for (std::size_t i {from}; i < out.size(); ++i) {
         isolated_root& r {out[i]};
         r.c = -r.c; // [c, c + 1] mirrored is [−c − 1, −c]
@@ -651,13 +656,15 @@ namespace algebraical {
     /*!
      * \brief The real roots of every part of the square-free decomposition, isolated and pairwise disjoint,
      *        increasing.
-     * \param[in] parts The parts' coefficients. \return The roots.
+     * \param[in] parts The parts' coefficients. \param[in] stop Polled at each node and each round of bisections.
+     * \return The roots.
      */
-    [[nodiscard]] constexpr std::vector<isolated_root> isolate_all(const std::vector<integer_coefficients>& parts)
+    [[nodiscard]] constexpr std::vector<isolated_root> isolate_all(const std::vector<integer_coefficients>& parts,
+                                                                   stop_flag                                stop)
     {
       std::vector<isolated_root> roots;
       for (std::size_t i {0}; i < parts.size(); ++i) {
-        isolate_square_free(parts[i], i, roots);
+        isolate_square_free(parts[i], i, roots, stop);
       }
       for (isolated_root& r : roots) {
         if (!r.exact) {
@@ -678,6 +685,7 @@ namespace algebraical {
       // upper end is its lower end), and the later starts inside it, or at its lower end as an open interval too.
       bool separated {false};
       while (!separated) {
+        algebraical::detail::throw_if_stopped(stop);
         std::ranges::sort(roots, before);
         separated = true;
         for (std::size_t i {0}; i < roots.size(); ++i) {
@@ -713,12 +721,13 @@ namespace algebraical {
     }
 
     //! \brief The isolating intervals of an integer polynomial's real roots. \param[in] p The polynomial, nonzero.
-    //! \return The intervals, increasing.
-    [[nodiscard]] constexpr std::vector<real_root_interval> root_intervals(const polynomial<integer>& p)
+    //! \param[in] stop Polled as \ref isolate_all does. \return The intervals, increasing.
+    [[nodiscard]] constexpr std::vector<real_root_interval> root_intervals(const polynomial<integer>& p,
+                                                                           stop_flag                  stop)
     {
       const square_free_parts          decomposition {square_free_coefficients(p)};
       std::vector<real_root_interval>  out;
-      for (const isolated_root& r : isolate_all(decomposition.parts)) {
+      for (const isolated_root& r : isolate_all(decomposition.parts, stop)) {
         out.push_back({.lower        = lower_end(r), .upper = upper_end(r),
                        .multiplicity = decomposition.multiplicities[r.factor]});
       }
@@ -730,13 +739,15 @@ namespace algebraical {
      *        excludes 0 and its half-width is at most `2^(−p − 2)` of the root's magnitude, the midpoint then rounded
      *        to `p` bits.
      * \param[in] f The root's factor. \param[in,out] r The root, refined. \param[in] precision `p`.
-     * \return The ball.
+     * \param[in] stop Polled at each refinement. \return The ball.
      */
     [[nodiscard]] constexpr real::ball enclose(const integer_coefficients& f,
                                                isolated_root&              r,
-                                               std::size_t                 precision)
+                                               std::size_t                 precision,
+                                               stop_flag                   stop = nullptr)
     {
       while (!r.exact) {
+        algebraical::detail::throw_if_stopped(stop);
         // The end nearer 0, c·2^e for a positive interval and (c + 1)·2^e for a negative one, at least
         // 2^(p + 1) times the width 2^e.
         integer near {r.c};
@@ -766,19 +777,21 @@ namespace algebraical {
     /*!
      * \brief The balls of an integer polynomial's real roots, of `p` bits at least: two balls that meet both take
      *        twice the bits until they part, so that each holds its root alone.
-     * \param[in] p The polynomial, nonzero. \param[in] precision `p`. \return The roots, increasing.
+     * \param[in] p The polynomial, nonzero. \param[in] precision `p`. \param[in] stop Polled at each node of the
+     *            isolation and each refinement. \return The roots, increasing.
      */
     [[nodiscard]] constexpr std::vector<real_root> root_balls(const polynomial<integer>& p,
-                                                              std::size_t                precision)
+                                                              std::size_t                precision,
+                                                              stop_flag                  stop = nullptr)
     {
       static_cast<void>(real::detail::checked_precision(precision)); // even without a root to enclose
       const square_free_parts    decomposition {square_free_coefficients(p)};
-      std::vector<isolated_root> roots         {isolate_all(decomposition.parts)};
+      std::vector<isolated_root> roots         {isolate_all(decomposition.parts, stop)};
       std::vector<std::size_t>   bits(roots.size(), precision);
       std::vector<real_root>     out;
       out.reserve(roots.size());
       for (isolated_root& r : roots) {
-        out.push_back({.value        = enclose(decomposition.parts[r.factor], r, precision),
+        out.push_back({.value        = enclose(decomposition.parts[r.factor], r, precision, stop),
                        .multiplicity = decomposition.multiplicities[r.factor]});
       }
       bool parted {false};
@@ -788,7 +801,7 @@ namespace algebraical {
           if (!below(out[i].value, out[i + 1].value)) {
             for (const std::size_t k : {i, i + 1}) {
               bits[k]      = std::min(2 * bits[k], real::max_precision);
-              out[k].value = enclose(decomposition.parts[roots[k].factor], roots[k], bits[k]);
+              out[k].value = enclose(decomposition.parts[roots[k].factor], roots[k], bits[k], stop);
             }
             parted = false;
           }
@@ -803,24 +816,30 @@ namespace algebraical {
    *        ends, each holding one root, with its multiplicity.
    * \param[in] p The polynomial, nonzero.
    * \return The intervals, one per distinct real root, increasing.
-   * \throws std::domain_error when the polynomial is zero.
+   * \param[in] stop A flag that stops the computation, polled at each node of the isolation and each refinement;
+   *            none by default.
+   * \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<real_root_interval> real_root_intervals(const polynomial<integer>& p)
+  [[nodiscard]] constexpr std::vector<real_root_interval> real_root_intervals(const polynomial<integer>& p,
+                                                                              stop_flag                  stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::root_intervals(p);
+    return detail::root_intervals(p, stop);
   }
 
   /*!
    * \brief The real roots of a rational polynomial, isolated (those of its primitive part over the integers).
    * \param[in] p The polynomial, nonzero.
    * \return The intervals, one per distinct real root, increasing.
-   * \throws std::domain_error when the polynomial is zero.
+   * \param[in] stop A flag that stops the computation, polled at each node of the isolation and each refinement;
+   *            none by default.
+   * \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<real_root_interval> real_root_intervals(const polynomial<rational>& p)
+  [[nodiscard]] constexpr std::vector<real_root_interval> real_root_intervals(const polynomial<rational>& p,
+                                                                              stop_flag                   stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::root_intervals(detail::integer_part(p));
+    return detail::root_intervals(detail::integer_part(p), stop);
   }
 
   /*!
@@ -830,14 +849,17 @@ namespace algebraical {
    *        part them.
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' least precision, in bits.
    * \return The roots, increasing; the balls pairwise disjoint, each holding one root.
+   * \param[in] stop A flag that stops the computation, polled at each node of the isolation and each refinement;
+   *            none by default.
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
-   *         `real::max_precision`.
+   *         `real::max_precision`. \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<real_root> real_roots(const polynomial<integer>& p,
-                                                            std::size_t                precision)
+                                                            std::size_t                precision,
+                                                            stop_flag                  stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::root_balls(p, precision);
+    return detail::root_balls(p, precision, stop);
   }
 
   /*!
@@ -845,14 +867,17 @@ namespace algebraical {
    *        multiplicity (those of its primitive part over the integers).
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' least precision, in bits.
    * \return The roots, increasing; the balls pairwise disjoint, each holding one root.
+   * \param[in] stop A flag that stops the computation, polled at each node of the isolation and each refinement;
+   *            none by default.
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
-   *         `real::max_precision`.
+   *         `real::max_precision`. \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<real_root> real_roots(const polynomial<rational>& p,
-                                                            std::size_t                 precision)
+                                                            std::size_t                 precision,
+                                                            stop_flag                   stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::root_balls(detail::integer_part(p), precision);
+    return detail::root_balls(detail::integer_part(p), precision, stop);
   }
 } // namespace algebraical
 

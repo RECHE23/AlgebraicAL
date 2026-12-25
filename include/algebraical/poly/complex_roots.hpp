@@ -100,10 +100,11 @@ namespace algebraical {
      *        `log2 |a_0 / a_n| / n` (the roots' geometric mean), at angles `2πj / n + 1/4`, the offset keeping them
      *        off the real axis and from conjugate pairs.
      * \param[in] f The coefficients, of degree at least 1, `a_0` nonzero. \param[in] w The precision.
-     * \return The points.
+     * \param[in] stop Polled at each point. \return The points.
      */
     [[nodiscard]] constexpr std::vector<complex_point> starting_points(const integer_coefficients& f,
-                                                                       std::size_t                 w)
+                                                                       std::size_t                 w,
+                                                                       stop_flag                   stop)
     {
       const std::size_t  n                  {f.size() - 1};
       const auto         degree             {static_cast<std::int64_t>(n)};
@@ -115,6 +116,7 @@ namespace algebraical {
       const real::bigfloat           offset {real::bigfloat::from_parts(integer {1}, -2)};
       std::vector<complex_point>     out;
       for (std::size_t j {0}; j < n; ++j) {
+        algebraical::detail::throw_if_stopped(stop);
         const real::bigfloat angle {add(mul(step, real::bigfloat {integer {static_cast<std::uint64_t>(j)}}, w), offset, w)};
         out.push_back({.re = real::detail::times_power_of_two(real::cos(angle, w), k),
                        .im = real::detail::times_power_of_two(real::sin(angle, w), k)});
@@ -126,15 +128,17 @@ namespace algebraical {
      * \brief One sweep of Aberth's iteration, each point moved in turn by `N / (1 − N S)`, `N = f(z) / f'(z)` and
      *        `S = Σ 1 / (z − z_j)` over the other points as they stand.
      * \param[in] f The coefficients, at the precision. \param[in,out] z The points. \param[in] w The precision.
-     * \return Whether every move was below `2^(4 − w)` of its point's magnitude.
+     * \param[in] stop Polled at each point. \return Whether every move was below `2^(4 − w)` of its point's magnitude.
      */
     [[nodiscard]] constexpr bool aberth_sweep(const std::vector<real::bigfloat>& f,
                                               std::vector<complex_point>&        z,
-                                              std::size_t                        w)
+                                              std::size_t                        w,
+                                              stop_flag                          stop)
     {
       const complex_point one     {.re = real::bigfloat {integer {1}}, .im = real::bigfloat {}};
       bool                settled {true};
       for (std::size_t i {0}; i < z.size(); ++i) {
+        algebraical::detail::throw_if_stopped(stop);
         // f(z) and f'(z) by Horner's rule.
         complex_point value {.re = f.back(), .im = real::bigfloat {}};
         complex_point slope {};
@@ -170,11 +174,13 @@ namespace algebraical {
     /*!
      * \brief The radii of the inclusion disks, `n |f(z_i) / (a_n ∏_{j ≠ i} (z_i − z_j))|`, each an upper bound
      *        computed in complex balls (NaN when a ball holds 0, which no comparison passes).
-     * \param[in] f The coefficients. \param[in] z The points. \param[in] w The precision. \return The radii.
+     * \param[in] f The coefficients. \param[in] z The points. \param[in] w The precision.
+     * \param[in] stop Polled at each point. \return The radii.
      */
     [[nodiscard]] constexpr std::vector<real::bigfloat> inclusion_radii(const integer_coefficients&       f,
                                                                         const std::vector<complex_point>& z,
-                                                                        std::size_t                       w)
+                                                                        std::size_t                       w,
+                                                                        stop_flag                         stop)
     {
       std::vector<real::complex_ball> coefficients;
       coefficients.reserve(f.size());
@@ -190,6 +196,7 @@ namespace algebraical {
       std::vector<real::bigfloat> out;
       out.reserve(z.size());
       for (std::size_t i {0}; i < points.size(); ++i) {
+        algebraical::detail::throw_if_stopped(stop);
         real::complex_ball value {coefficients.back()};
         for (std::size_t k {coefficients.size() - 1}; k > 0; --k) {
           value = add(mul(value, points[i], w), coefficients[k - 1], w);
@@ -231,15 +238,17 @@ namespace algebraical {
      *        factor has non-real roots, and each of those is within `2^(−p − 1)` of its centre's larger part.
      * \param[in] f The factor, square-free, of degree at least 2, 0 not among its roots. \param[in] count Its
      *            non-real roots, at least 2.
-     * \param[in] precision `p`. \return The roots.
+     * \param[in] precision `p`. \param[in] stop Polled at each point of the starting points, of each sweep and of
+     *            the radii. \return The roots.
      */
     [[nodiscard]] constexpr std::vector<real::complex_ball> non_real_roots(const integer_coefficients& f,
                                                                            std::size_t                 count,
-                                                                           std::size_t                 precision)
+                                                                           std::size_t                 precision,
+                                                                           stop_flag                   stop)
     {
       const std::size_t                              n {f.size() - 1};
       std::size_t                                    w {std::max<std::size_t>(precision + 32, 64)};
-      std::vector<complex_point>                     z {starting_points(f, w)};
+      std::vector<complex_point>                     z {starting_points(f, w, stop)};
       std::optional<std::vector<real::complex_ball>> found;
       while (!found.has_value()) {
         std::vector<real::bigfloat> c;
@@ -249,9 +258,9 @@ namespace algebraical {
         }
         bool settled {false};
         for (std::size_t sweep {0}; sweep < (4 * n) + 40 && !settled; ++sweep) {
-          settled = aberth_sweep(c, z, w);
+          settled = aberth_sweep(c, z, w, stop);
         }
-        const std::vector<real::bigfloat> radii {inclusion_radii(f, z, w)};
+        const std::vector<real::bigfloat> radii {inclusion_radii(f, z, w, stop)};
         // A disk off the real axis and apart from every other is a component of its own: one root, not real. The
         // disks that meet the axis may meet one another (a cluster of real roots): when the disks off it are as many
         // as the non-real roots, the rest are the real ones, which the exact isolation gives.
@@ -298,19 +307,21 @@ namespace algebraical {
     /*!
      * \brief The complex roots of an integer polynomial, each in a complex ball of `p` bits, with its multiplicity:
      *        the real ones from \ref root_balls, the others from \ref non_real_roots on each square-free part.
-     * \param[in] p The polynomial, nonzero. \param[in] precision `p`.
+     * \param[in] p The polynomial, nonzero. \param[in] precision `p`. \param[in] stop Polled at each node of the
+     *            real isolation, each refinement and each point of Aberth's sweeps.
      * \return The roots, by the midpoints of their real parts, then of their imaginary parts; two balls that met
      *         were computed again with twice the bits, across the parts and the real roots, until none meet.
      */
     [[nodiscard]] constexpr std::vector<complex_root> complex_root_balls(const polynomial<integer>& p,
-                                                                         std::size_t                precision)
+                                                                         std::size_t                precision,
+                                                                         stop_flag                  stop)
     {
       const square_free_parts                decomposition {square_free_coefficients(p)};
       const std::size_t                      parts         {decomposition.parts.size()};
       std::vector<std::size_t>               count(parts, 0);
       for (std::size_t k {0}; k < parts; ++k) {
         std::vector<isolated_root> on_axis {};
-        isolate_square_free(decomposition.parts[k], 0, on_axis);
+        isolate_square_free(decomposition.parts[k], 0, on_axis, stop);
         count[k] = decomposition.parts[k].size() - 1 - on_axis.size();
       }
       // One group of balls per part, the real roots' last; two balls that meet take twice the bits.
@@ -325,7 +336,7 @@ namespace algebraical {
           }
           groups[k].clear();
           if (k == parts) {
-            for (real_root& r : root_balls(p, bits[k])) {
+            for (real_root& r : root_balls(p, bits[k], stop)) {
               groups[k].push_back({.value = real::complex_ball {std::move(r.value)}, .multiplicity = r.multiplicity});
             }
           }
@@ -335,7 +346,7 @@ namespace algebraical {
             if (f.front().is_zero()) {
               f.erase(f.begin());
             }
-            for (real::complex_ball& z : non_real_roots(f, count[k], bits[k])) {
+            for (real::complex_ball& z : non_real_roots(f, count[k], bits[k], stop)) {
               groups[k].push_back({.value = std::move(z), .multiplicity = decomposition.multiplicities[k]});
             }
           }
@@ -384,14 +395,17 @@ namespace algebraical {
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' precision, in bits.
    * \return The distinct roots, by the midpoints of their real parts, then of their imaginary parts (roots of
    *         equal real part, a conjugate pair among them, in no particular order); the balls pairwise disjoint.
+   * \param[in] stop A flag that stops the computation, polled at each node of the real isolation, each refinement
+   *            and each point of Aberth's sweeps; none by default.
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
-   *         `real::max_precision`.
+   *         `real::max_precision`. \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<complex_root> complex_roots(const polynomial<integer>& p,
-                                                                  std::size_t                precision)
+                                                                  std::size_t                precision,
+                                                                  stop_flag                  stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::complex_root_balls(p, precision);
+    return detail::complex_root_balls(p, precision, stop);
   }
 
   /*!
@@ -400,14 +414,17 @@ namespace algebraical {
    * \param[in] p The polynomial, nonzero. \param[in] precision The balls' precision, in bits.
    * \return The distinct roots, by the midpoints of their real parts, then of their imaginary parts (roots of
    *         equal real part, a conjugate pair among them, in no particular order).
+   * \param[in] stop A flag that stops the computation, polled at each node of the real isolation, each refinement
+   *            and each point of Aberth's sweeps; none by default.
    * \throws std::domain_error when the polynomial is zero. \throws std::invalid_argument for a precision of 0 or past
-   *         `real::max_precision`.
+   *         `real::max_precision`. \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<complex_root> complex_roots(const polynomial<rational>& p,
-                                                                  std::size_t                 precision)
+                                                                  std::size_t                 precision,
+                                                                  stop_flag                   stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::complex_root_balls(detail::integer_part(p), precision);
+    return detail::complex_root_balls(detail::integer_part(p), precision, stop);
   }
 } // namespace algebraical
 

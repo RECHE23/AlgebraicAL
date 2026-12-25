@@ -730,6 +730,22 @@ namespace {
     return p.coefficients().size() > coefficients;
   }
 
+  // Whether a factorisation or a root isolation of an integer or rational polynomial may outlast a keystroke: past 16
+  // coefficients, or past 256 bits in one. Such a call runs on a thread of its own, which Ctrl-C stops.
+  template <class R>
+  bool may_be_slow(const algebraical::polynomial<R>& p)
+  {
+    constexpr std::size_t bits {256};
+    return heavy(p) || std::ranges::any_of(p.coefficients(), [](const R& c) {
+                                             if constexpr (std::same_as<R, rational>) {
+                                               return c.numerator().bit_length() + c.denominator().bit_length() > bits;
+                                             }
+                                             else {
+                                               return c.bit_length() > bits;
+                                             }
+                                           });
+  }
+
   PyObject* poly_mul(int            ring,
                      const integer& modulus,
                      PyObject*      a,
@@ -847,12 +863,19 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {Ring::read(a, modulus)};
-                                         return factorization_of<Ring>(computed(true, [&] {
-                                                                                  if (full) {
-                                                                                    return algebraical::factor(x);
-                                                                                  }
-                                                                                  return algebraical::square_free_decomposition(x);
-                                                                                }));
+                                         if (!full) {
+                                           return factorization_of<Ring>(computed(true, [&] {
+                                                                                    return algebraical::square_free_decomposition(x);
+                                                                                  }));
+                                         }
+                                         if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+                                           return factorization_of<Ring>(computed(true, [&] { return algebraical::factor(x); }));
+                                         }
+                                         else {
+                                           return factorization_of<Ring>(interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
+                                                                                         return algebraical::factor(x, stop);
+                                                                                       }));
+                                         }
                                        });
                       });
   }
@@ -1099,16 +1122,21 @@ namespace {
     return translated([&]() -> PyObject* {
                         const auto     x {matrix_of<integer_ring>(a, integer {})};
                         const rational delta {numerator, denominator};
+                        // Past 64 entries or 256 bits in one, on a thread of its own, which Ctrl-C stops.
+                        constexpr std::size_t bits {256};
+                        const bool            slow {heavy(x) || std::ranges::any_of(x.entries(), [](const integer& e) {
+                                                                                      return e.bit_length() > bits;
+                                                                                    })};
                         if (!transform) {
-                          return rows_of<integer_ring>(computed(true, [&] {
-                                                                  return floating ? algebraical::lll_floating(x, delta) :
-                                                                                    algebraical::lll(x, delta);
-                                                                }));
+                          return rows_of<integer_ring>(interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                       return floating ? algebraical::lll_floating(x, delta, stop) :
+                                                                                         algebraical::lll(x, delta, stop);
+                                                                     }));
                         }
-                        const auto out {computed(true, [&] {
-                                                   return floating ? algebraical::lll_floating_with_transform(x, delta) :
-                                                                     algebraical::lll_with_transform(x, delta);
-                                                 })};
+                        const auto out {interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                        return floating ? algebraical::lll_floating_with_transform(x, delta, stop) :
+                                                                          algebraical::lll_with_transform(x, delta, stop);
+                                                      })};
                         return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
                       });
   }
@@ -1571,20 +1599,21 @@ namespace {
                                            return static_cast<PyObject*>(nullptr); // refused above
                                          }
                                          else {
-                                           const auto x {Ring::read(a, integer {})};
+                                           const auto x    {Ring::read(a, integer {})};
+                                           const bool slow {may_be_slow(x) || precision > heavy_precision};
                                            if (precision == 0) {
-                                             const auto out {computed(true, [&] {
-                                                                        return algebraical::real_root_intervals(x);
-                                                                      })};
+                                             const auto out {interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                             return algebraical::real_root_intervals(x, stop);
+                                                                           })};
                                              return list_of(out, [](const algebraical::real_root_interval& root) {
                                                               return tuple_of(owned {terms_of(root.lower)},
                                                                               owned {terms_of(root.upper)},
                                                                               owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
                                                             });
                                            }
-                                           const auto out {computed(true, [&] {
-                                                                      return algebraical::real_roots(x, precision);
-                                                                    })};
+                                           const auto out {interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                           return algebraical::real_roots(x, precision, stop);
+                                                                         })};
                                            return list_of(out, [](const algebraical::real_root& root) {
                                                             return tuple_of(owned {ball_tuple(root.value)},
                                                                             owned {PyLong_FromUnsignedLongLong(root.multiplicity)});
@@ -1609,10 +1638,11 @@ namespace {
                                            return static_cast<PyObject*>(nullptr); // refused above
                                          }
                                          else {
-                                           const auto x {Ring::read(a, integer {})};
-                                           const auto out {computed(true, [&] {
-                                                                      return algebraical::complex_roots(x, precision);
-                                                                    })};
+                                           const auto x    {Ring::read(a, integer {})};
+                                           const bool slow {may_be_slow(x) || precision > heavy_precision};
+                                           const auto out {interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                           return algebraical::complex_roots(x, precision, stop);
+                                                                         })};
                                            return list_of(out, [](const algebraical::complex_root& root) {
                                                             return tuple_of(owned {ball_tuple(root.value.real())},
                                                                             owned {ball_tuple(root.value.imaginary())},
@@ -1746,7 +1776,8 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
                                          const auto y {read_mpoly<Ring>(b, variables, modulus)};
-                                         const auto q {computed(heavy(x), [&] { return divide_if_exact(x, y); })};
+                                         // Always without the GIL: two terms may still be a long division.
+                                         const auto q {computed(true, [&] { return divide_if_exact(x, y); })};
                                          return q ? terms_of_mpoly<Ring>(*q) : Py_NewRef(Py_None);
                                        });
                       });
@@ -1762,7 +1793,13 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
                                          const auto y {read_mpoly<Ring>(b, variables, modulus)};
-                                         return terms_of_mpoly<Ring>(computed(heavy(x) || heavy(y), [&] { return gcd(x, y); }));
+                                         // Without the GIL always; past 16 terms or a total degree of 64, on a thread
+                                         // of its own, which Ctrl-C stops.
+                                         constexpr std::int64_t degree {64};
+                                         const bool slow {heavy(x) || heavy(y) || x.total_degree() > degree || y.total_degree() > degree};
+                                         return terms_of_mpoly<Ring>(interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                                     return gcd(x, y, stop);
+                                                                                   }));
                                        });
                       });
   }

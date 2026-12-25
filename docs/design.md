@@ -641,12 +641,17 @@ Every algorithm is meant to run **during compilation** as well as at run time, f
   a value that does not fit a target type, `std::length_error` for a size past what a `std::vector` can hold. An
   exception reached during compilation is a compile error that carries the message.
 - The computations whose time has no useful bound, factorisation and discrete logarithms (and what is built on them:
-  the totient, the divisors, orders and primitive roots), take a `stop_flag`, LogicAL's convention: a pointer to a
-  `std::atomic<bool>` that another thread may set, null by default and then never read. They poll it between units of
-  work (a factor, a curve of ECM and each batch of primes or of giant steps inside one, a polynomial of the sieve and
-  each column of its elimination, a step of Pollard's rho), one function holding the only
-  branch, and throw `algebraical::stopped` when it is set. The Python binding runs such a call past 100 bits (40 for
-  the logarithm) on a thread of its own and polls the signal handlers from the calling one, so Ctrl-C stops it.
+  the totient, the divisors, orders and primitive roots), lattice reduction, the factorisation of integer and rational
+  polynomials, their real and complex roots and the GCD in several variables, take a `stop_flag`, LogicAL's
+  convention: a pointer to a `std::atomic<bool>` that another thread may set, null by default and then never read.
+  They poll it between units of work (a factor, a curve of ECM and each batch of primes or of giant steps inside one, a
+  polynomial of the sieve and each column of its elimination, a step of Pollard's rho; a step of LLL; each prime tried,
+  Hensel step, subset of Zassenhaus and round of van Hoeij; each node of the real isolation and each refinement; each
+  point of Aberth's iteration and of its radii; each prime, evaluation point and pseudo-remainder step of the
+  multivariate GCD), one function holding the only branch, and throw `algebraical::stopped` when it is set. The Python
+  binding runs such a call past 100 bits (40 for the logarithm; past 16 coefficients or 256 bits for a polynomial, 64
+  entries or 256 bits for a lattice, 16 terms or a total degree of 64 for the multivariate GCD, or past 1024 bits of
+  precision for roots) on a thread of its own and polls the signal handlers from the calling one, so Ctrl-C stops it.
 - A value that must survive into the program is frozen with `algebraical::freeze<[] { … }>()` into a `std::array` of
   limbs, from which an `integer` can be rebuilt at run time.
 - Each layer's tests hold `static_assert`s that compute a non-trivial result at compile time, beside its run-time

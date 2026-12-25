@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
@@ -169,7 +170,8 @@ namespace algebraical {
 
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> prs_gcd(const mpolynomial<R>& a,
-                                                   const mpolynomial<R>& b);
+                                                   const mpolynomial<R>& b,
+                                                   stop_flag             stop = nullptr);
 
     /*!
      * \brief The GCD of two nonzero constants: over the integers theirs, over a field 1.
@@ -189,15 +191,17 @@ namespace algebraical {
 
     /*!
      * \brief The content of a polynomial in one variable: the GCD of its coefficients in it, polynomials free of it.
-     * \param[in] p The polynomial, nonzero. \param[in] v The variable. \return The content, normalised.
+     * \param[in] p The polynomial, nonzero. \param[in] v The variable. \param[in] stop Polled as \ref prs_gcd does.
+     * \return The content, normalised.
      */
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> content_in(const mpolynomial<R>& p,
-                                                      std::size_t           v)
+                                                      std::size_t           v,
+                                                      stop_flag             stop)
     {
       mpolynomial<R> out {p.variables(), p.context(), p.order()};
       for (const mpolynomial<R>& c : nonzero_coefficients_in(p, v)) {
-        out = prs_gcd(out, c);
+        out = prs_gcd(out, c, stop);
       }
       return out;
     }
@@ -207,17 +211,19 @@ namespace algebraical {
      *        the degrees ask, so that no division is needed (a factor free of the variable, which the primitive part
      *        removes).
      * \param[in] a The dividend. \param[in] b The divisor, of positive degree in `v`. \param[in] v The variable.
-     * \return A remainder of degree in `v` below `b`'s.
+     * \param[in] stop Polled at each step. \return A remainder of degree in `v` below `b`'s.
      */
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> pseudo_remainder(const mpolynomial<R>& a,
                                                             const mpolynomial<R>& b,
-                                                            std::size_t           v)
+                                                            std::size_t           v,
+                                                            stop_flag             stop)
     {
       const std::int64_t   top  {b.degree(v)};
       const mpolynomial<R> lead {nonzero_coefficients_in(b, v).back()};
       mpolynomial<R>       r    {a};
       while (!r.is_zero() && r.degree(v) >= top) {
+        algebraical::detail::throw_if_stopped(stop);
         const std::int64_t   shift {r.degree(v) - top};
         const mpolynomial<R> head  {nonzero_coefficients_in(r, v).back()};
         r = (lead * r) - (head * variable_power(r, v, static_cast<std::uint64_t>(shift)) * b);
@@ -228,11 +234,13 @@ namespace algebraical {
     /*!
      * \brief The GCD by the primitive remainder sequence in the first variable that occurs, the contents in it by
      *        GCDs in the others: over the integers or a field (an integral domain whose constants' GCD is known).
-     * \param[in] a,b The polynomials. \return Their GCD, normalised (\ref gcd_normal); zero for two zeros.
+     * \param[in] a,b The polynomials. \param[in] stop Polled at each pseudo-remainder step (none by default, as
+     *            declared above). \return Their GCD, normalised (\ref gcd_normal); zero for two zeros.
      */
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> prs_gcd(const mpolynomial<R>& a,
-                                                   const mpolynomial<R>& b)
+                                                   const mpolynomial<R>& b,
+                                                   stop_flag             stop)
     {
       if (a.is_zero()) {
         if (b.is_zero()) {
@@ -247,21 +255,21 @@ namespace algebraical {
       if (v == a.variables()) {
         return constant_gcd(a, b);
       }
-      const mpolynomial<R> ca {content_in(a, v)};
-      const mpolynomial<R> cb {content_in(b, v)};
-      const mpolynomial<R> c  {prs_gcd(ca, cb)};
+      const mpolynomial<R> ca {content_in(a, v, stop)};
+      const mpolynomial<R> cb {content_in(b, v, stop)};
+      const mpolynomial<R> c  {prs_gcd(ca, cb, stop)};
       mpolynomial<R>       x  {exact_quotient(a, ca)};
       mpolynomial<R>       y  {exact_quotient(b, cb)};
       if (x.degree(v) < y.degree(v)) {
         std::swap(x, y);
       }
       while (y.degree(v) > 0) {
-        const mpolynomial<R> r {pseudo_remainder(x, y, v)};
+        const mpolynomial<R> r {pseudo_remainder(x, y, v, stop)};
         x = std::move(y);
         if (r.is_zero()) {
           return gcd_normal(c * x);
         }
-        y = exact_quotient(r, content_in(r, v));
+        y = exact_quotient(r, content_in(r, v, stop));
       }
       return gcd_normal(c); // y is free of v and primitive in it: a constant of the ring
     }
@@ -321,8 +329,9 @@ namespace algebraical {
     //! \brief The methods the GCD over the integers tries, in turn, before the primitive remainder sequence.
     struct gcd_strategy
     {
-      limb first_prime; //!< The odd bound below which the modular GCD takes its primes, 0 for none.
-      int  tries;       //!< The heuristic GCD's number of points, 0 for none.
+      limb      first_prime;    //!< The odd bound below which the modular GCD takes its primes, 0 for none.
+      int       tries;          //!< The heuristic GCD's number of points, 0 for none.
+      stop_flag stop {nullptr}; //!< Polled at each prime, point and remainder step; none by default.
     };
 
     //! \brief The strategy of \ref algebraical::gcd "gcd": primes below `2^62`, then six heuristic points.
@@ -362,6 +371,7 @@ namespace algebraical {
                                          integer {4}};
       integer       xi                  {std::max(std::min(bound, integer {99} *isqrt(bound)), least)};
       for (int attempt {0}; attempt < strategy.tries; ++attempt) {
+        algebraical::detail::throw_if_stopped(strategy.stop);
         const mpolynomial<integer> fx {f.substitute(v, xi)};
         const mpolynomial<integer> gx {g.substitute(v, xi)};
         if (!fx.is_zero() && !gx.is_zero()) {
@@ -752,7 +762,7 @@ namespace algebraical {
      *        parameter, \ref sparse_image; then Newton's interpolation in it.
      * \param[in] f,g The polynomials, their degrees in `x_v` positive. \param[in] gamma `γ`, which divides both
      *        leading coefficients. \param[in] v The main variable. \param[in] params The parameters.
-     * \param[in,out] points The points. \param[in] modulus The prime.
+     * \param[in,out] points The points. \param[in] modulus The prime. \param[in] stop Polled at each point.
      * \return The image, in lexicographic order; nothing when the points or the skeleton fail.
      */
     [[nodiscard]] constexpr std::optional<word_mpoly> zippel_gcd(const word_mpoly&                 f,
@@ -761,7 +771,8 @@ namespace algebraical {
                                                                  std::size_t                       v,
                                                                  std::span<const std::size_t>      params,
                                                                  point_source&                     points,
-                                                                 const ntheory::detail::modulus64& modulus)
+                                                                 const ntheory::detail::modulus64& modulus,
+                                                                 stop_flag                         stop)
     {
       if (params.empty()) {
         const std::vector<limb>    u     {word_gcd(word_dense(f, v), word_dense(g, v), modulus)};
@@ -785,6 +796,7 @@ namespace algebraical {
       std::vector<std::vector<limb>>     values;
       word_mpoly                         skeleton {f.n};
       for (std::uint64_t j {0}; j <= bound; ++j) {
+        algebraical::detail::throw_if_stopped(stop);
         // A new point at which neither leading coefficient vanishes.
         word_mpoly fa    {f.n};
         word_mpoly ga    {f.n};
@@ -803,7 +815,7 @@ namespace algebraical {
         }
         const word_mpoly gamma_a {word_substitute(gamma, y, alpha, modulus)};
         if (j == 0) {
-          std::optional<word_mpoly> first {zippel_gcd(fa, ga, gamma_a, v, rest, points, modulus)};
+          std::optional<word_mpoly> first {zippel_gcd(fa, ga, gamma_a, v, rest, points, modulus, stop)};
           if (!first.has_value()) {
             return std::nullopt;
           }
@@ -889,6 +901,7 @@ namespace algebraical {
       std::vector<integer>       last;
       integer                    product {1};
       while (prime > modular_floor) {
+        algebraical::detail::throw_if_stopped(strategy.stop);
         prime = word_prime_below(prime);
         const ntheory::detail::modulus64 modulus {prime};
         const word_mpoly                 fp      {word_image(f, prime)};
@@ -896,7 +909,8 @@ namespace algebraical {
         if (fp.degree(v) != df || gp.degree(v) != dg) {
           continue; // a leading coefficient vanishes modulo the prime
         }
-        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, word_image(gamma, prime), v, params, points, modulus)};
+        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, word_image(gamma, prime), v, params, points, modulus,
+                                                          strategy.stop)};
         if (!image.has_value()) {
           continue;
         }
@@ -1017,7 +1031,7 @@ namespace algebraical {
           return std::move(*found);
         }
       }
-      return prs_gcd(a, b);
+      return prs_gcd(a, b, strategy.stop);
     }
 
     /*!
@@ -1064,13 +1078,18 @@ namespace algebraical {
    *        over the integers Zippel's sparse modular method,
    *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
    *        multiples; over a prime field the primitive remainder sequence.
-   * \param[in] a,b The polynomials, of the same ring, variables and order. \return The GCD.
+   * \param[in] a,b The polynomials, of the same ring, variables and order.
+   * \param[in] stop A flag that stops the computation, polled at each prime, evaluation point and remainder step;
+   *            none by default.
+   * \return The GCD.
    * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <class R>
   requires std::same_as<R, integer> || field<R>
   [[nodiscard]] constexpr mpolynomial<R> gcd(const mpolynomial<R>& a,
-                                             const mpolynomial<R>& b)
+                                             const mpolynomial<R>& b,
+                                             stop_flag             stop = nullptr)
   {
     static_cast<void>(a + b); // the same ring, variables and order
     if (!a.is_zero() && !b.is_zero()) {
@@ -1088,11 +1107,13 @@ namespace algebraical {
         const mpolynomial<R> monomial {mpolynomial<R>::from_terms(a.variables(),
                                                                   {{.exponents = std::move(common), .coefficient = a.one()}},
                                                                   a.context(), a.order())};
-        return gcd(detail::without_monomial(a, ma), detail::without_monomial(b, mb)) * monomial;
+        return gcd(detail::without_monomial(a, ma), detail::without_monomial(b, mb), stop) * monomial;
       }
     }
     if constexpr (std::same_as<R, integer>) {
-      return detail::integer_gcd(a, b, detail::default_gcd_strategy);
+      detail::gcd_strategy strategy {detail::default_gcd_strategy};
+      strategy.stop = stop;
+      return detail::integer_gcd(a, b, strategy);
     }
     else if constexpr (std::same_as<R, rational>) {
       // Over Q: the GCD of the integer multiples, made monic.
@@ -1109,7 +1130,7 @@ namespace algebraical {
                               }
                               return mpolynomial<integer>::from_terms(p.variables(), terms, {}, p.order());
                             };
-      const mpolynomial<integer>           g {gcd(integral(a), integral(b))};
+      const mpolynomial<integer>           g {gcd(integral(a), integral(b), stop)};
       std::vector<monomial_term<rational>> terms;
       for (std::size_t k {0}; k < g.term_count(); ++k) {
         terms.push_back({.exponents   = std::vector<std::uint64_t>(g.exponents(k).begin(), g.exponents(k).end()),
@@ -1122,7 +1143,7 @@ namespace algebraical {
       return detail::gcd_normal(out);
     }
     else {
-      return detail::prs_gcd(a, b);
+      return detail::prs_gcd(a, b, stop);
     }
   }
 } // namespace algebraical

@@ -29,8 +29,9 @@ compiled extension, ``algebraical._algebraical``, under eight modules that take 
     algebraical.rational.limit_denominator(3.141592653589793, 1000)   # Fraction(355, 113)
 
 A division by zero raises ``ZeroDivisionError``; another value outside a function's domain raises ``ValueError``; a
-result too large to hold raises ``OverflowError``; a failure inside the extension raises :class:`error`. A
-factorisation or a discrete logarithm that runs long stops at Ctrl-C with ``KeyboardInterrupt``.
+result too large to hold raises ``OverflowError``; a failure inside the extension raises :class:`error`. An
+integer or polynomial factorisation, a discrete logarithm, a lattice reduction, the real or complex roots of a
+polynomial or a GCD in several variables that runs long stops at Ctrl-C with ``KeyboardInterrupt``.
 """
 import os as _os
 import types as _types

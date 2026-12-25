@@ -31,6 +31,7 @@
 
 #include "../core/limb.hpp"
 #include "../core/random.hpp"
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
@@ -548,15 +549,17 @@ namespace algebraical {
      * \brief A prime modulo which a square-free primitive integer polynomial keeps its degree and stays square-free,
      *        with its factors there: of the first three such odd primes, the one with the fewest factors, which
      *        bounds the recombination's work.
-     * \param[in] f The polynomial, square-free, primitive, of degree at least 2.
+     * \param[in] f The polynomial, square-free, primitive, of degree at least 2. \param[in] stop Polled at each prime.
      * \return The prime and the monic factors modulo it.
      */
-    [[nodiscard]] constexpr modular_image choose_prime(const polynomial<integer>& f)
+    [[nodiscard]] constexpr modular_image choose_prime(const polynomial<integer>& f,
+                                                       stop_flag                  stop)
     {
       modular_image best  {.prime = integer {}, .factors = {}};
       integer       p     {2};
       std::size_t   tries {0};
       while (tries < 3 && best.factors.size() != 1) {
+        algebraical::detail::throw_if_stopped(stop);
         p = ntheory::next_prime(p);
         if (!(f.leading() % p).is_zero()) {
           const polynomial<zmod> image {monic(reduce(f, p))};
@@ -605,12 +608,14 @@ namespace algebraical {
      * \param[in] p The prime.
      * \param[in] m The target modulus, `p^(2^k)`.
      * \param[out] out Receives the lifted monic factors modulo `m`, in the order of `factors`.
+     * \param[in] stop Polled at each step.
      */
     constexpr void hensel_lift(const polynomial<integer>&             f,
                                std::span<const polynomial<zmod>>      factors,
                                const integer&                         p,
                                const integer&                         m,
-                               std::vector<polynomial<zmod>>&         out)
+                               std::vector<polynomial<zmod>>&         out,
+                               stop_flag                              stop)
     {
       if (factors.size() == 1) {
         out.push_back(monic(reduce(f, m)));
@@ -631,11 +636,12 @@ namespace algebraical {
       hensel_pair                   pair   {.g = std::move(g), .h = std::move(h), .s = bezout.s, .t = bezout.t};
       integer                       at     {p};
       while (at < m) {
+        algebraical::detail::throw_if_stopped(stop);
         at   = at * at;
         pair = hensel_step(f, pair, at);
       }
-      hensel_lift(polynomial<integer> {values(pair.g)}, factors.first(half), p, m, out);
-      hensel_lift(polynomial<integer> {values(pair.h)}, factors.subspan(half), p, m, out);
+      hensel_lift(polynomial<integer> {values(pair.g)}, factors.first(half), p, m, out, stop);
+      hensel_lift(polynomial<integer> {values(pair.h)}, factors.subspan(half), p, m, out, stop);
     }
 
     //! \brief The next combination of `pick.size()` indices below `n`, in lexicographic order.
@@ -664,11 +670,12 @@ namespace algebraical {
      *        its factors. Since `m` passes twice Mignotte's bound times `|lc(f)|`, every true factor shows so.
      * \param[in] f The polynomial, square-free, primitive, with a positive leading coefficient.
      * \param[in] lifted Its monic factors modulo `m`.
-     * \param[out] out Receives its irreducible factors.
+     * \param[out] out Receives its irreducible factors. \param[in] stop Polled at each subset.
      */
     constexpr void recombine(polynomial<integer>               f,
                              std::vector<polynomial<zmod>>     lifted,
-                             std::vector<polynomial<integer>>& out)
+                             std::vector<polynomial<integer>>& out,
+                             stop_flag                         stop)
     {
       const integer m    {lifted.front().context()};
       std::size_t   size {1};
@@ -678,6 +685,7 @@ namespace algebraical {
         bool found {false};
         bool more  {true};
         while (more && !found) {
+          algebraical::detail::throw_if_stopped(stop);
           polynomial<zmod> product {polynomial<zmod> {std::vector<zmod> {zmod {f.leading(), m}}, m}};
           for (const std::size_t i : pick) {
             product *= lifted[i];
@@ -842,11 +850,13 @@ namespace algebraical {
      * \param[in] image The prime and the monic factors modulo it, at least two.
      * \param[in] start The first modulus, a power of the prime past the reconstruction bound.
      * \param[out] out Receives the irreducible factors of `f`.
+     * \param[in] stop Polled at each round, through the lifting and the reductions.
      */
     constexpr void van_hoeij(const polynomial<integer>&        f,
                              const modular_image&              image,
                              const integer&                    start,
-                             std::vector<polynomial<integer>>& out)
+                             std::vector<polynomial<integer>>& out,
+                             stop_flag                         stop)
     {
       const std::size_t r       {image.factors.size()};
       const std::size_t n       {static_cast<std::size_t>(f.degree())};
@@ -860,7 +870,7 @@ namespace algebraical {
       integer         m     {start};
       while (true) {
         std::vector<polynomial<zmod>> lifted;
-        hensel_lift(f, image.factors, image.prime, m, lifted);
+        hensel_lift(f, image.factors, image.prime, m, lifted, stop);
         std::vector<std::vector<integer>> sums;
         sums.reserve(lifted.size());
         for (const polynomial<zmod>& g : lifted) {
@@ -902,8 +912,8 @@ namespace algebraical {
               }
             }
             lll_reduction reduction {matrix<integer> {s + count, r + count, std::move(rows), {}}, rational {3, 4}, false};
-            reduction.floating_pass();
-            reduction.run();
+            reduction.floating_pass(stop);
+            reduction.run(stop);
             const std::vector<integer> d       {reduction.determinants()};
             const matrix<integer>      reduced {std::move(reduction).result().form};
             const integer              bound   {scale * scale * integer {static_cast<std::uint64_t>(r + count)}};
@@ -917,7 +927,8 @@ namespace algebraical {
                 projected.push_back(reduced(k, i) / scale);
               }
             }
-            basis = lll_floating(nonzero_rows(hermite_form(matrix<integer> {kept, r, std::move(projected), {}})));
+            basis = lll_floating(nonzero_rows(hermite_form(matrix<integer> {kept, r, std::move(projected), {}})), rational {3, 4},
+                                 stop);
             if (basis.rows() == 1) {
               out.push_back(f);
               return;
@@ -942,15 +953,17 @@ namespace algebraical {
      *        leading coefficient: Zassenhaus's algorithm, with van Hoeij's recombination past a few modular factors.
      * \param[in] f The polynomial, of degree at least 1.
      * \param[out] out Receives its factors, primitive with positive leading coefficients.
+     * \param[in] stop Polled at each prime tried, each Hensel step, each subset and each round of van Hoeij's.
      */
     constexpr void factor_square_free_integer(const polynomial<integer>&        f,
-                                              std::vector<polynomial<integer>>& out)
+                                              std::vector<polynomial<integer>>& out,
+                                              stop_flag                         stop)
     {
       if (f.degree() == 1) {
         out.push_back(f);
         return;
       }
-      const modular_image image {choose_prime(f)};
+      const modular_image image {choose_prime(f, stop)};
       if (image.factors.size() == 1) {
         out.push_back(f);
         return;
@@ -968,12 +981,12 @@ namespace algebraical {
         m = m * m;
       }
       if (image.factors.size() >= van_hoeij_threshold) {
-        van_hoeij(f, image, m, out);
+        van_hoeij(f, image, m, out, stop);
         return;
       }
       std::vector<polynomial<zmod>> lifted;
-      hensel_lift(f, image.factors, image.prime, m, lifted);
-      recombine(f, std::move(lifted), out);
+      hensel_lift(f, image.factors, image.prime, m, lifted, stop);
+      recombine(f, std::move(lifted), out, stop);
     }
   } // namespace detail
 
@@ -1068,14 +1081,18 @@ namespace algebraical {
    * \return The unit (the content, with the leading coefficient's sign) and the irreducible factors, primitive with
    *         positive leading coefficients, with their multiplicities, by degree, then by coefficients from the
    *         leading one down; the unit zero and no factor for zero.
+   * \param[in] stop A flag that stops the factorisation, polled at each prime tried, each Hensel step, each subset
+   *            and each step of the lattice reductions; none by default.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial_factorization<integer> factor(const polynomial<integer>& p)
+  [[nodiscard]] constexpr polynomial_factorization<integer> factor(const polynomial<integer>& p,
+                                                                   stop_flag                  stop = nullptr)
   {
     polynomial_factorization<integer> square_free {square_free_decomposition(p)};
     polynomial_factorization<integer> out         {.unit = std::move(square_free.unit), .factors = {}};
     for (const polynomial_factor<integer>& part : square_free.factors) {
       std::vector<polynomial<integer>> irreducibles;
-      detail::factor_square_free_integer(part.factor, irreducibles);
+      detail::factor_square_free_integer(part.factor, irreducibles, stop);
       for (polynomial<integer>& irreducible : irreducibles) {
         out.factors.push_back({.factor = std::move(irreducible), .multiplicity = part.multiplicity});
       }
@@ -1093,12 +1110,15 @@ namespace algebraical {
    * \param[in] p The polynomial.
    * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, in the
    *         order of the integers' factors; the unit zero and no factor for zero.
+   * \param[in] stop A flag that stops the factorisation, as for the integers; none by default.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial_factorization<rational> factor(const polynomial<rational>& p)
+  [[nodiscard]] constexpr polynomial_factorization<rational> factor(const polynomial<rational>& p,
+                                                                    stop_flag                   stop = nullptr)
   {
     polynomial_factorization<rational> out {.unit = p.leading(), .factors = {}};
     if (p.degree() > 0) {
-      for (const polynomial_factor<integer>& part : factor(detail::integer_part(p)).factors) {
+      for (const polynomial_factor<integer>& part : factor(detail::integer_part(p), stop).factors) {
         out.factors.push_back({.factor = detail::monic_rational(part.factor), .multiplicity = part.multiplicity});
       }
     }

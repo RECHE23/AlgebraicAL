@@ -91,9 +91,9 @@ namespace {
     using zpoly = polynomial<zmod>;
     const std::vector<zpoly> modular {zpoly::from_integers({1, 1}, integer {3}), zpoly::from_integers({2, 1}, integer {3})};
     std::vector<zpoly>       lifted;
-    algebraical::detail::hensel_lift(ipoly {-1, 0, 1}, modular, integer {3}, integer {81}, lifted);
+    algebraical::detail::hensel_lift(ipoly {-1, 0, 1}, modular, integer {3}, integer {81}, lifted, nullptr);
     std::vector<ipoly> factors;
-    algebraical::detail::recombine(ipoly {-1, 0, 1}, lifted, factors);
+    algebraical::detail::recombine(ipoly {-1, 0, 1}, lifted, factors, nullptr);
     return lifted[1] == zpoly::from_integers({80, 1}, integer {81}) && factors.size() == 2 &&
            factors[0] == ipoly {1, 1} && factors[1] == ipoly {-1, 1};
   }

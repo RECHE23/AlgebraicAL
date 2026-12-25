@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../core/size.hpp"
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -368,8 +369,9 @@ namespace algebraical {
                           .rounds    = 64 + (bits / 8)};
       }
 
-      //! \brief Runs the pass. \return Whether it completed, rather than ran out of its budget.
-      [[nodiscard]] constexpr bool run()
+      //! \brief Runs the pass. \param[in] stop Polled at each step. \return Whether it completed, rather than ran
+      //! out of its budget. \throws algebraical::stopped when `stop` is set.
+      [[nodiscard]] constexpr bool run(stop_flag stop)
       {
         if (m_ != 0) {
           reach(0);
@@ -378,6 +380,7 @@ namespace algebraical {
         std::size_t k         {1};
         std::size_t exchanges {0};
         while (k < m_) {
+          algebraical::detail::throw_if_stopped(stop);
           if (k > reached_) {
             reached_ = k;
             reach(k);
@@ -549,8 +552,9 @@ namespace algebraical {
           , transform_ {transform}
       {}
 
-      //! \brief Runs the reduction. \throws std::domain_error when the rows are dependent.
-      constexpr void run()
+      //! \brief Runs the reduction. \param[in] stop Polled at each step. \throws std::domain_error when the rows
+      //! are dependent. \throws algebraical::stopped when `stop` is set.
+      constexpr void run(stop_flag stop)
       {
         d_[0] = integer {1};
         if (m_ == 0) {
@@ -561,6 +565,7 @@ namespace algebraical {
         std::size_t k     {2};
         std::size_t k_max {1};
         while (k <= m_) {
+          algebraical::detail::throw_if_stopped(stop);
           if (k > k_max) {
             k_max = k;
             gram_schmidt(k);
@@ -580,10 +585,11 @@ namespace algebraical {
       }
 
       //! \brief The floating-point pass, before `run`: most of the work, the rest left to the exact reduction.
-      constexpr void floating_pass()
+      //! \param[in] stop Polled at each step. \throws algebraical::stopped when `stop` is set.
+      constexpr void floating_pass(stop_flag stop)
       {
         l2_reduction pass {b_, h_, transform_, numerator_, denominator_, l2_reduction::default_budget(b_)};
-        static_cast<void>(pass.run()); // completed or not, the rows are a basis of the lattice
+        static_cast<void>(pass.run(stop)); // completed or not, the rows are a basis of the lattice
       }
 
       //! \brief The Gram determinants of the reduced basis, after `run`. \return `d[0..rows]`.
@@ -704,13 +710,14 @@ namespace algebraical {
     /*!
      * \brief The reduction of a basis, the transform carried or not, with a floating-point pass first or not.
      * \param[in] a The basis. \param[in] delta `δ`. \param[in] transform Whether to carry the transform.
-     * \param[in] floating Whether to make the floating-point pass first.
+     * \param[in] floating Whether to make the floating-point pass first. \param[in] stop Polled at each step.
      * \return The basis and the transform.
      */
     [[nodiscard]] constexpr unimodular_reduction lll(const matrix<integer>& a,
                                                      const rational&        delta,
                                                      bool                   transform,
-                                                     bool                   floating = false)
+                                                     bool                   floating,
+                                                     stop_flag              stop)
     {
       require_lll_parameter(delta);
       if (a.rows() > a.columns()) { // dependent, said before the m × m arrays are sized
@@ -718,9 +725,9 @@ namespace algebraical {
       }
       lll_reduction reduction {a, delta, transform};
       if (floating) {
-        reduction.floating_pass();
+        reduction.floating_pass(stop);
       }
-      reduction.run();
+      reduction.run(stop);
       return std::move(reduction).result();
     }
   } // namespace detail
@@ -822,13 +829,16 @@ namespace algebraical {
    * \param[in] a     The basis, its rows linearly independent.
    * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
    * \return The reduced basis.
+   * \param[in] stop  A flag that stops the reduction, polled at each step; none by default.
    * \throws std::invalid_argument when `δ` is out of range.
    * \throws std::domain_error when the rows are linearly dependent.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr matrix<integer> lll(const matrix<integer>& a,
-                                              const rational&        delta = rational {3, 4})
+                                              const rational&        delta = rational {3, 4},
+                                              stop_flag              stop  = nullptr)
   {
-    return detail::lll(a, delta, false).form;
+    return detail::lll(a, delta, false, false, stop).form;
   }
 
   /*!
@@ -836,13 +846,16 @@ namespace algebraical {
    * \param[in] a     The basis, its rows linearly independent.
    * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
    * \return The reduced basis and `U`.
+   * \param[in] stop  A flag that stops the reduction, polled at each step; none by default.
    * \throws std::invalid_argument when `δ` is out of range.
    * \throws std::domain_error when the rows are linearly dependent.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr unimodular_reduction lll_with_transform(const matrix<integer>& a,
-                                                                  const rational&        delta = rational {3, 4})
+                                                                  const rational&        delta = rational {3, 4},
+                                                                  stop_flag              stop  = nullptr)
   {
-    return detail::lll(a, delta, true);
+    return detail::lll(a, delta, true, false, stop);
   }
 
   /*!
@@ -854,13 +867,16 @@ namespace algebraical {
    * \param[in] a     The basis, its rows linearly independent.
    * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
    * \return The reduced basis.
+   * \param[in] stop  A flag that stops the reduction, polled at each step; none by default.
    * \throws std::invalid_argument when `δ` is out of range.
    * \throws std::domain_error when the rows are linearly dependent.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr matrix<integer> lll_floating(const matrix<integer>& a,
-                                                       const rational&        delta = rational {3, 4})
+                                                       const rational&        delta = rational {3, 4},
+                                                       stop_flag              stop  = nullptr)
   {
-    return detail::lll(a, delta, false, true).form;
+    return detail::lll(a, delta, false, true, stop).form;
   }
 
   /*!
@@ -868,13 +884,16 @@ namespace algebraical {
    * \param[in] a     The basis, its rows linearly independent.
    * \param[in] delta `δ`, in `(1/4, 1)`; 3/4 by default.
    * \return The reduced basis and `U`.
+   * \param[in] stop  A flag that stops the reduction, polled at each step; none by default.
    * \throws std::invalid_argument when `δ` is out of range.
    * \throws std::domain_error when the rows are linearly dependent.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr unimodular_reduction lll_floating_with_transform(const matrix<integer>& a,
-                                                                           const rational& delta = rational {3, 4})
+                                                                           const rational& delta        = rational {3, 4},
+                                                                           stop_flag              stop  = nullptr)
   {
-    return detail::lll(a, delta, true, true);
+    return detail::lll(a, delta, true, true, stop);
   }
 } // namespace algebraical
 

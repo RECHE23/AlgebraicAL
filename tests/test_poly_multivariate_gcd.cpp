@@ -286,7 +286,7 @@ TEST(poly_multivariate_modular_gcd)
   const std::size_t    y_and_z[] {1, 2};
   const auto           zippel = [&](const P& f, const P& g, std::span<const std::size_t> params) {
                                   d::point_source points {};
-                                  return d::zippel_gcd(d::word_image(f, 5), d::word_image(g, 5), unit, 0, params, points, five);
+                                  return d::zippel_gcd(d::word_image(f, 5), d::word_image(g, 5), unit, 0, params, points, five, nullptr);
                                 };
   // Modulo 5, y^4 − 1 vanishes at every nonzero point: a leading coefficient of either that does, at the last
   // parameter or the one before; five points in y wanted, four nonzero residues to draw.
@@ -326,7 +326,7 @@ TEST(poly_multivariate_modular_gcd)
   d::point_source   fresh {};
   EXPECT(!d::zippel_gcd(d::word_image((x + one) * (x + y), 1009),
                         d::word_image((x + one) * (x + (y * two) - r.c(alpha)), 1009), d::word_image(one, 1009), 0,
-                        y_only, fresh, big)
+                        y_only, fresh, big, nullptr)
          .has_value());
   // Terms whose sum vanishes, a coefficient that does.
   d::word_mpoly       terms {2};
