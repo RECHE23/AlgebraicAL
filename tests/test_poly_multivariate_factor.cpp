@@ -1,11 +1,14 @@
-// The factorisation of multivariate polynomials over the integers and the rationals: known factorisations (the
-// content and its sign, the variables that divide, the content in the main variable, the square-free parts, the
-// univariate parts, irreducible polynomials), every product checked against the polynomial; the main variable's
-// choice; the lifting's paths forced through a point (an image that splits further, so that Wang's lifting fails and
-// the series' recombination finds the factors) and through a prime too small (whose factors do not multiply back);
-// the stop flag.
+// The factorisation of multivariate polynomials over the integers, the rationals and prime fields: known
+// factorisations (the content and its sign, the variables that divide, the content in the main variable, the
+// square-free parts, the univariate parts, irreducible polynomials), every product checked against the polynomial;
+// the main variable's choice; the lifting's paths forced through a point (an image that splits further, so that
+// Wang's lifting fails and the series' recombination finds the factors) and through a prime too small (whose factors
+// do not multiply back); the stop flag. Over prime fields: characteristic p (p-th powers, parts merged), Kronecker's
+// substitution when no point serves, the recombination forced through a point.
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -224,4 +227,121 @@ TEST(poly_multivariate_factor_stop)
   std::atomic<bool> stop {true};
   const P           f    {(x * y + z + one) * (x + y * z)};
   EXPECT_THROWS(static_cast<void>(factor(f, &stop)), algebraical::stopped);
+}
+
+namespace {
+  using algebraical::zmod;
+  using Z = mpolynomial<zmod>;
+
+  struct field_variables
+  {
+    Z x;
+    Z y;
+    Z z;
+    Z one;
+  };
+
+  field_variables three(long prime)
+  {
+    const integer     m {prime};
+    const std::size_t n {opaque(3)};
+    return {.x = Z::variable(0, n, m), .y = Z::variable(1, n, m), .z = Z::variable(2, n, m), .one = Z::constant(zmod {integer {1}, m}, n)};
+  }
+
+  // The factors' total degrees and multiplicities, in order, or nothing when they do not multiply back.
+  std::vector<std::size_t> shape(const Z& p)
+  {
+    const mpolynomial_factorization<zmod> f {factor(p)};
+    std::vector<std::size_t>              out;
+    if (text(p, f) == "not a factorisation") {
+      return out;
+    }
+    for (const auto& g : f.factors) {
+      out.push_back(static_cast<std::size_t>(g.factor.total_degree()));
+      out.push_back(g.multiplicity);
+    }
+    return out;
+  }
+} // namespace
+
+TEST(poly_multivariate_factor_prime_fields)
+{
+  namespace mf = algebraical::detail::mfactor;
+  using sizes  = std::vector<std::size_t>;
+  {
+    // Variables that divide, a power, a leading coefficient that vanishes at the origin.
+    const auto [x, y, z, one] {three(7)};
+    EXPECT_EQ(shape((x * x - y) * pow(x + y, 3) * (x * z + y * y + one) * (x * x * y + z)), (sizes {1, 3, 2, 1, 2, 1, 3, 1}));
+    EXPECT_EQ(shape(y * z * (x * x + y)), (sizes {1, 1, 1, 1, 2, 1}));
+    EXPECT_EQ(shape(x * x * x), (sizes {1, 3}));
+  }
+  {
+    // Characteristic 2 and 3: a p-th power, whose derivatives all vanish, and the parts Yun leaves behind, merged
+    // with those it finds; a factor whose derivative in x vanishes; a content in x.
+    const auto [x, y, z, one] {three(3)};
+    EXPECT_EQ(shape(pow(x + y, 4) * (x * x + y)), (sizes {1, 4, 2, 1}));
+    EXPECT_EQ(shape(x * x * x - y), (sizes {3, 1}));
+    EXPECT_EQ(shape((y + one) * (x + y) * (x + z)), (sizes {1, 1, 1, 1, 1, 1}));
+    const auto [a, b, c, unit] {three(2)};
+    EXPECT_EQ(shape(pow(a * a * b + c, 2) * (a + b)), (sizes {1, 1, 3, 2}));
+  }
+  {
+    // A polynomial in x alone among three variables, its content y + 2 in x.
+    const auto [x, y, z, one] {three(5)};
+    EXPECT_EQ(shape((x * x + one + one) * (y + one + one)), (sizes {1, 1, 2, 1}));
+    EXPECT_EQ(shape((x * x + one + one) * (x + one)), (sizes {1, 1, 2, 1}));
+  }
+  {
+    // Over GF(2) no point serves (x² + (y² + y)x + y² + y + 1 is (x + 1)² at y = 0 and y = 1): Kronecker's
+    // substitution, its factors recombined; and an irreducible one so.
+    const auto [x, y, z, one] {three(2)};
+    EXPECT_EQ(shape((x + y * y + y + one) * (x + one)), (sizes {1, 1, 2, 1}));
+    EXPECT_EQ(shape(x * x + (y * y + y) * x + one), (sizes {3, 1}));
+  }
+  {
+    // A point forced: x² − y at y = 2 over GF(7) splits as (x − 3)(x + 3), so that Wang's lifting fails, and the
+    // recombination finds nothing; with x + y beside it, it finds x + y.
+    const auto [x, y, z, one] {three(7)};
+    const integer m {7};
+    const auto    at = [&m](long a) {
+                         return std::vector<zmod> {zmod {integer {}, m}, zmod {integer {a}, m}, zmod {integer {}, m}};
+                       };
+    const auto    linear = [&m](long a) {
+                             return polynomial<zmod> {{zmod {integer {a}, m}, zmod {integer {1}, m}}, m};
+                           };
+    std::vector<Z> out;
+    mf::field_factor_at(x * x - y, 0, {.point = at(2), .factors = {linear(-3), linear(3)}}, out, nullptr);
+    EXPECT_EQ(out.size(), std::size_t {1});
+    out.clear();
+    mf::field_factor_at(algebraical::detail::gcd_normal((x * x - y) * (x + y)), 0,
+                        {.point = at(2), .factors = {linear(-3), linear(3), linear(2)}}, out, nullptr);
+    EXPECT_EQ(out.size(), std::size_t {2});
+  }
+  {
+    // x² − y − 1 over GF(7) splits at the origin, x² − 1, and not at a point where y + 1 is no square: that point is
+    // kept.
+    const auto [x, y, z, one] {three(7)};
+    EXPECT_EQ(mf::field_point(x * x - y - one, 0, nullptr).factors.size(), std::size_t {1});
+  }
+  {
+    // The Kronecker substitution's degree overflows a word.
+    const integer m    {2};
+    const Z       huge {Z::from_terms(2, {{.exponents = {std::uint64_t {1} << 33U, 0}, .coefficient = zmod {integer {1}, m}},
+                                        {.exponents = {0, std::uint64_t {1} << 33U}, .coefficient = zmod {integer {1}, m}}},
+                                      m)};
+    EXPECT(!mf::kronecker_weights(huge).has_value());
+    std::vector<Z> out;
+    EXPECT_THROWS(mf::field_kronecker(huge, out, nullptr), std::length_error);
+  }
+  {
+    // A composite modulus, zero, the stop flag.
+    const auto [x, y, z, one] {three(6)};
+    EXPECT_THROWS(static_cast<void>(factor(x + y)), std::domain_error);
+    const auto [a, b, c, unit] {three(7)};
+    const mpolynomial_factorization<zmod> zero {factor(a * unit.zero())};
+    EXPECT(zero.unit.is_zero() && zero.factors.empty());
+    EXPECT(factor((unit + unit + unit) * (a + b)).unit == zmod(integer {3}, integer {7}));
+    std::atomic<bool> stop {true};
+    EXPECT_THROWS(static_cast<void>(factor((a * b + c) * (a + b * c), &stop)), algebraical::stopped);
+  }
 }

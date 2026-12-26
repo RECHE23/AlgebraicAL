@@ -18,6 +18,12 @@ disagreement prints the seed, the case number and the operation line, then exits
 
     python3 fuzz/ntheory.py --driver build/fuzz/fuzz/ntheory_driver --seed S --iterations N
 """
+import os
+
+# SymPy picks python-flint for its ground types when it is installed (the GF(p) oracle needs it), and its
+# DUP_Flint pseudo-division fails when the divisor is the longer: its own types keep it right.
+os.environ.setdefault("SYMPY_GROUND_TYPES", "python")
+
 import argparse
 import math
 import random

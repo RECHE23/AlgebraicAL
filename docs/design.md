@@ -358,10 +358,21 @@ down, where unlucky primes are easy to build, and drive each failure modulo 5, w
 point and `y⁵` equals `y`. Past the primes
 (never at `2^62`) the heuristic GCD of Char, Geddes and Gonnet answers (the last variable at a large integer `ξ`, the
 values' GCD read back from balanced digits in base `ξ`), then the primitive polynomial remainder sequence. Over Q the
-GCD is the integer multiples' made monic. Over `Z/pZ`, for a prime between 1010 and `2^62`, Zippel's method runs with
-that one prime: contents out, `γ` the leading coefficients' GCD, the image's primitive part kept if it divides both,
-four draws of points before the remainder sequence, which alone serves the other moduli (two polynomials in three
-variables of degree 13 modulo 65 537 that it took 132 s over: 1 ms). Two products `f·u`, `f·w` of 3 060
+GCD is the integer multiples' made monic. Over `Z/pZ`, for a prime below `2^62`, Zippel's method runs with that one
+prime: contents out, `γ` the leading coefficients' GCD, the image's primitive part kept if it divides both, four
+draws of points before the remainder sequence, which alone serves the other moduli (two polynomials in three
+variables of degree 13 modulo 65 537 that it took 132 s over: 1 ms). It once started at 1010, for the points'
+supply; but a small field that runs short of points finds out (the Newton abscissas and the monomials' values must
+be distinct, the answer must divide both), so it serves every word prime, and the multivariate factorisation over
+GF(101) met a GCD in three variables of degree 6 that the remainder sequence took 94 s over: 30 ms. A small field's
+monomial values collide, which stops the sparse interpolation but not a dense one: after the sparse draws, as many
+dense ones, each point's image found recursively and read in the skeleton's terms, Brown's unlucky points (an image
+of higher degree in `x_v`, frequent when `p` is near the resultant's degree) put aside and an image of lower degree
+restarting the collection from it (four variables of degree 10 over GF(101): 0.28 s against 14 s). The remainder
+sequence that ends it all is the subresultant one of Collins and Brown, each pseudo-remainder divided exactly by
+`β_i` known from the leading coefficients (`ψ_(i+1) = (−a_i)^(d_(i−1)) / ψ_i^(d_(i−1)−1)`, `β_(i+1) = −a_i
+ψ_(i+1)^(d_i)`), only the last one's content computed; the primitive sequence's content at each step, GCDs
+recursively, had made GF(7) at degree 9 (too few points for any interpolation) last over a minute: 12 s. Two products `f·u`, `f·w` of 3 060
 terms in four variables, `f` of degree 8: 0.20 s against SymPy's 2.4 s (the heuristic GCD alone, 0.62 s); two sparse
 products of 12 terms in six variables of degree up to 55: 2 ms against SymPy's 8.5 s (the heuristic alone, 4.8 s,
 its integers growing with each variable evaluated).
@@ -409,6 +420,23 @@ recombination tries their subsets by increasing size, each product times `lc` sh
 when it divides. With the precomputation and the smaller prime, random products of three or four factors in three
 to five variables went from 1.0 to 5.2 times SymPy's speed to 7 to 26 times, ten to fifteen times faster than
 before on the heaviest; two variables of degree 24 run 18 to 22 times as fast as SymPy.
+
+Over a prime field `GF(p)` the factorisation follows the same lines with no prime to choose and no Wang
+precomputation (whose test needs the integers' primes): the point is drawn in `GF(p)`, the image factored there,
+and Wang's lifting runs with `lc` on every factor; a lifting that ends with no error is the factorisation (`Π u_i =
+lc^(r−1) f`, so the primitive parts multiply to `f` by Gauss's lemma, each irreducible as its image), else the series
+and the recombination. Characteristic `p` changes the square-free part: Yun's algorithm runs in a variable whose
+derivative does not vanish (there is one unless `f` is a `p`-th power, `h(x)^p = h(x^p)` since the coefficients are
+their own `p`-th powers, and then `h` is factored with the multiplicities times `p`); what it leaves, the factors
+whose multiplicity `p` divides and those of vanishing derivative in that variable, is factored again, and equal
+factors from both are merged. Points are scarce in a small field, and an image is more likely to split there than
+over Z (a random image is irreducible with probability about `1/deg`), so the recombination is the common case: a
+candidate is kept when it divides `l·rest`, `l` the leading coefficient of what is left, its primitive part computed
+only then (a GCD per candidate had made one case over GF(5) last over a minute: 0.08 s). When no point serves within
+64 draws, Kronecker's substitution `x_w ↦ t^(b_w)`, `b_w = Π_(u<w) (deg_u f + 1)`, maps `f` one to one onto a
+univariate polynomial whose factors' subset products are read back digit by digit; its degree is the product of the
+degrees, so it is only the last resort, and it refuses (`std::length_error`) past a word. python-flint's
+`nmod_mpoly.factor` is the fuzzer's oracle there, SymPy having no multivariate factorisation over finite fields.
 
 A real algebraic number (`poly/algebraic.hpp`, `real_algebraic`) is a rational, or an irrational root of an
 irreducible, primitive integer polynomial held by an open interval with dyadic ends that holds no other root of it;
@@ -659,8 +687,9 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    isolation by continued fractions (Vincent, Akritas and Strzeboński) with Abbott's quadratic refinement, real
    algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, complex roots by Aberth's
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
-   GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z and Q by Wang's lifting, his leading
-   coefficients precomputed. After those: the multivariate factorisation over GF(p), and F4.
+   GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z, Q and GF(p) by Wang's lifting, his
+   leading coefficients precomputed over Z. After those: F4, and extension fields at run time for the factorisation
+   over small prime fields.
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass

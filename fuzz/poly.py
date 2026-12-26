@@ -26,6 +26,12 @@ seed, the case number and the operation line, then exits with status 1:
 
     python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
 """
+import os
+
+# SymPy picks python-flint for its ground types when it is installed (the GF(p) oracle needs it), and its
+# DUP_Flint pseudo-division fails when the divisor is the longer: its own types keep it right.
+os.environ.setdefault("SYMPY_GROUND_TYPES", "python")
+
 import argparse
 import math
 import random
@@ -37,6 +43,7 @@ try:
     import mpmath
     import sympy
     from sympy import QQ, ZZ, Poly
+    from sympy.polys.orderings import monomial_key
 except ImportError:  # pragma: no cover
     sympy = None
 
@@ -773,9 +780,10 @@ def mpoly_text(ring, terms):
 
 
 class MFactor:
-    """A check of a multivariate factorisation against SymPy's factor_list: the unit (over Z the content with the
-    leading coefficient's sign, over Q the leading coefficient, in the monomial order) and the factors with their
-    multiplicities, each primitive with a positive leading coefficient over Z, monic over Q, in any order."""
+    """A check of a multivariate factorisation against SymPy's factor_list over Z and Q, python-flint's
+    nmod_mpoly.factor over a prime field: the unit (over Z the content with the leading coefficient's sign, over a
+    field the leading coefficient, in the monomial order) and the factors with their multiplicities, each primitive
+    with a positive leading coefficient over Z, monic over a field, in any order."""
 
     def __init__(self, ring, order, n, poly):
         self.ring, self.order, self.n, self.poly = ring, order, n, poly
@@ -784,7 +792,7 @@ class MFactor:
         return f"the factorisation of {self.poly.as_expr()} over {self.ring.name()}"
 
     def normal(self, f):
-        terms = f.terms(order=self.order)
+        terms = f.terms(order=monomial_key(self.order))
         lead = terms[0][1]
         if self.ring.kind == "Q":
             return frozenset((e, Fraction(int(sympy.Rational(c / lead).p), int(sympy.Rational(c / lead).q)))
@@ -792,14 +800,39 @@ class MFactor:
         sign = -1 if lead < 0 else 1
         return frozenset((e, sign * int(c)) for e, c in terms), sign
 
+    def field_expected(self):
+        """The unit and the factors over GF(p), by python-flint, each made monic in the monomial order."""
+        import flint
+        p, key = self.ring.modulus, monomial_key(self.order)
+        ctx = flint.nmod_mpoly_ctx.get(tuple(f"y{i}" for i in range(self.n)), modulus=p)
+        terms = {e: int(c) % p for e, c in self.poly.terms()}
+        _, factors = ctx.from_dict(terms).factor()
+        expected = {}
+        for f, m in factors:
+            d = {tuple(int(x) for x in e): int(c) for e, c in f.to_dict().items()}
+            inverse = pow(d[max(d, key=key)], -1, p)
+            normal = frozenset((e, c * inverse % p) for e, c in d.items())
+            expected[normal] = expected.get(normal, 0) + int(m)
+        return terms[max(terms, key=key)], expected
+
     def matches(self, got):
+        if self.ring.kind == "P":
+            unit, expected = self.field_expected()
+            parts = got.split(" ; ")
+            found = {}
+            for part in parts[1:]:
+                body, _, m = part.rpartition("^")
+                k = frozenset((tuple(int(x) for x in e.split(".")), int(c))
+                              for e, c in (t.split(":") for t in body.split("|")))
+                found[k] = found.get(k, 0) + int(m)
+            return parts[0] == str(unit) and found == expected
         unit, factors = self.poly.factor_list()
         expected = {}
         for f, m in factors:
             key, sign = self.normal(f)
             expected[key] = expected.get(key, 0) + m
             unit = unit * sign ** m
-        lead = self.poly.terms(order=self.order)[0][1]
+        lead = self.poly.terms(order=monomial_key(self.order))[0][1]
         if self.ring.kind == "Q":
             unit = lead
         parts = got.split(" ; ")
@@ -817,14 +850,17 @@ class MFactor:
 
 def mfactor_case(rng):
     """A product of one to three small factors in one to four variables, some squared, times a constant and at
-    times a variable, over Z or Q."""
-    kind = rng.choice(["Z", "Z", "Q"])
-    ring = Ring(kind)
+    times a variable, over Z, Q or a prime field (where a factor is at times raised to the p-th power)."""
+    kind = rng.choice(["Z", "Z", "Q", "P", "P"])
+    # Below 2^31 over GF(p): python-flint's factor sorts its factors through C ints.
+    ring = Ring(kind, rng.choice([q for q in PRIMES if q < 2**31] + [2**31 - 1]) if kind == "P" else None)
     n = rng.choice([1, 2, 2, 3, 3, 4])
     order = rng.choice(["lex", "grlex", "grevlex"])
     symbols = sympy.symbols(f"y0:{n}")
     domain = sympy.QQ if kind == "Q" else sympy.ZZ
-    reach = rng.choice([1, 2, 3])
+    # Below 100 the field runs short of points: its GCDs fall back on the subresultant sequence, so the degrees stay
+    # small there.
+    reach = 1 if kind == "P" and ring.modulus < 100 else rng.choice([1, 2, 3])
 
     def draw():
         out = {}
@@ -839,13 +875,18 @@ def mfactor_case(rng):
         f = draw()
         if f.is_zero:
             continue
-        product = product * f ** rng.choice([1, 1, 1, 2])
+        power = rng.choice([1, 1, 1, 2])
+        if kind == "P" and ring.modulus <= 5 and rng.randrange(4) == 0:
+            power = ring.modulus
+        product = product * f ** power
     if rng.randrange(4) == 0:
         product = product * sympy.Poly(symbols[rng.randrange(n)], *symbols, domain=domain)
+    if kind == "P":
+        product = product.trunc(ring.modulus)
     if product.is_zero:
         product = sympy.Poly.from_dict({(0,) * n: 1}, *symbols, domain=domain)
     terms = []
-    for e, c in product.terms(order=order):
+    for e, c in product.terms(order=monomial_key(order)):
         terms.append((e, Fraction(int(sympy.Rational(c).p), int(sympy.Rational(c).q)) if kind == "Q" else int(c)))
     return f"mfactor {ring.name()} {order} {n} {mpoly_text(ring, terms)}", MFactor(ring, order, n, product)
 
@@ -873,7 +914,7 @@ def mpoly_case(rng):
     product = (sympy.Poly.from_dict(a or {(0,) * n: 0}, *symbols, domain=domain) *
                sympy.Poly.from_dict(b or {(0,) * n: 0}, *symbols, domain=domain))
     terms = [(e, ring.reduce(Fraction(int(c.numerator), int(c.denominator)) if kind == "Q" else int(c)))
-             for e, c in product.terms(order=order)]
+             for e, c in product.terms(order=monomial_key(order))]
     terms = [(e, c) for e, c in terms if c != 0]
     line = f"mmul {ring.name()} {order} {n} {mpoly_text(ring, a.items())} {mpoly_text(ring, b.items())}"
     return line, mpoly_text(ring, terms)
@@ -907,7 +948,7 @@ def mpoly_exact_case(rng):
 
     def terms_of(p):
         out = []
-        for e, c in p.terms(order=order):
+        for e, c in p.terms(order=monomial_key(order)):
             c = Fraction(int(c.numerator), int(c.denominator)) if kind == "Q" else ring.reduce(int(c))
             if c != 0:
                 out.append((e, c))
@@ -988,7 +1029,7 @@ def groebner_case(rng):
     key = sympy.polys.orderings.monomial_key(order)
     out = []
     for g in basis.exprs:
-        terms = sympy.Poly(g, *symbols, **options).terms(order=order)
+        terms = sympy.Poly(g, *symbols, **options).terms(order=monomial_key(order))
         if kind == "Q":
             terms = [(e, Fraction(int(c.numerator), int(c.denominator))) for e, c in terms]
             lead = terms[0][1]

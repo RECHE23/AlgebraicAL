@@ -33,7 +33,7 @@
 //   mgcd R O n a b                              their GCD so (Z, Q or a prime)
 //   mgb R O n f1;f2;…                           the reduced Gröbner basis of the polynomials (Q or a prime), its
 //                                               elements so, separated by ` ; ` (`none` for the zero ideal)
-//   mfactor R O n a                             the factorisation over R (Z or Q): the unit, then each irreducible
+//   mfactor R O n a                             the factorisation over R (Z, Q or a prime): the unit, then each irreducible
 //                                               factor so with ^multiplicity, separated by ` ; `
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
 //                                               polynomial a (from 0, increasing), β b's j-th; O is add, sub, mul or
@@ -503,7 +503,10 @@ namespace {
       if (f.at(1) == "Q") {
         return mfactor_op(rationals {}, f);
       }
-      return mfactor_op(integers {}, f);
+      if (f.at(1) == "Z") {
+        return mfactor_op(integers {}, f);
+      }
+      return mfactor_op(residues {integer {f.at(1)}}, f);
     }
     if (f.at(0) == "mgb") {
       if (f.at(1) == "Q") {

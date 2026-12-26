@@ -113,6 +113,15 @@ class TestMpoly(unittest.TestCase):
         self.assertEqual(mpoly.factor({(0, 0, 0): 5}), (5, []))
         with self.assertRaises(ValueError):
             mpoly.factor({(1, 0): 1, (1,): 1})
+        # GF(7): (x + y)^2 (x - y) times 3, the factors monic; GF(3): a cube, x^3 - y irreducible; a composite.
+        unit, factors = mpoly.factor({(3, 0): 3, (2, 1): 3, (1, 2): 4, (0, 3): 4}, 7)
+        self.assertEqual(unit, 3)
+        self.assertEqual(sorted((sorted(f.items()), m) for f, m in factors),
+                         sorted([(sorted({(1, 0): 1, (0, 1): 1}.items()), 2), (sorted({(1, 0): 1, (0, 1): 6}.items()), 1)]))
+        self.assertEqual(mpoly.factor({(3, 0): 1, (0, 3): 1}, 3), (1, [({(1, 0): 1, (0, 1): 1}, 3)]))
+        self.assertEqual(mpoly.factor({(3, 0): 1, (0, 1): 2}, 3), (1, [({(3, 0): 1, (0, 1): 2}, 1)]))
+        with self.assertRaises(ValueError):
+            mpoly.factor({(1, 0): 1, (0, 1): 1}, 6)
 
     def test_against_sympy(self):
         try:

@@ -1812,25 +1812,20 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
                                          using R = typename Ring::type;
-                                         if constexpr (std::same_as<R, algebraical::zmod>) {
-                                           throw std::invalid_argument {"mpoly: factorisations over Z or Q only"};
+                                         const auto x {read_mpoly<Ring>(a, variables, modulus)};
+                                         // Without the GIL always; past 16 terms or a total degree of 16, on a
+                                         // thread of its own, which Ctrl-C stops.
+                                         constexpr std::int64_t                          degree {16};
+                                         const algebraical::mpolynomial_factorization<R> f {interruptible(
+                                                                                              heavy(x) || x.total_degree() > degree,
+                                                                                              [&](algebraical::stop_flag stop) { return factor(x, stop); })};
+                                         owned list {PyList_New(static_cast<Py_ssize_t>(f.factors.size()))};
+                                         for (std::size_t k {0}; k < f.factors.size(); ++k) {
+                                           PyList_SetItem(list.get(), static_cast<Py_ssize_t>(k),
+                                                          tuple_of(owned {terms_of_mpoly<Ring>(f.factors[k].factor)},
+                                                                   owned {PyLong_FromSize_t(f.factors[k].multiplicity)}));
                                          }
-                                         else {
-                                           const auto x {read_mpoly<Ring>(a, variables, modulus)};
-                                           // Without the GIL always; past 16 terms or a total degree of 16, on a
-                                           // thread of its own, which Ctrl-C stops.
-                                           constexpr std::int64_t                          degree {16};
-                                           const algebraical::mpolynomial_factorization<R> f {interruptible(
-                                                                                                heavy(x) || x.total_degree() > degree,
-                                                                                                [&](algebraical::stop_flag stop) { return factor(x, stop); })};
-                                           owned list {PyList_New(static_cast<Py_ssize_t>(f.factors.size()))};
-                                           for (std::size_t k {0}; k < f.factors.size(); ++k) {
-                                             PyList_SetItem(list.get(), static_cast<Py_ssize_t>(k),
-                                                            tuple_of(owned {terms_of_mpoly<Ring>(f.factors[k].factor)},
-                                                                     owned {PyLong_FromSize_t(f.factors[k].multiplicity)}));
-                                           }
-                                           return tuple_of(owned {Ring::write(f.unit)}, owned {list.release()});
-                                         }
+                                         return tuple_of(owned {Ring::write(f.unit)}, owned {list.release()});
                                        });
                       });
   }

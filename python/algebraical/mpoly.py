@@ -108,7 +108,7 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
 
     Over the integers its leading coefficient (in lexicographic order) is positive and its content the GCD of the
     contents (Zippel's sparse modular method); over the rationals and modulo a prime it is monic (Zippel's method too,
-    for a prime between 1010 and 2**62).
+    for a prime below 2**62).
 
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime and a
@@ -118,21 +118,24 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
 
 
-def factor(a: Mapping[tuple[int, ...], Coefficient]) -> tuple[Coefficient, list[tuple[Polynomial, int]]]:
-    """Return the factorisation into irreducibles ``(unit, [(factor, multiplicity), ...])`` over the integers or the
-    rationals: over the integers the unit is the content with the leading coefficient's sign (in lexicographic
-    order) and the factors are primitive with positive leading coefficients; over the rationals the unit is the
-    leading coefficient and the factors are monic. The factors come by total degree, then by their text. ``(0, [])``
-    for zero.
+def factor(a: Mapping[tuple[int, ...], Coefficient],
+           modulus: Optional[SupportsIndex] = None) -> tuple[Coefficient, list[tuple[Polynomial, int]]]:
+    """Return the factorisation into irreducibles ``(unit, [(factor, multiplicity), ...])`` over the integers, the
+    rationals or, given a prime ``modulus``, GF(p): over the integers the unit is the content with the leading
+    coefficient's sign (in lexicographic order) and the factors are primitive with positive leading coefficients;
+    over a field the unit is the leading coefficient and the factors are monic. The factors come by total degree,
+    then by their text. ``(0, [])`` for zero.
 
-    The method: the content and the square-free parts in a main variable by GCDs, then for each part a point of the
-    other variables, the univariate image factored, and Wang's lifting of its factors with the leading coefficient
-    imposed (a recombination of the factors lifted as power series when the image splits further).
+    The method: the content and the square-free parts in a main variable by GCDs (Yun's algorithm, in
+    characteristic p too), then for each part a point of the other variables, the univariate image factored, and
+    Wang's lifting of its factors with their leading coefficients imposed (a recombination of the factors lifted as
+    power series when the image splits further). Over a field too small for any point to serve, Kronecker's
+    substitution.
 
     Raises:
-        ValueError: the exponent tuples differ in length, or an exponent is negative.
+        ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime.
     """
-    ring = _Ring((a,), None)
+    ring = _Ring((a,), modulus)
     unit, factors = _algebraical.mpoly_factor(ring.kind, ring.modulus, ring.variables, *ring.inputs)
     return ring.value(unit), [(ring.polynomial(f), m) for f, m in factors]
 

@@ -17,7 +17,23 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   imposed (Wang's precomputation from the factors of the leading coefficient); when the image splits further than
   the polynomial, Zassenhaus's recombination of its factors lifted as power series. A stop flag is polled at each
   point, degree and subset. Random products of two to four factors in two to five variables: 7 to 26 times SymPy's
-  speed. Python: `mpoly.factor`. The fuzzer checks factorisations against SymPy's.
+  speed. Over a prime field GF(p) too (the unit the leading coefficient, the factors monic): Yun's algorithm in
+  characteristic p (p-th powers taken apart), the point and the image in GF(p), Wang's lifting with the leading
+  coefficient on every factor, the recombination; Kronecker's substitution when the field is too small for any point.
+  Python: `mpoly.factor(a, modulus=None)`. The fuzzer checks factorisations against SymPy's over Z and Q and
+  python-flint's (`nmod_mpoly.factor`) over GF(p).
+
+### Changed
+
+- **Multivariate GCD over small prime fields**: Zippel's method now runs for every prime below 2^62, not only above
+  1010; a field too small for its points finds out (the abscissas and the monomials' values must be distinct, the
+  answer must divide). When its sparse interpolation fails (monomial values collide in a small field), a dense one
+  follows, the images found recursively at every point, Brown's unlucky points (an image of higher degree) put aside
+  and a lower one restarting the collection. The last resort, the remainder sequence, is now the subresultant one
+  (Collins, Brown): exact divisions by known factors instead of a content at each step. A GCD in three variables of
+  degree 6 over GF(101), 94 s by the primitive sequence, takes 30 ms; one in four variables of degree 10 over GF(101)
+  0.28 s instead of 14 s; over GF(7) at degree 9, too few points for any interpolation, the subresultant sequence
+  answers in 12 s where the primitive one took over a minute.
 
 ## 2026.12.15 — 2026-12-25
 

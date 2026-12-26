@@ -204,7 +204,7 @@ In `algebraical`:
   packed in one word, powers, evaluation, substitution, derivatives and the coefficients in one variable; exact
   division by Monagan and Pearce's heap, GCDs (over Z by Zippel's sparse modular method), and reduced Gröbner bases
   over Q and Z/pZ (Buchberger with Gebauer and Möller's criteria) with normal forms, and the factorisation into
-  irreducibles over Z and Q (Wang's lifting of a univariate image's factors). Fateman's product `f·(f + 1)`,
+  irreducibles over Z, Q and GF(p) (Wang's lifting of a univariate image's factors). Fateman's product `f·(f + 1)`,
   `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s); cyclic-5's Gröbner basis over Q 13 ms (SymPy 0.35 s).
 - **Real algebraic numbers:** `real_algebraic`, a rational or an irrational root of an irreducible integer polynomial
   held by an isolating interval: the real roots of a polynomial as such numbers, exact comparison, the four
@@ -319,6 +319,7 @@ mpoly.mul({(1, 0): 1, (0, 1): 1}, {(1, 0): 1, (0, 1): -1})   # {(2, 0): 1, (0, 2
 mpoly.gcd({(2, 0): 1, (0, 2): -1}, {(2, 0): 1, (1, 1): 2, (0, 2): 1})   # {(1, 0): 1, (0, 1): 1}: x + y
 mpoly.groebner([{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}], order="lex")  # x − y, y² − 1/2
 mpoly.factor({(2, 0): 2, (0, 2): -2})   # (2, [({(1, 0): 1, (0, 1): 1}, 1), ({(1, 0): 1, (0, 1): -1}, 1)]): 2(x + y)(x − y)
+mpoly.factor({(3, 0): 1, (0, 3): 1}, 3)   # (1, [({(1, 0): 1, (0, 1): 1}, 3)]): x³ + y³ = (x + y)³ over GF(3)
 matrix.det([[2, -1, 0], [-1, 2, -1], [0, -1, 2]])   # 4
 matrix.solve([[2, 1], [1, 3]], [1, 2])         # [Fraction(1, 5), Fraction(3, 5)]
 matrix.lll([[1, 0, 0, 1345], [0, 1, 0, 35], [0, 0, 1, 154]])   # [[0, 9, -2, 7], [1, 1, -9, -6], [1, -3, -8, 8]]

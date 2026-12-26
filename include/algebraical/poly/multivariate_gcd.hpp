@@ -234,8 +234,38 @@ namespace algebraical {
     }
 
     /*!
-     * \brief The GCD by the primitive remainder sequence in the first variable that occurs, the contents in it by
-     *        GCDs in the others: over the integers or a field (an integral domain whose constants' GCD is known).
+     * \brief The pseudo-remainder proper: `lc(b)^(deg a − deg b + 1) · a mod b` in one variable, the powers the steps
+     *        did not use made up at the end. \param[in] a The dividend, of degree in `v` at least `b`'s.
+     * \param[in] b The divisor, of positive degree in `v`. \param[in] v The variable. \param[in] stop Polled at each
+     *            step. \return It.
+     */
+    template <class R>
+    [[nodiscard]] constexpr mpolynomial<R> strict_pseudo_remainder(const mpolynomial<R>& a,
+                                                                   const mpolynomial<R>& b,
+                                                                   std::size_t           v,
+                                                                   stop_flag             stop)
+    {
+      const std::int64_t   top  {b.degree(v)};
+      const mpolynomial<R> lead {nonzero_coefficients_in(b, v).back()};
+      mpolynomial<R>       r    {a};
+      std::uint64_t        owed {static_cast<std::uint64_t>(a.degree(v) - top + 1)};
+      while (!r.is_zero() && r.degree(v) >= top) {
+        algebraical::detail::throw_if_stopped(stop);
+        const std::int64_t   shift {r.degree(v) - top};
+        const mpolynomial<R> head  {nonzero_coefficients_in(r, v).back()};
+        r = (lead * r) - (head * variable_power(r, v, static_cast<std::uint64_t>(shift)) * b);
+        --owed;
+      }
+      return r * pow(lead, owed);
+    }
+
+    /*!
+     * \brief The GCD by the subresultant remainder sequence (Collins, Brown) in the first variable that occurs: the
+     *        contents in it by GCDs in the others first; then each pseudo-remainder divided exactly by `β_i`, known
+     *        from the leading coefficients (`ψ_(i+1) = (−a_i)^(d_(i−1)) / ψ_i^(d_(i−1) − 1)`, `β_(i+1) = −a_i
+     *        ψ_(i+1)^(d_i)`), so that no content is computed along the way, only the last remainder's: the primitive
+     *        sequence's content at each step had made GCDs over small prime fields, where Zippel's method runs short of
+     *        points, last minutes. Over the integers or a field (an integral domain whose constants' GCD is known).
      * \param[in] a,b The polynomials. \param[in] stop Polled at each pseudo-remainder step (none by default, as
      *            declared above). \return Their GCD, normalised (\ref gcd_normal); zero for two zeros.
      */
@@ -265,15 +295,29 @@ namespace algebraical {
       if (x.degree(v) < y.degree(v)) {
         std::swap(x, y);
       }
-      while (y.degree(v) > 0) {
-        const mpolynomial<R> r {pseudo_remainder(x, y, v, stop)};
-        x = std::move(y);
-        if (r.is_zero()) {
-          return gcd_normal(c * x);
-        }
-        y = exact_quotient(r, content_in(r, v, stop));
+      const mpolynomial<R> one   {mpolynomial<R>::constant(a.one(), a.variables(), a.order())};
+      std::int64_t         d     {x.degree(v) - y.degree(v)};
+      mpolynomial<R>       beta  {-one}; // (−1)^(d + 1)
+      mpolynomial<R>       psi   {-one};
+      if (d % 2 != 0) {
+        beta = one;
       }
-      return gcd_normal(c); // y is free of v and primitive in it: a constant of the ring
+      while (y.degree(v) > 0) {
+        const mpolynomial<R> r {strict_pseudo_remainder(x, y, v, stop)};
+        if (r.is_zero()) {
+          return gcd_normal(c * exact_quotient(y, content_in(y, v, stop)));
+        }
+        const mpolynomial<R> next {exact_quotient(r, beta)};
+        const mpolynomial<R> lead {-nonzero_coefficients_in(y, v).back()};
+        if (d > 0) {
+          psi = exact_quotient(pow(lead, static_cast<std::uint64_t>(d)), pow(psi, static_cast<std::uint64_t>(d - 1)));
+        }
+        d    = y.degree(v) - next.degree(v);
+        beta = lead * pow(psi, static_cast<std::uint64_t>(d));
+        x    = std::move(y);
+        y    = next;
+      }
+      return gcd_normal(c); // the primitive parts' GCD is free of v: a constant of the ring
     }
 
     //! \brief The largest coefficient in absolute value. \param[in] p The polynomial. \return It.
@@ -765,10 +809,13 @@ namespace algebraical {
      * \brief The GCD modulo a prime of two polynomials in `x_v` and the parameters, scaled so that its leading
      *        coefficient in `x_v` is `γ`, by Zippel's sparse interpolation: the last parameter put at a point, the
      *        image found recursively gives the skeleton; at as many more points as the bound on its degree in that
-     *        parameter, \ref sparse_image; then Newton's interpolation in it.
+     *        parameter, \ref sparse_image, or, dense, the image found recursively again, its terms read in the
+     *        skeleton's (Brown's dense interpolation, which a small field's colliding monomial values do not stop);
+     *        then Newton's interpolation in it.
      * \param[in] f,g The polynomials, their degrees in `x_v` positive. \param[in] gamma `γ`, which divides both
      *        leading coefficients. \param[in] v The main variable. \param[in] params The parameters.
      * \param[in,out] points The points. \param[in] modulus The prime. \param[in] stop Polled at each point.
+     * \param[in] dense Whether the images come recursively rather than from the skeleton's sparse system.
      * \return The image, in lexicographic order; nothing when the points or the skeleton fail.
      */
     [[nodiscard]] constexpr std::optional<word_mpoly> zippel_gcd(const word_mpoly&                 f,
@@ -778,7 +825,8 @@ namespace algebraical {
                                                                  std::span<const std::size_t>      params,
                                                                  point_source&                     points,
                                                                  const ntheory::detail::modulus64& modulus,
-                                                                 stop_flag                         stop)
+                                                                 stop_flag                         stop,
+                                                                 bool                              dense = false)
     {
       if (params.empty()) {
         const std::vector<limb>    u     {word_gcd(word_dense(f, v), word_dense(g, v), modulus)};
@@ -799,9 +847,10 @@ namespace algebraical {
       const std::uint64_t                df    {f.degree(v)};
       const std::uint64_t                dg    {g.degree(v)};
       std::vector<limb>                  alphas;
+      std::vector<limb>                  unlucky; // the dense images' points whose GCD came out too large
       std::vector<std::vector<limb>>     values;
       word_mpoly                         skeleton {f.n};
-      for (std::uint64_t j {0}; j <= bound; ++j) {
+      while (alphas.size() <= bound) {
         algebraical::detail::throw_if_stopped(stop);
         // A new point at which neither leading coefficient vanishes.
         word_mpoly fa    {f.n};
@@ -810,7 +859,7 @@ namespace algebraical {
         bool       found {false};
         for (int attempt {0}; attempt < point_tries && !found; ++attempt) {
           alpha = points.draw(modulus.value);
-          if (std::ranges::find(alphas, alpha) == alphas.end()) {
+          if (std::ranges::find(alphas, alpha) == alphas.end() && std::ranges::find(unlucky, alpha) == unlucky.end()) {
             fa    = word_substitute(f, y, alpha, modulus);
             ga    = word_substitute(g, y, alpha, modulus);
             found = fa.degree(v) == df && ga.degree(v) == dg;
@@ -820,13 +869,43 @@ namespace algebraical {
           return std::nullopt;
         }
         const word_mpoly gamma_a {word_substitute(gamma, y, alpha, modulus)};
-        if (j == 0) {
-          std::optional<word_mpoly> first {zippel_gcd(fa, ga, gamma_a, v, rest, points, modulus, stop)};
-          if (!first.has_value()) {
+        if (alphas.empty() || dense) {
+          std::optional<word_mpoly> image {zippel_gcd(fa, ga, gamma_a, v, rest, points, modulus, stop, dense)};
+          if (!image.has_value()) {
             return std::nullopt;
           }
-          skeleton = std::move(*first);
-          values.push_back(skeleton.coefficients);
+          if (alphas.empty()) {
+            skeleton = std::move(*image);
+            values.push_back(skeleton.coefficients);
+          }
+          // Brown's unlucky points: an image of higher degree in x_v is put aside; one of lower degree shows the
+          // points so far unlucky, and the collection starts again from it.
+          else if (image->degree(v) > skeleton.degree(v)) {
+            unlucky.push_back(alpha);
+            continue;
+          }
+          else if (image->degree(v) < skeleton.degree(v)) {
+            unlucky.insert(unlucky.end(), alphas.begin(), alphas.end());
+            skeleton = std::move(*image);
+            values.assign(1, skeleton.coefficients);
+            alphas.assign(1, alpha);
+            continue;
+          }
+          else {
+            // Its terms in the skeleton's places, zero where it lacks one; a term the skeleton lacks fails the draw.
+            std::vector<limb> row(skeleton.size(), 0);
+            for (std::size_t k {0}; k < image->size(); ++k) {
+              std::size_t t {0};
+              while (t < skeleton.size() && !std::ranges::equal(skeleton.monomial(t), image->monomial(k))) {
+                ++t;
+              }
+              if (t == skeleton.size()) {
+                return std::nullopt;
+              }
+              row[t] = image->coefficients[k];
+            }
+            values.push_back(std::move(row));
+          }
         }
         else {
           std::optional<std::vector<limb>> image {sparse_image(fa, ga, gamma_a, v, rest, skeleton, points, modulus)};
@@ -1075,12 +1154,13 @@ namespace algebraical {
       return mpolynomial<R>::from_terms(p.variables(), terms, p.context(), p.order());
     }
 
-    //! \brief The bounds of the primes for which \ref prime_field_gcd runs: above that of the points' supply (a
-    //!        thousand points or more), below `2^62` (the word arithmetic's).
+    //! \brief The bound of the primes for which \ref prime_field_gcd runs: below `2^62` (the word arithmetic's). A
+    //!        small field runs short of points, which Zippel's method finds out (the abscissas and the monomials'
+    //!        values must be distinct, the answer must divide), and the primitive remainder sequence takes over.
     //! \param[in] p The modulus. \return Whether it is in range; its primality is checked apart.
     [[nodiscard]] constexpr bool word_field(const integer& p)
     {
-      return p > integer {modular_floor} && p < integer {word_prime_start};
+      return p < integer {word_prime_start};
     }
 
     //! \brief A polynomial over a word prime field as a word polynomial. \param[in] f The polynomial.
@@ -1136,8 +1216,8 @@ namespace algebraical {
      * \brief The GCD over a prime field of word size by Zippel's method, as over the integers with one prime: the
      *        contents in the first variable `x_v` that occurs taken out (their GCD a factor of the answer), `γ` the
      *        GCD of the leading coefficients in `x_v`, then \ref zippel_gcd; its primitive part in `x_v` is the GCD
-     *        when it divides both, the points being drawn again otherwise, up to `tries` times, before the primitive
-     *        remainder sequence. An image of degree 0 in `x_v` proves the primitive parts coprime: no evaluation
+     *        when it divides both, the points being drawn again otherwise, up to `tries` times sparse and as many
+     *        dense, before the subresultant remainder sequence. An image of degree 0 in `x_v` proves the primitive parts coprime: no evaluation
      *        lowers the degree of a GCD whose leading coefficients stay nonzero.
      * \param[in] a,b The polynomials, nonzero, their modulus a prime for which \ref word_field holds.
      * \param[in] tries The number of draws. \param[in] stop Polled at each point and remainder step.
@@ -1175,8 +1255,9 @@ namespace algebraical {
       const word_mpoly                 gp      {word_image(g, prime)};
       const word_mpoly                 lead    {word_image(gamma, prime)};
       point_source                     points  {};
-      for (int attempt {0}; attempt < tries; ++attempt) {
-        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, lead, v, params, points, modulus, stop)};
+      // Sparse first, then dense: a small field's monomial values collide, its abscissas do not.
+      for (int attempt {0}; attempt < 2 * tries; ++attempt) {
+        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, lead, v, params, points, modulus, stop, attempt >= tries)};
         if (image.has_value()) {
           if (image->degree(v) == 0) {
             return c;
@@ -1200,7 +1281,7 @@ namespace algebraical {
    *        exponent) come out first, so that the cost follows the spread of the exponents and not their size. Then,
    *        over the integers Zippel's sparse modular method,
    *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
-   *        multiples; over a prime field between 1010 and `2^62` Zippel's method with that prime (\ref
+   *        multiples; over a prime field below `2^62` Zippel's method with that prime (\ref
    *        detail::prime_field_gcd), otherwise the primitive remainder sequence.
    * \param[in] a,b The polynomials, of the same ring, variables and order.
    * \param[in] stop A flag that stops the computation, polled at each prime, evaluation point and remainder step;
