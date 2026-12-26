@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.17 — 2026-12-26
+
 ### Added
 
 - **Finite fields chosen at run time**: `fq_field`, `GF(p^k)` for a prime `p` below 2^64 and a monic irreducible
