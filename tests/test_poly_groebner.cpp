@@ -4,6 +4,7 @@
 // the steps of a reduction (subtract_multiple, take_leading), and the errors.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -174,6 +175,62 @@ TEST(poly_groebner_f4)
   for (const integer& q : {(integer {1} << 63U) - integer {25}, (integer {1} << 64U) + integer {13}}) {
     EXPECT(algebraical::groebner_basis<zmod>(cyclic<zmod>(opaque(4), q, g)).size() == 7);
   }
+}
+
+TEST(poly_groebner_modular)
+{
+  namespace d = algebraical::detail;
+  // The multimodular method over Q agrees with Buchberger's algorithm: cyclic-5 and katsura-3 in grevlex (by their
+  // homogenizations), cyclic-5 made homogeneous in grlex and grevlex (directly).
+  const monomial_order g  {monomial_order::grevlex};
+  const std::vector<Q> c5 {cyclic<rational>(opaque(5), {}, g)};
+  EXPECT(algebraical::groebner_basis<rational>(c5) == d::buchberger_basis<rational>(c5));
+  const std::vector<Q> k3 {katsura3(g)};
+  EXPECT(algebraical::groebner_basis<rational>(k3) == d::buchberger_basis<rational>(k3));
+  for (const monomial_order order : {monomial_order::grlex, g}) {
+    std::vector<Q> h5   {cyclic<rational>(opaque(5), {}, order)};
+    Q              last {Q::variable(4, 5, {}, order)};
+    h5.back() = h5.back() + Q::constant(rational {1}, 5, order) - (last * last * last * last * last);
+    EXPECT(algebraical::groebner_basis<rational>(h5) == d::buchberger_basis<rational>(h5));
+  }
+  // Fractions, and a zero among the generators; zeros only: the zero ideal.
+  const Q              x         {Q::variable(0, opaque(2), {}, g)};
+  const Q              y         {Q::variable(1, 2, {}, g)};
+  const Q              one       {Q::constant(rational {1}, 2, g)};
+  const Q              third     {Q::constant(rational {1, 3}, 2, g)};
+  const std::vector<Q> fractions {(x * x) + (third * y * y), Q {2, {}, g}, (x * y) - (third * third * one)};
+  EXPECT(algebraical::groebner_basis<rational>(fractions) == d::buchberger_basis<rational>(fractions));
+  EXPECT(algebraical::groebner_basis<rational>(std::vector<Q> {Q {2, {}, g}}).empty());
+  // Unlucky primes: 2^62 − 57 and 2^62 − 87, the first two taken, both lose y from the basis {x, y}; the majority
+  // switches to the others after three disagree. The first's leading coefficient vanishes: it is skipped.
+  const Q              unlucky {Q::constant(rational {((integer {1} << 62U) - integer {57}) * ((integer {1} << 62U) - integer {87})}, 2, g)};
+  const std::vector<Q> lost    {x - y, (x * x) - (y * y) + (unlucky * y)};
+  EXPECT(algebraical::groebner_basis<rational>(lost) == (std::vector<Q> {x, y}));
+  const Q              first   {Q::constant(rational {(integer {1} << 62U) - integer {57}}, 2, g)};
+  const std::vector<Q> skipped {(first * x * x) + y, (x * y) - one};
+  EXPECT(algebraical::groebner_basis<rational>(skipped) == d::buchberger_basis<rational>(skipped));
+  // A coefficient the second prime divides: its term is missing from that image, then reconstructed.
+  const Q              second  {Q::constant(rational {(integer {1} << 62U) - integer {87}}, 2, g)};
+  const std::vector<Q> divided {x - second};
+  EXPECT(algebraical::groebner_basis<rational>(divided) == divided);
+  // Wang's reconstruction modulo 101 within 7: 1/2, −1/2; none for 8 (the cofactor too large), nor modulo 100 for 16
+  // (4/−6, not reduced).
+  EXPECT((d::rational_reconstruction(integer {51}, integer {101}, integer {7}) == std::optional<rational> {rational {1, 2}}));
+  EXPECT((d::rational_reconstruction(integer {50}, integer {101}, integer {7}) == std::optional<rational> {rational {-1, 2}}));
+  EXPECT(!d::rational_reconstruction(integer {8}, integer {101}, integer {7}).has_value());
+  EXPECT(!d::rational_reconstruction(integer {16}, integer {100}, integer {7}).has_value());
+  // The certificate fails when a generator does not reduce to zero, or an S-polynomial does not: the first already,
+  // of two generators, and of two pairs (that of x²·y; that of x·y·z kept).
+  const std::vector<Q> pair         {y, x};
+  EXPECT(!d::certified(std::vector<Q> {x}, pair));
+  const std::vector<Q> not_groebner {(x * x) - y, (x * y) - one};
+  EXPECT(!d::certified(not_groebner, not_groebner));
+  const Q              x3           {Q::variable(0, 3, {}, g)};
+  const Q              y3           {Q::variable(1, 3, {}, g)};
+  const Q              z3           {Q::variable(2, 3, {}, g)};
+  const std::vector<Q> three        {(x3 * x3) - y3, (x3 * y3) - Q::constant(rational {1}, 3, g), y3 * z3};
+  EXPECT(!d::certified(three, three));
+  EXPECT(d::certified(d::buchberger_basis<rational>(not_groebner), not_groebner));
 }
 
 TEST(poly_groebner_normal_form)

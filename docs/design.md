@@ -404,6 +404,23 @@ Modulo 32003 in grevlex: Katsura-8 0.23 s (Buchberger's 23.6 s), cyclic-6 6 ms (
 the selection by degree runs against the order and the matrices swell (cyclic-5: over a minute, 3.6 s by
 Buchberger's): lex stays with Buchberger's, the classic way being F4 in grevlex, then FGLM's change of order.
 
+Over Q, in grevlex (or in grlex for homogeneous generators), the multimodular method runs on F4's bases: modulo the
+primes below `2^62`, the generators times their denominators' lcm (a prime that kills a leading coefficient is
+skipped), each basis combined by Garner's steps with those of the same leading monomials (a term missing on one side
+counts as zero; on a change the majority wins, unlucky primes being finitely many), the rationals reconstructed by
+Wang's method (each value first times the denominators' lcm so far, often already small), and the result returned
+once a reconstruction repeats and is proven. The proof, for homogeneous generators: the generators reduce to zero by
+the candidate `G` (`I ⊆ ⟨G⟩`) and so do the S-polynomials that Gebauer and Möller's criteria keep (`G` a Gröbner
+basis); then in each degree `d`, `dim ⟨G⟩_d ≥ dim I_d ≥ dim (I_p)_d` (a rank over Q bounds one modulo `p`), and
+`dim (I_p)_d`, the count of degree-`d` monomials the leading monomials of `G_p` divide, is `dim ⟨G⟩_d`, those of
+`G` being the same: so `⟨G⟩ = I`, whichever primes were unlucky. Non-homogeneous generators are homogenized by a last
+variable `h`, the least in grevlex (a homogenization's leading monomial is the polynomial's), and the basis found is
+dehomogenized (a Gröbner basis of the generators) and reduced; grlex has no such order, and keeps Buchberger's. The
+reductions of the proof run over the integers: each step scales the polynomial so that the leading term cancels
+within them, and the content goes every eight steps (sparing the GCDs of rational arithmetic: 2.5 times faster).
+Cyclic-6 takes 0.13 s (Buchberger's 21.9 s), Katsura-7 3.2 s (10.8 s), Katsura-8 40.6 s (135 s), cyclic-7 26 s; the
+proof is 95 % of Katsura-8's time, the next thing to speed up.
+
 The factorisation of a multivariate polynomial over Z (`poly/multivariate_factor.hpp`; over Q through Z) first
 takes out the content, the variables that divide, then in a main variable `x` the content (factored recursively)
 and the square-free parts (Yun's algorithm, by multivariate GCDs). The main variable is that whose leading
@@ -708,8 +725,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z, Q and GF(p) by Wang's lifting, his
    leading coefficients precomputed over Z, the GCD over a small prime field by Brown's dense interpolation over an
-   extension chosen at run time (`fq`), F4 modulo a word prime in graded orders. After those: F4 over Q
-   (multimodular), FGLM's change of order for lex, and the bivariate factorisation first over small prime
+   extension chosen at run time (`fq`), F4 modulo a word prime in graded orders, and over Q by the multimodular
+   method, its result proven. After those: FGLM's change of order for lex, a faster proof, and the bivariate factorisation first over small prime
    fields (Lee's lifting from bivariate factors, which split far less often than univariate images).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic

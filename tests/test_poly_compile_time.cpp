@@ -149,6 +149,19 @@ namespace {
     return algebraical::groebner_basis<zmod>(ideal) == algebraical::detail::buchberger_basis<zmod>(ideal);
   }
 
+  // The multimodular method over Q in grevlex, homogeneous, as Buchberger's algorithm finds it.
+  constexpr bool groebner_modular()
+  {
+    using mpoly = algebraical::mpolynomial<algebraical::rational>;
+    const auto               g     {algebraical::monomial_order::grevlex};
+    const mpoly              x     {mpoly::variable(0, 2, {}, g)};
+    const mpoly              y     {mpoly::variable(1, 2, {}, g)};
+    const mpoly              half  {mpoly::constant(algebraical::rational {1, 2}, 2, g)};
+    const std::vector<mpoly> ideal {(x * x) - (half * y * y), x * y};
+    return algebraical::groebner_basis<algebraical::rational>(ideal) ==
+           algebraical::detail::buchberger_basis<algebraical::rational>(ideal);
+  }
+
   // A scalar that is one of the polynomial's own coefficients (copied before the first changes); a variable modulo 1,
   // where 1 = 0.
   constexpr bool multivariate_edges()
@@ -165,6 +178,7 @@ namespace {
   static_assert(multivariate_gcd());
   static_assert(groebner());
   static_assert(groebner_f4());
+  static_assert(groebner_modular());
   static_assert(multivariate_edges());
   static_assert(functions());
   static_assert(factorisation());
@@ -182,6 +196,7 @@ TEST(poly_compile_time)
   EXPECT(multivariate_gcd());
   EXPECT(groebner());
   EXPECT(groebner_f4());
+  EXPECT(groebner_modular());
   EXPECT(multivariate_edges());
   EXPECT(functions());
   EXPECT(factorisation());

@@ -12,8 +12,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **Gröbner bases modulo a word prime by F4**: in a graded order (`grlex`, `grevlex`) modulo a prime below `2^62`,
   `groebner_basis` (and Python's `mpoly.groebner`) runs Faugère's F4 (`poly/f4.hpp`): the pairs of least degree
   together, the reducers gathered by symbolic preprocessing, one sparse matrix reduced on words. Modulo 32003 in
-  grevlex, Katsura-8 takes 0.23 s (23.6 s before), cyclic-6 6 ms (0.32 s), cyclic-7 0.32 s. Lex, other fields and Q
+  grevlex, Katsura-8 takes 0.23 s (23.6 s before), cyclic-6 6 ms (0.32 s), cyclic-7 0.32 s. Lex and other fields
   keep Buchberger's algorithm.
+- **Gröbner bases over Q by the multimodular method**: in grevlex, or in grlex for homogeneous generators,
+  `groebner_basis` combines F4's bases modulo the primes below `2^62` (while their leading monomials agree, the
+  majority winning on a change), reconstructs the rationals (Wang), and proves the result before returning it: the
+  generators and the S-polynomials reduce to zero by it (over the integers, without fractions), which with the leading
+  monomials of one prime's basis settles it for homogeneous generators (by the Hilbert function); others are
+  homogenized by a last variable first. Cyclic-6 takes 0.13 s (21.9 s before), Katsura-7 3.2 s (10.8 s), Katsura-8
+  40.6 s (135 s), cyclic-7 26 s; the proof takes most of it. Lex and non-homogeneous grlex keep Buchberger's
+  algorithm.
 
 ## 2026.12.17 — 2026-12-26
 
