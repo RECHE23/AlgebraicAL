@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.18 — 2026-12-26
+
 ### Changed
 
 - **Gröbner bases modulo a word prime by F4**: in a graded order (`grlex`, `grevlex`) modulo a prime below `2^62`,
