@@ -9,6 +9,7 @@
 #define ALGEBRAICAL_FIELD_FIELD_HPP
 
 #include "extension.hpp"
+#include "fq.hpp"
 #include "functions.hpp"
 #include "gf.hpp"
 #include "ring.hpp"

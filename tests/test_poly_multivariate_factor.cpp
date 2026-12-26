@@ -321,7 +321,24 @@ TEST(poly_multivariate_factor_prime_fields)
     // x² − y − 1 over GF(7) splits at the origin, x² − 1, and not at a point where y + 1 is no square: that point is
     // kept.
     const auto [x, y, z, one] {three(7)};
-    EXPECT_EQ(mf::field_point(x * x - y - one, 0, nullptr).factors.size(), std::size_t {1});
+    EXPECT_EQ(mf::field_point(x * x - y - one, 0, 0, nullptr).factors.size(), std::size_t {1});
+  }
+  {
+    // x² − (y³ − y + 1) over GF(3), irreducible, splits as x² − 1 at every point (y³ = y there): the lifting in x
+    // fails at every round of points, and in y succeeds, its image irreducible at x = 0.
+    const auto [x, y, z, one] {three(3)};
+    EXPECT(shape((x * x) - pow(y, 3) + y - one) == (std::vector<std::size_t> {3, 1}));
+    // Beside x + y: in y, both factors.
+    EXPECT(shape(((x * x) - pow(y, 3) + y - one) * (x + y)) == (std::vector<std::size_t> {1, 1, 3, 1}));
+  }
+  {
+    // x³y³ + x³ + y³ + 2 over GF(5), irreducible, a pure cubic in x and in y, each residue a cube: its images split at
+    // every point in both, the lifting fails in both (and z is not in it), and the power series and the
+    // recombination find it irreducible; beside x + y + 1, both factors.
+    const auto [x, y, z, one] {three(5)};
+    const Z    cubic {(pow(x, 3) * pow(y, 3)) + pow(x, 3) + pow(y, 3) + one + one};
+    EXPECT(shape(cubic) == (std::vector<std::size_t> {6, 1}));
+    EXPECT(shape(cubic * (x + y + one)) == (std::vector<std::size_t> {1, 1, 6, 1}));
   }
   {
     // The Kronecker substitution's degree overflows a word.

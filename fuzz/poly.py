@@ -858,9 +858,7 @@ def mfactor_case(rng):
     order = rng.choice(["lex", "grlex", "grevlex"])
     symbols = sympy.symbols(f"y0:{n}")
     domain = sympy.QQ if kind == "Q" else sympy.ZZ
-    # Below 100 the field runs short of points: its GCDs fall back on the subresultant sequence, so the degrees stay
-    # small there.
-    reach = 1 if kind == "P" and ring.modulus < 100 else rng.choice([1, 2, 3])
+    reach = rng.choice([1, 2, 3])
 
     def draw():
         out = {}

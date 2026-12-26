@@ -27,7 +27,9 @@
 #include <utility>
 #include <vector>
 
+#include "../core/random.hpp"
 #include "../core/stop.hpp"
+#include "../field/fq.hpp"
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
@@ -1154,6 +1156,193 @@ namespace algebraical {
       return mpolynomial<R>::from_terms(p.variables(), terms, p.context(), p.order());
     }
 
+    //! \brief The draws in a row that \ref dense_image may lose (a value met before, a leading coefficient that
+    //!        vanishes) before it gives up: the field is too small.
+    inline constexpr std::size_t dense_misses {64};
+
+    /*!
+     * \brief The GCD over a field of two polynomials in `x_v` and the parameters, scaled so that its leading coefficient
+     *        in `x_v` is `γ`, by Brown's dense interpolation: the last parameter `y` put at drawn points, the image there
+     *        found recursively (in `x_v` alone, Euclid's algorithm), Newton's interpolation in `y` through as many
+     *        points as the bound on its degree in `y`. Brown's unlucky points, an image of higher degree in `x_v`, are
+     *        put aside; one of lower degree shows the points so far unlucky, and the collection starts again from it.
+     *        It needs a field with many more elements than the degrees, which an extension of a small prime field
+     *        gives (\ref extension_gcd).
+     * \param[in] f,g The polynomials, their degrees in `x_v` positive. \param[in] gamma `γ`, which divides both
+     *        leading coefficients. \param[in] v The main variable. \param[in] params The parameters.
+     * \param[in,out] draw Gives a point of the field at each call. \param[in] stop Polled at each point.
+     * \return The image; nothing after \ref dense_misses lost draws in a row.
+     */
+    template <class R, class Draw>
+    [[nodiscard]] constexpr std::optional<mpolynomial<R>> dense_image(const mpolynomial<R>&        f,
+                                                                      const mpolynomial<R>&        g,
+                                                                      const mpolynomial<R>&        gamma,
+                                                                      std::size_t                  v,
+                                                                      std::span<const std::size_t> params,
+                                                                      Draw&                        draw,
+                                                                      stop_flag                    stop)
+    {
+      const std::size_t n {f.variables()};
+      if (params.empty()) {
+        // Euclid's algorithm in x_v alone; each pseudo-remainder is a unit times the remainder over a field.
+        mpolynomial<R> a {f};
+        mpolynomial<R> b {g};
+        while (!b.is_zero() && b.degree(v) > 0) {
+          mpolynomial<R> r {pseudo_remainder(a, b, v, stop)};
+          a = std::move(b);
+          b = std::move(r);
+        }
+        if (!b.is_zero()) {
+          return gamma; // a nonzero constant remainder: coprime
+        }
+        return gcd_normal(a) * gamma;
+      }
+      const std::size_t                  y     {params.back()};
+      const std::span<const std::size_t> rest  {params.first(params.size() - 1)};
+      const std::uint64_t                bound {static_cast<std::uint64_t>(std::min(f.degree(y), g.degree(y)) + gamma.degree(y))};
+      const mpolynomial<R>               one   {mpolynomial<R>::constant(f.one(), n, f.order())};
+      const mpolynomial<R>               x_y   {mpolynomial<R>::variable(y, n, f.context(), f.order())};
+      std::vector<R>                     alphas;
+      std::vector<R>                     unlucky;
+      mpolynomial<R>                     h      {n, f.context(), f.order()};
+      mpolynomial<R>                     q      {one}; // Π (y − α_i)
+      std::size_t                        misses {0};
+      while (alphas.size() <= bound) {
+        algebraical::detail::throw_if_stopped(stop);
+        const R alpha {draw()};
+        if (std::ranges::find(alphas, alpha) != alphas.end() || std::ranges::find(unlucky, alpha) != unlucky.end()) {
+          ++misses;
+        }
+        else {
+          const mpolynomial<R> fa {f.substitute(y, alpha)};
+          const mpolynomial<R> ga {g.substitute(y, alpha)};
+          if (fa.degree(v) != f.degree(v) || ga.degree(v) != g.degree(v)) {
+            ++misses;
+            unlucky.push_back(alpha);
+          }
+          else {
+            misses = 0;
+            std::optional<mpolynomial<R>> image {dense_image(fa, ga, gamma.substitute(y, alpha), v, rest, draw, stop)};
+            if (!image.has_value()) {
+              return std::nullopt;
+            }
+            const mpolynomial<R>& found {*image};
+            if (alphas.empty() || found.degree(v) <= h.degree(v)) {
+              if (found.degree(v) < h.degree(v)) {
+                // The points so far unlucky: start again from this one.
+                unlucky.insert(unlucky.end(), alphas.begin(), alphas.end());
+                alphas.clear();
+                h = mpolynomial<R> {n, f.context(), f.order()};
+                q = one;
+              }
+              // Newton: h + (image − h(α)) · q / q(α), so that h(α_i) is the image at every point so far.
+              R at {f.one()};
+              for (const R& beta : alphas) {
+                at *= alpha - beta;
+              }
+              h += (found - h.substitute(y, alpha)) * mpolynomial<R>::constant(f.one() / at, n, f.order()) * q;
+              q *= x_y - mpolynomial<R>::constant(alpha, n, f.order());
+              alphas.push_back(alpha);
+            }
+            else {
+              unlucky.push_back(alpha); // an image of higher degree
+            }
+          }
+        }
+        if (misses > dense_misses) {
+          return std::nullopt;
+        }
+      }
+      return h;
+    }
+
+    //! \brief The points drawn by \ref extension_gcd, those listed first (a test's), then random elements of the field.
+    struct fq_points
+    {
+      fq_field           field;  //!< The field.
+      splitmix64         random; //!< The random source.
+      std::vector<fq>    listed; //!< The points given, drawn first.
+      std::size_t        next;   //!< The next listed point.
+
+      //! \brief The next point. \return It.
+      [[nodiscard]] constexpr fq operator()()
+      {
+        if (next < listed.size()) {
+          ++next;
+          return listed[next - 1];
+        }
+        std::vector<integer> c;
+        for (std::size_t i {0}; i < field.degree(); ++i) {
+          c.emplace_back(random.below(field.arithmetic().value));
+        }
+        return fq::from_coefficients(c, field);
+      }
+    };
+
+    //! \brief The order of the extension of a small prime field in which \ref extension_gcd draws its points.
+    inline constexpr std::size_t extension_bits {16};
+
+    //! \brief A polynomial over a prime field as one over an extension. \param[in] f The polynomial.
+    //! \param[in] field The extension. \return It.
+    [[nodiscard]] constexpr mpolynomial<fq> lifted(const mpolynomial<zmod>& f,
+                                                   const fq_field&          field)
+    {
+      std::vector<monomial_term<fq>> terms;
+      for (std::size_t k {0}; k < f.term_count(); ++k) {
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(f.exponents(k).begin(), f.exponents(k).end()),
+                         .coefficient = fq {f.coefficient(k).value(), field}});
+      }
+      return mpolynomial<fq>::from_terms(f.variables(), terms, field, f.order());
+    }
+
+    //! \brief A polynomial over an extension of a prime field as one over the prime field, if there is one and its
+    //!        coefficients lie there. \param[in] f The polynomial, or nothing. \param[in] p The prime.
+    //! \return It, or nothing.
+    [[nodiscard]] constexpr std::optional<mpolynomial<zmod>> lowered(const std::optional<mpolynomial<fq>>& f,
+                                                                     const integer&                        p)
+    {
+      if (!f.has_value()) {
+        return std::nullopt;
+      }
+      std::vector<monomial_term<zmod>> terms;
+      for (std::size_t k {0}; k < f->term_count(); ++k) {
+        const std::span<const limb> c {f->coefficient(k).coefficients()};
+        if (!std::ranges::all_of(c.subspan(1), [](limb d) { return d == 0; })) {
+          return std::nullopt;
+        }
+        terms.push_back({.exponents   = std::vector<std::uint64_t>(f->exponents(k).begin(), f->exponents(k).end()),
+                         .coefficient = zmod {integer {c[0]}, p}});
+      }
+      return mpolynomial<zmod>::from_terms(f->variables(), terms, p, f->order());
+    }
+
+    /*!
+     * \brief The GCD over a small prime field `GF(p)` by \ref dense_image over `GF(p^k)`, `p^k` the first power past
+     *        `2^16`: the GCD of polynomials over `GF(p)`, monic, is the same over every extension, so that the
+     *        image read back has its coefficients in `GF(p)` (when it does not, a point was unlucky).
+     * \param[in] f,g The polynomials, their degrees in `x_v` positive. \param[in] gamma `γ`, which divides both
+     *        leading coefficients. \param[in] v The main variable. \param[in] params The parameters.
+     * \param[in] seed The points' seed. \param[in] stop Polled at each point.
+     * \return The image, over `GF(p)`; nothing when the points failed.
+     */
+    [[nodiscard]] constexpr std::optional<mpolynomial<zmod>> extension_gcd(const mpolynomial<zmod>&     f,
+                                                                           const mpolynomial<zmod>&     g,
+                                                                           const mpolynomial<zmod>&     gamma,
+                                                                           std::size_t                  v,
+                                                                           std::span<const std::size_t> params,
+                                                                           std::uint64_t                seed,
+                                                                           stop_flag                    stop)
+    {
+      const integer& p {f.context()};
+      std::size_t    k {1};
+      while (pow(p, k).bit_length() <= extension_bits) {
+        ++k;
+      }
+      fq_points draw {.field = fq_field {p, k}, .random = splitmix64 {seed}, .listed = {}, .next = 0};
+      return lowered(dense_image(lifted(f, draw.field), lifted(g, draw.field), lifted(gamma, draw.field), v, params, draw, stop),
+                     p);
+    }
+
     //! \brief The bound of the primes for which \ref prime_field_gcd runs: below `2^62` (the word arithmetic's). A
     //!        small field runs short of points, which Zippel's method finds out (the abscissas and the monomials'
     //!        values must be distinct, the answer must divide), and the primitive remainder sequence takes over.
@@ -1255,18 +1444,35 @@ namespace algebraical {
       const word_mpoly                 gp      {word_image(g, prime)};
       const word_mpoly                 lead    {word_image(gamma, prime)};
       point_source                     points  {};
-      // Sparse first, then dense: a small field's monomial values collide, its abscissas do not.
-      for (int attempt {0}; attempt < 2 * tries; ++attempt) {
-        const std::optional<word_mpoly> image {zippel_gcd(fp, gp, lead, v, params, points, modulus, stop, attempt >= tries)};
-        if (image.has_value()) {
-          if (image->degree(v) == 0) {
-            return c;
+      // An image's primitive part in x_v, when it divides both; an image of degree 0, the primitive parts coprime.
+      const auto accepted = [&](const mpolynomial<zmod>& scaled) -> std::optional<mpolynomial<zmod>> {
+                              if (scaled.degree(v) == 0) {
+                                return c;
+                              }
+                              const mpolynomial<zmod>                       h    {exact_quotient(scaled, field_content_in(scaled, v, tries, stop))};
+                              const std::array<const mpolynomial<zmod>*, 2> both {&f, &g};
+                              if (std::ranges::all_of(both, [&h](const mpolynomial<zmod>* q) { return divide_if_exact(*q, h).has_value(); })) {
+                                return gcd_normal(c * h);
+                              }
+                              return std::nullopt;
+                            };
+      // Sparse first, then dense: a small field's monomial values collide, its abscissas do not; then over an
+      // extension, for a small field runs short of points.
+      for (int attempt {0}; attempt < 3 * tries; ++attempt) {
+        std::optional<mpolynomial<zmod>> image {};
+        if (attempt < 2 * tries) {
+          const std::optional<word_mpoly> word {zippel_gcd(fp, gp, lead, v, params, points, modulus, stop, attempt >= tries)};
+          if (word.has_value()) {
+            image = field_polynomial(*word, p, a.order());
           }
-          const mpolynomial<zmod>                       scaled {field_polynomial(*image, p, a.order())};
-          const mpolynomial<zmod>                       h      {exact_quotient(scaled, field_content_in(scaled, v, tries, stop))};
-          const std::array<const mpolynomial<zmod>*, 2> both   {&f, &g};
-          if (std::ranges::all_of(both, [&h](const mpolynomial<zmod>* q) { return divide_if_exact(*q, h).has_value(); })) {
-            return gcd_normal(c * h);
+        }
+        else {
+          image = extension_gcd(f, g, gamma, v, params, static_cast<std::uint64_t>(attempt), stop);
+        }
+        if (image.has_value()) {
+          std::optional<mpolynomial<zmod>> found {accepted(*image)};
+          if (found.has_value()) {
+            return std::move(*found);
           }
         }
       }

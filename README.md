@@ -27,7 +27,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `integer` | natural-number kernels on limb spans, the signed `integer`, GCD, roots, powers | done |
 | `rational` | canonical fractions, conversions with `double`, continued fractions, best approximations | done |
 | `ntheory` | primality (BPSW), factorisation (Pollard–Brent, ECM, SIQS), Jacobi, modular square roots, CRT, discrete logarithms, primitive roots, sieve | done; segmented sieves to come |
-| `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`), square roots for any modulus, the `ring` and `field` concepts | done |
+| `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`) or chosen at run time (`fq`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real algebraic numbers, complex roots, sparse polynomials in several variables with exact division, GCDs (Zippel) and Gröbner bases in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
 | `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `ln \|Γ\|`, ψ, `erf`, `erfc`, midpoint-radius balls; done |
@@ -164,6 +164,14 @@ In `algebraical`:
   using F256 = algebraical::gfq<2, 8>;
   const F256 a {F256::generator()};
   static_assert(pow(a + F256 {1}, algebraical::integer {255}) == F256 {1});   // a + 1 generates GF(256)*
+  ```
+- **`algebraical::fq`**: the same field chosen at run time, over an `fq_field` (`GF(p^k)` from `p` and `k`, the least
+  irreducible modulus, or from a given modulus, checked); each element carries its field, as a `zmod` its modulus.
+
+  ```cpp
+  const algebraical::fq_field f9 {algebraical::integer {3}, 2};   // GF(3)[a] / (a^2 + 1)
+  const algebraical::fq       a  {algebraical::fq::generator(f9)};
+  // (a * a).to_string() == "2", pow(a, algebraical::integer {4}) == algebraical::fq {algebraical::integer {1}, f9}
   ```
 
 ```cpp

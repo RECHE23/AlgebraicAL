@@ -7,6 +7,31 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **Finite fields chosen at run time**: `fq_field`, `GF(p^k)` for a prime `p` below 2^64 and a monic irreducible
+  modulus of degree `k` (by default the least one, as for `gfq<P, K>`; a given one checked by Rabin's test), and `fq`,
+  its element, which carries its field as `zmod` carries its modulus (`field/fq.hpp`). The ring operators, `/`,
+  `inverse`, `pow`, `frobenius`, `trace` and `norm` into `GF(p)` (as `zmod`), text as a polynomial in `a`; elements of
+  two fields throw `std::domain_error`. Polynomials over it work as over any field. C++ only for now.
+
+### Changed
+
+- **Multivariate GCD over small prime fields**: when Zippel's method runs short of points, Brown's dense
+  interpolation over an extension `GF(p^k)` of more than 2^16 elements (the GCD of polynomials over `GF(p)`, monic,
+  is the same over every extension), before the subresultant sequence. Over GF(7) at degree 9 in three variables,
+  12 s by the subresultant sequence: 0.15 s; the slowest GF(p) cases of the fuzzer fall from 1.4–12 s to under 0.3 s.
+- **Multivariate factorisation over GF(p)**: the main variable is the one of least degree (an image splits further
+  with each degree), and when Wang's lifting fails, up to 16 rounds of points more are drawn, the lifting tried again
+  at each image with fewer factors, then in each other variable in which the polynomial stays separable, before the
+  power series: a product of three cubics over GF(7) in four variables, 27 s, takes 1 s; over GF(101) a factor
+  `x³·a + b`, whose image has a root at every point (every residue is a cube there), 40 s by the series, 0.04 s.
+
+### Fixed
+
+- Products of sparse multivariate polynomials over a field with a context and a default element of another field
+  (as `fq`) accumulated into the default element; they start from the ring's zero.
+
 ## 2026.12.16 — 2026-12-26
 
 ### Added

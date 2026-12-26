@@ -3,6 +3,7 @@
 // failures, the primitive remainder sequence alone), the rationals and prime fields (small, by the remainder sequence;
 // of word size, by Zippel's method, its failed draws and its fallback), checked against known factors and by the
 // coprimality of the cofactors, and the errors.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -341,6 +342,67 @@ TEST(poly_multivariate_gcd_prime_field)
     const F           b {(r.x(0) + r.c(1)) * (r.x(1) + r.c(2))};
     EXPECT(gcd(a, b) == r.x(0) + r.c(1));
   }
+}
+
+TEST(poly_multivariate_gcd_extension)
+{
+  namespace d = algebraical::detail;
+  using F     = mpolynomial<zmod>;
+  // Over GF(2) and GF(3) too few points for these degrees: Brown's dense interpolation over GF(2^17) and GF(3^11).
+  for (const std::int64_t m : {std::int64_t {2}, std::int64_t {3}}) {
+    const ring3<zmod> r   {.context = integer {m}, .order = monomial_order::lex};
+    const F           x   {r.x(0)};
+    const F           y   {r.x(1)};
+    const F           z   {r.x(2)};
+    const F           one {r.c(1)};
+    const F           g   {(pow(x, 3) * pow(y, 2) * z) + (x * pow(z, 4)) + pow(y, 5) + one};
+    const F           a   {g * ((pow(x, 2) * pow(z, 3)) + (y * pow(z, 2)) + x + one)};
+    const F           b   {g * ((pow(x, 4) * y) + (pow(y, 3) * pow(z, 3)) + z + one)};
+    EXPECT(gcd(a, b) == d::gcd_normal(g));
+  }
+  // The dense interpolation itself, over GF(101) as an fq_field, its points listed (then random).
+  using Q = mpolynomial<algebraical::fq>;
+  const algebraical::fq_field  f101 {integer {101}, 1};
+  const ring3<algebraical::fq> r   {.context = f101, .order = monomial_order::lex};
+  const Q                      x   {r.x(0)};
+  const Q                      y   {r.x(1)};
+  const Q                      z   {r.x(2)};
+  const Q                      one {r.c(1)};
+  const auto                   points = [&f101](const std::vector<std::int64_t>& values) {
+                                          std::vector<algebraical::fq> listed;
+                                          listed.reserve(values.size());
+                                          for (const std::int64_t value : values) {
+                                            listed.emplace_back(integer {value}, f101);
+                                          }
+                                          return d::fq_points {.field = f101, .random = algebraical::splitmix64 {1}, .listed = listed, .next = 0};
+                                        };
+  const std::vector<std::size_t> y_only {1};
+  const std::vector<std::size_t> both   {1, 2};
+  // gcd((yx + 1)(x + y), (yx + 1)(x + 2)), γ = y: the leading coefficients vanish at 0; at 2 the images are equal,
+  // (2x + 1)(x + 2): unlucky after a lucky point, and before one.
+  const Q h {(y * x) + one};
+  for (const std::vector<std::int64_t>& order : {std::vector<std::int64_t> {0, 1, 2, 3, 4}, std::vector<std::int64_t> {2, 1, 3, 4}}) {
+    d::fq_points           draw  {points(order)};
+    const std::optional<Q> image {d::dense_image(h * (x + y), h * (x + r.c(2)), y, 0, y_only, draw, nullptr)};
+    EXPECT(image.has_value() && *image == h);
+  }
+  // Only the second leading coefficient vanishes at 0, drawn twice: unlucky, then already known so.
+  d::fq_points twice {points({0, 0, 2, 3})};
+  EXPECT(d::dense_image((x + one) * (x + y), ((y * x) + one) * (x + y), one, 0, y_only, twice, nullptr) == std::optional<Q> {x + y});
+  // One point again and again: no image, and none from the level above either.
+  d::fq_points stuck  {points(std::vector<std::int64_t>(200, 5))};
+  EXPECT(!d::dense_image(h * (x + y), h * (x + r.c(2)), y, 0, y_only, stuck, nullptr).has_value());
+  const Q k           {x + y + z};
+  EXPECT(!d::dense_image(k * (x + one), k * (x + y + r.c(2)), one, 0, both, stuck, nullptr).has_value());
+  d::fq_points random {points({})};
+  EXPECT(d::dense_image(k * (x + one), k * (x + y + r.c(2)), one, 0, both, random, nullptr) == std::optional<Q> {k});
+  EXPECT(d::dense_image(x + y, x + r.c(2), one, 0, y_only, random, nullptr) == std::optional<Q> {one}); // coprime
+  // Read back over the prime field: nothing, or a coefficient outside it.
+  const algebraical::fq_field f4 {integer {2}, 2};
+  EXPECT(!d::lowered(std::nullopt, integer {2}).has_value());
+  EXPECT(!d::lowered(Q::constant(algebraical::fq::generator(f4), 1), integer {2}).has_value());
+  EXPECT(d::lowered(Q::constant(algebraical::fq {integer {1}, f4}, 1), integer {2}) ==
+         std::optional<F> {F::constant(zmod {integer {1}, integer {2}}, 1)});
 }
 
 TEST(poly_multivariate_modular_gcd)

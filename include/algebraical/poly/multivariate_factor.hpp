@@ -1040,6 +1040,10 @@ namespace algebraical {
     //! \brief How many points are drawn over a prime field before the Kronecker substitution takes over.
     inline constexpr std::size_t field_attempts {64};
 
+    //! \brief The rounds of \ref point_count points more that \ref field_factor_at draws, looking for an image with
+    //!        fewer factors, before the power series: a small field's images split further than the polynomial.
+    inline constexpr std::uint64_t field_rounds {16};
+
     /*!
      * \brief The content in one variable over a prime field: the GCD of the coefficients in it, monic.
      * \param[in] p The polynomial, nonzero. \param[in] v The variable. \param[in] stop Polled by the GCDs.
@@ -1081,24 +1085,26 @@ namespace algebraical {
      *        points the one with the fewest factors is kept, at once when it is irreducible; none after \ref
      *        field_attempts draws without one (the field too small for the degrees).
      * \param[in] f The polynomial, square-free and separable in `x_v`. \param[in] v The main variable.
+     * \param[in] round The round: the origin first in round 0, the random values seeded by it.
      * \param[in] stop Polled at each point. \return The point and its image's factors.
      */
-    [[nodiscard]] constexpr field_evaluation field_point(const zpoly& f,
-                                                         std::size_t  v,
-                                                         stop_flag    stop)
+    [[nodiscard]] constexpr field_evaluation field_point(const zpoly&  f,
+                                                         std::size_t   v,
+                                                         std::uint64_t round,
+                                                         stop_flag     stop)
     {
       const zpoly      lead  {leading_in(f, v)};
       const zmod       zero  {f.zero()};
       field_evaluation best  {.point = {}, .factors = {}};
       std::size_t      found {0};
-      std::uint64_t    state {0};
+      std::uint64_t    state {round};
       for (std::size_t attempt {0}; found < point_count && attempt < field_attempts; ++attempt) {
         throw_if_stopped(stop);
         std::vector<zmod> point (f.variables(), zero);
         zpoly             image {f};
         for (std::size_t w {0}; w < f.variables(); ++w) {
           if (w != v) {
-            point[w] = zmod {integer {attempt == 0 ? 0 : next_random(state)}, f.context()};
+            point[w] = zmod {integer {attempt == 0 && round == 0 ? 0 : next_random(state)}, f.context()};
             image    = image.substitute(w, point[w]);
           }
         }
@@ -1227,10 +1233,57 @@ namespace algebraical {
       out.push_back(gcd_normal(rest));
     }
 
+    //! \brief Wang's lifting over a prime field at the points of one variable: the point kept, and the factors.
+    struct field_lifting
+    {
+      field_evaluation                  best;   //!< The point with the fewest factors, none when no point served.
+      std::optional<std::vector<zpoly>> lifted; //!< The lifted factors, when a lifting ended with no error.
+    };
+
+    /*!
+     * \brief Wang's lifting over a prime field with `lc` imposed on every factor, at a point given, then at the points
+     *        of up to \ref field_rounds rounds more, tried again at each with fewer factors than the kept one.
+     * \param[in] f The polynomial, square-free, separable and primitive in `x_v`, monic. \param[in] v The main
+     *            variable. \param[in] start The point given, or one without factors to start from the rounds.
+     * \param[in] stop Polled at each point and degree. \return The point kept and, when the lifting ended with no
+     *         error, the factors, of the same number as its image's.
+     */
+    [[nodiscard]] constexpr field_lifting field_lift(const zpoly&     f,
+                                                     std::size_t      v,
+                                                     field_evaluation start,
+                                                     stop_flag        stop)
+    {
+      const zpoly lead {leading_in(f, v)};
+      const auto  lift = [&](const field_evaluation& e) {
+                           const std::size_t r  {e.factors.size()};
+                           const zmod        at {lead(e.point)};
+                           lifting           in {.target = pow(lead, r - 1) * f, .starts = {}, .leads = std::vector<zpoly>(r, lead)};
+                           for (const polynomial<zmod>& g : e.factors) {
+                             in.starts.push_back(at * g);
+                           }
+                           return wang(in, v, e.point, stop);
+                         };
+      // Images split further over a small field than the polynomial does, and the lifting then fails: more points,
+      // the lifting tried again at each with fewer factors (a point without any counts as one with ever more).
+      field_lifting out {.best = std::move(start), .lifted = std::nullopt};
+      if (!out.best.factors.empty()) {
+        out.lifted = lift(out.best);
+      }
+      for (std::uint64_t round {1}; round <= field_rounds && !out.lifted.has_value(); ++round) {
+        field_evaluation other {field_point(f, v, round, stop)};
+        if (other.factors.size() - 1 < out.best.factors.size() - 1) {
+          out.best   = std::move(other);
+          out.lifted = lift(out.best);
+        }
+      }
+      return out;
+    }
+
     /*!
      * \brief The irreducible factors over a prime field of a square-free polynomial, separable and primitive in
-     *        `x_v`, given a point: by Wang's lifting with `lc` imposed on every factor, the factors its primitive parts
-     *        when it ends with no error; else by the lifting as power series and the recombination.
+     *        `x_v`, given a point: by Wang's lifting with `lc` imposed on every factor, in `x_v`, else in each other
+     *        variable in which the polynomial stays so, the factors its primitive parts when it ends with no error;
+     *        else by the lifting as power series in `x_v` and the recombination.
      * \param[in] f The polynomial, monic. \param[in] v The main variable. \param[in] chosen The point, its image
      *            factored into at least two. \param[out] out The factors, appended, monic. \param[in] stop Polled at
      *            each degree and subset.
@@ -1241,30 +1294,35 @@ namespace algebraical {
                                    std::vector<zpoly>&     out,
                                    stop_flag               stop)
     {
-      const std::size_t r    {chosen.factors.size()};
-      const zpoly       lead {leading_in(f, v)};
-      const zmod        at   {lead(chosen.point)};
-      lifting           in   {.target = pow(lead, r - 1) * f, .starts = {}, .leads = std::vector<zpoly>(r, lead)};
-      for (const polynomial<zmod>& g : chosen.factors) {
-        in.starts.push_back(at * g);
+      field_lifting                     at_v     {field_lift(f, v, chosen, stop)};
+      std::optional<std::vector<zpoly>> lifted   {std::move(at_v.lifted)};
+      std::size_t                       variable {v};
+      // Some factors split at every point, x³ − a over GF(5) say (every residue a cube there): in another variable,
+      // in which f stays separable and primitive (gcd(f, ∂f/∂x_w) = 1, a content dividing both), they may not.
+      for (std::size_t w {0}; w < f.variables() && !lifted.has_value(); ++w) {
+        if (w != v && gcd(f, f.derivative(w), stop).is_constant()) {
+          lifted   = field_lift(f, w, {.point = {}, .factors = {}}, stop).lifted;
+          variable = w;
+        }
       }
       // Over the field itself a lifting that ends with no error is the factorisation: Π u_i = lc^(r − 1) f, so the
       // primitive parts multiply to f (Gauss), each irreducible as its image is, of the same degree.
-      if (const std::optional<std::vector<zpoly>> lifted {wang(in, v, chosen.point, stop)}) {
+      if (lifted.has_value()) {
         for (const zpoly& g : *lifted) {
-          out.push_back(field_primitive(g, v, stop));
+          out.push_back(field_primitive(g, variable, stop));
         }
         return;
       }
-      std::vector<zmod> back;
-      back.reserve(chosen.point.size());
-      for (const zmod& a : chosen.point) {
+      const field_evaluation& best {at_v.best};
+      std::vector<zmod>       back;
+      back.reserve(best.point.size());
+      for (const zmod& a : best.point) {
         back.push_back(-a);
       }
-      const std::uint64_t d      {other_degree(lead, v) + other_degree(f, v)};
-      const zpoly         F      {shifted<zmod>(f, chosen.point, v)};
+      const std::uint64_t d      {other_degree(leading_in(f, v), v) + other_degree(f, v)};
+      const zpoly         F      {shifted<zmod>(f, best.point, v)};
       const zpoly         target {truncated(F * series_inverse(leading_in(F, v), v, d), v, d)};
-      recombine(f, v, chosen.point, back, hensel(target, chosen.factors, v, d, stop), d,
+      recombine(f, v, best.point, back, hensel(target, best.factors, v, d, stop), d,
                 [](const zpoly& g) {
                   return g;
                 },
@@ -1296,7 +1354,7 @@ namespace algebraical {
         }
       }
       else {
-        const field_evaluation chosen {field_point(f, v, stop)};
+        const field_evaluation chosen {field_point(f, v, 0, stop)};
         if (chosen.factors.empty()) {
           field_kronecker(f, irreducibles, stop);
         }
@@ -1338,7 +1396,8 @@ namespace algebraical {
       std::pair<std::int64_t, std::int64_t> best {};
       for (std::size_t w {0}; w < n; ++w) {
         if (!q.derivative(w).is_zero()) {
-          const std::pair<std::int64_t, std::int64_t> key {leading_in(q, w).total_degree(), q.degree(w)};
+          // The least degree first: an image in x_v splits further than the polynomial with each degree more.
+          const std::pair<std::int64_t, std::int64_t> key {q.degree(w), leading_in(q, w).total_degree()};
           if (v == n || key < best) {
             v    = w;
             best = key;

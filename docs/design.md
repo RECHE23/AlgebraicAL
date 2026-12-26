@@ -174,7 +174,10 @@ the type, two fields of different moduli are different types. `F` defaults to th
 polynomial of degree `K` (its lower coefficients read as the digits of a number in base `P`, the constant first),
 found during compilation once for each `P` and `K` (a variable template): candidates with a root among the first 64
 elements of `GF(P)` are rejected by evaluation, the others by Rabin's test, `a^(P^K) = a` modulo `f` and
-`gcd(a^(P^(K/q)) − a, f) = 1` for each prime `q` dividing `K`. The powers `a^(P^j)` come from `a^P` raised to the
+`gcd(a^(P^(K/q)) − a, f) = 1` for each prime `q` dividing `K`. `fq` over `fq_field` is the same field chosen at run
+time, its element carrying the characteristic (ready for products) and the modulus as a `zmod` carries its modulus:
+an algorithm over a small prime field that needs more points than the field has moves to an extension large enough,
+the degree following the data. The powers `a^(P^j)` come from `a^P` raised to the
 `P` again for a small `P`, by composition for a large one (`(Σ c_i a^i)^P = Σ c_i (a^P)^i` over `GF(P)`: `K`
 products rather than `log P`), and `a^P` itself by four-bit windows past 16 bits of exponent. Constant evaluation
 counts every call, so the inner loops index raw pointers and, below 2^32, take the product of two words with one
@@ -428,10 +431,14 @@ lc^(r−1) f`, so the primitive parts multiply to `f` by Gauss's lemma, each irr
 and the recombination. Characteristic `p` changes the square-free part: Yun's algorithm runs in a variable whose
 derivative does not vanish (there is one unless `f` is a `p`-th power, `h(x)^p = h(x^p)` since the coefficients are
 their own `p`-th powers, and then `h` is factored with the multiplicities times `p`); what it leaves, the factors
-whose multiplicity `p` divides and those of vanishing derivative in that variable, is factored again, and equal
-factors from both are merged. Points are scarce in a small field, and an image is more likely to split there than
-over Z (a random image is irreducible with probability about `1/deg`), so the recombination is the common case: a
-candidate is kept when it divides `l·rest`, `l` the leading coefficient of what is left, its primitive part computed
+whose multiplicity `p` divides and those of vanishing derivative in that variable, is factored again, each factor
+coming out once. Points are scarce in a small field, and an image is more likely to split there than over Z (a random
+image is irreducible with probability about `1/deg`): the main variable is the one of least degree, and when the
+lifting fails, up to 16 rounds of three points more are drawn, the lifting tried again at each image with fewer
+factors (three cubics over GF(7) in four variables: 27 s by the series, 1 s); then the same in each other variable in
+which `f` stays separable and primitive, `gcd(f, ∂f/∂x_w) = 1`, since some factors split at every point (`x³ − a`
+over GF(p) when `3 ∤ p − 1`, every residue a cube: 40 s by the series over GF(101), 0.04 s). Past them the
+recombination is the common case: a candidate is kept when it divides `l·rest`, `l` the leading coefficient of what is left, its primitive part computed
 only then (a GCD per candidate had made one case over GF(5) last over a minute: 0.08 s). When no point serves within
 64 draws, Kronecker's substitution `x_w ↦ t^(b_w)`, `b_w = Π_(u<w) (deg_u f + 1)`, maps `f` one to one onto a
 univariate polynomial whose factors' subset products are read back digit by digit; its degree is the product of the
@@ -688,8 +695,9 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    algebraic numbers with exact comparison, arithmetic by resultants, powers and real roots, complex roots by Aberth's
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z, Q and GF(p) by Wang's lifting, his
-   leading coefficients precomputed over Z. After those: F4, and extension fields at run time for the factorisation
-   over small prime fields.
+   leading coefficients precomputed over Z, the GCD over a small prime field by Brown's dense interpolation over an
+   extension chosen at run time (`fq`). After those: F4, and the bivariate factorisation first over small prime
+   fields (Lee's lifting from bivariate factors, which split far less often than univariate images).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic
    polynomial (multimodular over Z and Q), the Hermite and Smith forms, exact LLL and LLL with a floating-point pass

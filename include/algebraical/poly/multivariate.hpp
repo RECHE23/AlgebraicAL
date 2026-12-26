@@ -1319,7 +1319,16 @@ namespace algebraical {
         b_cells.push_back(cell_of(b, j));
       }
       using accumulator = std::conditional_t<residue_ring<R>, integer, R>;
-      std::vector<accumulator> sums(cells); // the integers' and the rationals' zero, which has no context
+      // Residues add up as integers, whose zero has no context; other rings start from their own zero.
+      const accumulator start {[&] {
+                                 if constexpr (residue_ring<R>) {
+                                   return accumulator {};
+                                 }
+                                 else {
+                                   return a.zero();
+                                 }
+                               }()};
+      std::vector<accumulator> sums(cells, start);
       for (std::size_t i {0}; i < a.term_count(); ++i) {
         const std::size_t base {cell_of(a, i)};
         for (std::size_t j {0}; j < b.term_count(); ++j) {
