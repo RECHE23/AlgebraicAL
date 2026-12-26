@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.20 — 2026-12-26
+
 ### Fixed
 
 - **Lex bases no longer change order where it is needless** (audit A-32, a regression of 2026.12.19): every lex
