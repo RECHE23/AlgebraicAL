@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.16 — 2026-12-26
+
 ### Added
 
 - **Multivariate factorisation**: `factor` of an `mpolynomial` over Z (the unit the content with the leading

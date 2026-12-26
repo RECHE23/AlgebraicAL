@@ -43,7 +43,7 @@ from algebraical._algebraical import error
 __all__ = ["error", "get_include", "__version__", "integer", "rational", "ntheory", "poly", "mpoly", "matrix", "real",
            "algebraic"]
 
-__version__ = "2026.12.15"
+__version__ = "2026.12.16"
 
 if _algebraical.version() != __version__:  # pragma: no cover - a stale in-place build
     raise ImportError(f"algebraical: the extension was built as {_algebraical.version()}, the package is "
