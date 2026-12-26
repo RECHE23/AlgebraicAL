@@ -161,7 +161,8 @@ def groebner(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], order
     Over the rationals (``int`` coefficients included) or modulo a prime: Buchberger's algorithm with Gebauer and
     Möller's criteria, or Faugère's F4 modulo a prime below ``2**62`` in ``"grlex"`` or ``"grevlex"``; over the
     rationals in ``"grevlex"`` (or ``"grlex"`` for homogeneous polynomials), the multimodular method on F4's bases, its
-    result proven. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
+    result proven; for a zero-dimensional ideal in ``"lex"`` (or ``"grlex"``), that in ``"grevlex"`` and FGLM's
+    change of order. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
     the greatest first; ``[]`` for the zero ideal and ``[{(0, …, 0): 1}]`` for the whole ring. Coefficients come back as
     ``Fraction`` over the rationals.
 

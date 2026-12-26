@@ -17,6 +17,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "../ntheory/multimodular.hpp"
 #include "../rational/value.hpp"
 #include "f4.hpp"
+#include "fglm.hpp"
 #include "multivariate.hpp"
 
 namespace algebraical {
@@ -429,30 +431,18 @@ namespace algebraical {
     }
 
     /*!
-     * \brief The reduced Gröbner basis over the rationals of homogeneous generators, in a graded order, by the
-     *        multimodular method: F4's bases modulo the primes below `2^62`, combined while their leading monomials
-     *        agree (on a change, the majority wins: unlucky primes are finitely many), reconstructed, and returned
-     *        once a reconstruction repeats and \ref certified proves it.
-     * \param[in] generators The polynomials, nonzero, homogeneous, of one variable count and graded order.
-     * \return The basis.
+     * \brief A reduced basis over the rationals by the multimodular method: its images modulo the primes below
+     *        `2^62`, combined while their leading monomials agree (on a change, the majority wins: unlucky primes are
+     *        finitely many), reconstructed, and returned once a reconstruction repeats and is proven.
+     * \param[in] like A polynomial of the basis's variables and order. \param[in] image_of The image modulo a prime,
+     *            nonempty, its elements sorted alike, or nothing when the prime does not serve. \param[in] proven
+     *            Whether a candidate is the basis. \return The basis.
      */
-    [[nodiscard]] constexpr std::vector<mpolynomial<rational>> homogeneous_modular_basis(
-      std::span<const mpolynomial<rational>> generators)
+    template <class Image, class Proof>
+    [[nodiscard]] constexpr std::vector<mpolynomial<rational>> multimodular_basis(const mpolynomial<rational>& like,
+                                                                                  Image                        image_of,
+                                                                                  Proof                        proven)
     {
-      const mpolynomial<rational>&       front {generators.front()};
-      std::vector<std::vector<integer>>  values; // the generators times their denominators' lcm
-      for (const mpolynomial<rational>& f : generators) {
-        integer denominator {1};
-        for (std::size_t k {0}; k < f.term_count(); ++k) {
-          denominator = lcm(denominator, f.coefficient(k).denominator());
-        }
-        std::vector<integer> v;
-        v.reserve(f.term_count());
-        for (std::size_t k {0}; k < f.term_count(); ++k) {
-          v.push_back(f.coefficient(k).numerator() * (denominator / f.coefficient(k).denominator()));
-        }
-        values.push_back(std::move(v));
-      }
       combined_basis                                    sum      {.elements = {}, .product = integer {1}};
       std::size_t                                       agree    {0};
       std::size_t                                       disagree {0};
@@ -461,49 +451,36 @@ namespace algebraical {
       std::optional<std::vector<mpolynomial<rational>>> found;
       while (!found.has_value()) {
         prime = word_prime_below(prime);
-        const integer                  m      {prime};
-        bool                           usable {true};
-        std::vector<mpolynomial<zmod>> images;
-        for (std::size_t g {0}; g < generators.size() && usable; ++g) {
-          usable = word_residue(values[g].front(), prime) != 0; // the leading coefficient survives
-          std::vector<monomial_term<zmod>> terms;
-          for (std::size_t k {0}; k < values[g].size(); ++k) {
-            const std::span<const std::uint64_t> x {generators[g].exponents(k)};
-            terms.push_back({.exponents   = std::vector<std::uint64_t>(x.begin(), x.end()),
-                             .coefficient = zmod {values[g][k], m}});
-          }
-          images.push_back(mpolynomial<zmod>::from_terms(front.variables(), terms, m, front.order()));
-        }
-        if (!usable) {
+        const std::optional<std::vector<mpolynomial<zmod>>> image {image_of(prime)};
+        if (!image.has_value()) {
           continue;
         }
-        const std::vector<mpolynomial<zmod>> image {f4::basis(images)};
-        bool                                 same  {image.size() == sum.elements.size()};
-        for (std::size_t k {0}; k < image.size() && same; ++k) {
-          same = std::ranges::equal(image[k].leading_exponents(), sum.elements[k].front().exponents);
+        bool same {image->size() == sum.elements.size()};
+        for (std::size_t k {0}; k < image->size() && same; ++k) {
+          same = std::ranges::equal((*image)[k].leading_exponents(), sum.elements[k].front().exponents);
         }
         if (!same) {
           ++disagree;
           if (agree >= disagree) {
             continue;
           }
-          sum      = {.elements = std::vector<std::vector<monomial_term<integer>>>(image.size()), .product = integer {1}};
+          sum      = {.elements = std::vector<std::vector<monomial_term<integer>>>(image->size()), .product = integer {1}};
           agree    = 0;
           disagree = 0;
           last.reset();
         }
         const ntheory::detail::modulus64 modulus {prime};
         const limb                       inverse {word_inverse(ntheory::detail::residue(sum.product, prime), prime)};
-        for (std::size_t k {0}; k < image.size(); ++k) {
-          combine_image(sum.elements[k], image[k], sum.product, inverse, modulus);
+        for (std::size_t k {0}; k < image->size(); ++k) {
+          combine_image(sum.elements[k], (*image)[k], sum.product, inverse, modulus);
         }
-        sum.product *= m;
+        sum.product *= integer {prime};
         ++agree;
         const integer                      bound {isqrt(sum.product >> 1U)};
         std::vector<mpolynomial<rational>> candidate;
         bool                               whole {true};
         for (std::size_t k {0}; k < sum.elements.size() && whole; ++k) {
-          std::optional<mpolynomial<rational>> g {reconstruct_element(sum.elements[k], sum.product, bound, front)};
+          std::optional<mpolynomial<rational>> g {reconstruct_element(sum.elements[k], sum.product, bound, like)};
           whole = g.has_value();
           if (whole) {
             candidate.push_back(std::move(*g));
@@ -512,7 +489,7 @@ namespace algebraical {
         if (!whole) {
           last.reset();
         }
-        else if (last == candidate && certified(candidate, generators)) {
+        else if (last == candidate && proven(candidate)) {
           found = std::move(candidate);
         }
         else {
@@ -520,6 +497,48 @@ namespace algebraical {
         }
       }
       return std::move(found).value();
+    }
+
+    /*!
+     * \brief The reduced Gröbner basis over the rationals of homogeneous generators, in a graded order, by
+     *        \ref multimodular_basis on F4's bases (a prime that kills a leading coefficient does not serve), proven
+     *        by \ref certified.
+     * \param[in] generators The polynomials, nonzero, homogeneous, of one variable count and graded order.
+     * \return The basis.
+     */
+    [[nodiscard]] constexpr std::vector<mpolynomial<rational>> homogeneous_modular_basis(
+      std::span<const mpolynomial<rational>> generators)
+    {
+      const mpolynomial<rational>&      front {generators.front()};
+      std::vector<std::vector<integer>> values; // the generators times their denominators' lcm
+      for (const mpolynomial<rational>& f : generators) {
+        const mpolynomial<integer> scaled {integral(f)};
+        std::vector<integer>       v;
+        v.reserve(scaled.term_count());
+        for (std::size_t k {0}; k < scaled.term_count(); ++k) {
+          v.push_back(scaled.coefficient(k));
+        }
+        values.push_back(std::move(v));
+      }
+      const auto image_of = [&](limb prime) -> std::optional<std::vector<mpolynomial<zmod>>> {
+                              const integer                  m {prime};
+                              std::vector<mpolynomial<zmod>> images;
+                              for (std::size_t g {0}; g < generators.size(); ++g) {
+                                if (word_residue(values[g].front(), prime) == 0) { // the leading coefficient dies
+                                  return std::nullopt;
+                                }
+                                std::vector<monomial_term<zmod>> terms;
+                                for (std::size_t k {0}; k < values[g].size(); ++k) {
+                                  const std::span<const std::uint64_t> x {generators[g].exponents(k)};
+                                  terms.push_back({.exponents = std::vector<std::uint64_t>(x.begin(), x.end()), .coefficient = zmod {values[g][k], m}});
+                                }
+                                images.push_back(mpolynomial<zmod>::from_terms(front.variables(), terms, m, front.order()));
+                              }
+                              return f4::basis(images);
+                            };
+      return multimodular_basis(front, image_of, [&](std::span<const mpolynomial<rational>> candidate) {
+                                  return certified(candidate, generators);
+                                });
     }
 
     /*!
@@ -592,6 +611,152 @@ namespace algebraical {
                         });
       return out;
     }
+
+    /*!
+     * \brief The normal form of a monomial over the standard ones of a quotient over the rationals: that of a
+     *        smaller monomial times a variable, each kept once found.
+     * \param[in] q The quotient. \param[in] order Its order. \param[in] m The monomial. \param[in,out] known The
+     *            monomials found, increasing. \param[in,out] forms Their normal forms. \return Where `m` stands in
+     *            them.
+     */
+    constexpr std::size_t exact_form(const fglm::quotient<rational>&     q,
+                                     monomial_order                      order,
+                                     const fglm::monomial&               m,
+                                     std::vector<fglm::monomial>&        known,
+                                     std::vector<std::vector<rational>>& forms)
+    {
+      const std::optional<std::size_t> found {fglm::find(order, known, m)};
+      if (found.has_value()) {
+        return *found;
+      }
+      std::vector<rational>            form(q.dimension(), rational {});
+      const std::optional<std::size_t> at                           {fglm::find(order, q.standard(), m)};
+      if (at.has_value()) {
+        form[*at] = rational {1};
+      }
+      else {
+        std::size_t v {0};
+        while (m[v] == 0) {
+          ++v;
+        }
+        fglm::monomial lower {m};
+        --lower[v];
+        const std::size_t k  {exact_form(q, order, lower, known, forms)};
+        form = q.multiply(forms[k], v);
+      }
+      const auto place        {std::ranges::lower_bound(known, m, [order](const fglm::monomial& a, const fglm::monomial& b) {
+                                                          return fglm::before(order, a, b);
+                                                        })};
+      const std::size_t index {static_cast<std::size_t>(place - known.begin())};
+      known.insert(place, m);
+      forms.insert(forms.begin() + static_cast<std::ptrdiff_t>(index), std::move(form));
+      return index;
+    }
+
+    /*!
+     * \brief Whether a candidate is the reduced Gröbner basis in another order of the ideal `I` a zero-dimensional
+     *        reduced basis generates, its terms standard for its leading monomials: these leave as many standard
+     *        monomials as the basis's, `D`, and each element's normal form by the basis (\ref exact_form) vanishes,
+     *        so that `I` contains it. Then its leading monomials generate an ideal within the leading ideal of `I`,
+     *        whose `D` standard monomials (the dimension of the quotient) are among theirs, so all.
+     * \param[in] basis The basis, reduced, proven, zero-dimensional, not `{1}`. \param[in] candidate The candidate,
+     *            nonempty, in the new order. \return Whether.
+     */
+    [[nodiscard]] constexpr bool changed_order_proven(std::span<const mpolynomial<rational>> basis,
+                                                      std::span<const mpolynomial<rational>> candidate)
+    {
+      const monomial_order        order {basis.front().order()};
+      const std::size_t           n     {basis.front().variables()};
+      std::vector<fglm::monomial> leads;
+      for (const mpolynomial<rational>& g : basis) {
+        const std::span<const std::uint64_t> x {g.leading_exponents()};
+        leads.emplace_back(x.begin(), x.end());
+      }
+      std::vector<fglm::monomial> standard  {
+        fglm::staircase(leads, n, order, std::numeric_limits<std::size_t>::max()).value_or(std::vector<fglm::monomial> {})};
+      const std::size_t           dimension {standard.size()};
+      std::vector<fglm::monomial> new_leads;
+      for (const mpolynomial<rational>& g : candidate) {
+        const std::span<const std::uint64_t> x {g.leading_exponents()};
+        new_leads.emplace_back(x.begin(), x.end());
+      }
+      if (fglm::staircase(new_leads, n, candidate.front().order(), dimension).value_or(std::vector<fglm::monomial> {}).size() != dimension) {
+        return false;
+      }
+      const fglm::quotient<rational>     exact {basis, std::move(standard)};
+      std::vector<fglm::monomial>        known;
+      std::vector<std::vector<rational>> forms;
+      bool                               inside {true};
+      for (std::size_t k {0}; k < candidate.size() && inside; ++k) {
+        const mpolynomial<rational>& g                       {candidate[k]};
+        std::vector<rational>        sum(dimension, rational {});
+        for (std::size_t t {0}; t < g.term_count(); ++t) {
+          const std::span<const std::uint64_t> x  {g.exponents(t)};
+          const std::size_t                    at {exact_form(exact, order, fglm::monomial(x.begin(), x.end()), known, forms)};
+          for (std::size_t j {0}; j < dimension; ++j) {
+            if (!forms[at][j].is_zero()) {
+              sum[j] += g.coefficient(t) * forms[at][j];
+            }
+          }
+        }
+        inside = std::ranges::all_of(sum, [](const rational& c) { return c.is_zero(); });
+      }
+      return inside;
+    }
+
+    /*!
+     * \brief The reduced Gröbner basis over the rationals in another order of a zero-dimensional ideal, from its
+     *        reduced basis, by \ref multimodular_basis on FGLM's bases modulo the primes (one that kills a
+     *        denominator does not serve). The proof: each element reduces to zero by the basis (the ideal `I`
+     *        contains it), and the new leading monomials leave as many standard monomials as the basis's, `D`; then
+     *        they generate an ideal within the leading ideal of `I`, whose `D` standard monomials (the dimension of
+     *        the quotient) are among theirs, so all: a Gröbner basis of `I`.
+     * \param[in] basis The basis, reduced, proven. \param[in] target The new order.
+     * \return The basis, or nothing when the ideal is not zero-dimensional.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<rational>>> modular_change_order(
+      std::span<const mpolynomial<rational>> basis,
+      monomial_order                         target)
+    {
+      const mpolynomial<rational>& front {basis.front()};
+      const std::size_t            n     {front.variables()};
+      std::vector<fglm::monomial>  leads;
+      for (const mpolynomial<rational>& g : basis) {
+        const std::span<const std::uint64_t> x {g.leading_exponents()};
+        leads.emplace_back(x.begin(), x.end());
+      }
+      if (front.is_constant()) {
+        return std::vector<mpolynomial<rational>> {mpolynomial<rational>::constant(rational {1}, n, target)};
+      }
+      if (!fglm::zero_dimensional(leads, n)) {
+        return std::nullopt;
+      }
+      const auto image_of = [&](limb prime) -> std::optional<std::vector<mpolynomial<zmod>>> {
+                              const ntheory::detail::modulus64 modulus {prime};
+                              const integer                    m       {prime};
+                              std::vector<mpolynomial<zmod>>   images;
+                              for (const mpolynomial<rational>& g : basis) {
+                                std::vector<monomial_term<zmod>> terms;
+                                for (std::size_t k {0}; k < g.term_count(); ++k) {
+                                  const limb d {word_residue(g.coefficient(k).denominator(), prime)};
+                                  if (d == 0) {
+                                    return std::nullopt;
+                                  }
+                                  const std::span<const std::uint64_t> x {g.exponents(k)};
+                                  terms.push_back({.exponents   = std::vector<std::uint64_t>(x.begin(), x.end()),
+                                                   .coefficient = zmod {integer {modulus.mul(word_residue(g.coefficient(k).numerator(), prime),
+                                                                                             word_inverse(d, prime))},
+                                                                        m}});
+                                }
+                                images.push_back(mpolynomial<zmod>::from_terms(n, terms, m, front.order()));
+                              }
+                              return fglm::change_order(images, target);
+                            };
+      return multimodular_basis(mpolynomial<rational> {n, {}, target}, image_of,
+                                [&](std::span<const mpolynomial<rational>> candidate) {
+                                  return changed_order_proven(basis, candidate);
+                                });
+    }
   } // namespace detail
 
   /*!
@@ -600,9 +765,11 @@ namespace algebraical {
    *        sorted by leading monomial, the greatest first. Empty for the zero ideal, `{1}` for the whole ring. In a
    *        graded order modulo a prime below `2^62` by Faugère's F4 (\ref f4.hpp); over Q, in grevlex or for
    *        homogeneous generators in grlex, by the multimodular method on F4's bases, its result proven
-   *        (\ref algebraical::detail::modular_basis "modular_basis"); otherwise by Buchberger's algorithm with Gebauer and Möller's criteria and
-   *        the normal strategy (in lex, F4's selection by degree runs against the order: cyclic-5 modulo 32003 takes
-   *        3.6 s by Buchberger's, over a minute by F4).
+   *        (\ref algebraical::detail::modular_basis "modular_basis"); in lex, and over Q in grlex for others, for a
+   *        zero-dimensional ideal, by those in grevlex and FGLM's change of order (\ref fglm.hpp), proven over Q
+   *        (\ref algebraical::detail::modular_change_order "modular_change_order"); otherwise by Buchberger's
+   *        algorithm with Gebauer and Möller's criteria and the normal strategy (F4's selection by degree runs against
+   *        lex: cyclic-5 modulo 32003 takes over a minute by it).
    * \param[in] generators The polynomials, of the same field, variables and order.
    * \return The basis.
    * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
@@ -614,17 +781,47 @@ namespace algebraical {
     for (const mpolynomial<R>& f : generators) {
       static_cast<void>(generators.front() + f); // the same field, variables and order
     }
+    if (generators.empty()) {
+      return {};
+    }
+    const monomial_order order {generators.front().order()};
     if constexpr (std::same_as<R, zmod>) {
-      if (!generators.empty() && generators.front().order() != monomial_order::lex &&
-          detail::f4::word_prime(generators.front().context())) {
-        return detail::f4::basis(generators);
+      if (detail::f4::word_prime(generators.front().context())) {
+        if (order != monomial_order::lex) {
+          return detail::f4::basis(generators);
+        }
+        std::vector<mpolynomial<R>> moved;
+        for (const mpolynomial<R>& f : generators) {
+          moved.push_back(f.with_order(monomial_order::grevlex));
+        }
+        const std::vector<mpolynomial<R>> graded {detail::f4::basis(moved)};
+        if (graded.empty()) {
+          return {};
+        }
+        std::optional<std::vector<mpolynomial<R>>> changed {detail::fglm::change_order(graded, order)};
+        if (changed.has_value()) {
+          return std::move(changed).value();
+        }
       }
     }
     if constexpr (std::same_as<R, rational>) {
-      if (!generators.empty() && generators.front().order() != monomial_order::lex &&
-          (generators.front().order() == monomial_order::grevlex ||
-           std::ranges::all_of(generators, [](const mpolynomial<R>& f) { return detail::homogeneous(f); }))) {
-        return detail::modular_basis(generators);
+      if (order == monomial_order::grevlex ||
+          std::ranges::all_of(generators, [](const mpolynomial<R>& f) { return detail::homogeneous(f); })) {
+        if (order != monomial_order::lex) {
+          return detail::modular_basis(generators);
+        }
+      }
+      std::vector<mpolynomial<R>> moved;
+      for (const mpolynomial<R>& f : generators) {
+        moved.push_back(f.with_order(monomial_order::grevlex));
+      }
+      const std::vector<mpolynomial<R>> graded {detail::modular_basis(moved)};
+      if (graded.empty()) {
+        return {};
+      }
+      std::optional<std::vector<mpolynomial<R>>> changed {detail::modular_change_order(graded, order)};
+      if (changed.has_value()) {
+        return std::move(changed).value();
       }
     }
     return detail::buchberger_basis<R>(generators);

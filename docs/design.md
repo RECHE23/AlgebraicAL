@@ -402,7 +402,7 @@ those left lead at monomials no active leading monomial divides and join the bas
 Möller update. The reduced basis comes from one last matrix, back-substituted from its least leading monomial up.
 Modulo 32003 in grevlex: Katsura-8 0.23 s (Buchberger's 23.6 s), cyclic-6 6 ms (0.32 s), cyclic-7 0.32 s. In lex
 the selection by degree runs against the order and the matrices swell (cyclic-5: over a minute, 3.6 s by
-Buchberger's): lex stays with Buchberger's, the classic way being F4 in grevlex, then FGLM's change of order.
+Buchberger's): lex goes through F4 in grevlex, then FGLM's change of order (below).
 
 Over Q, in grevlex (or in grlex for homogeneous generators), the multimodular method runs on F4's bases: modulo the
 primes below `2^62`, the generators times their denominators' lcm (a prime that kills a leading coefficient is
@@ -420,6 +420,26 @@ reductions of the proof run over the integers: each step scales the polynomial s
 within them, and the content goes every eight steps (sparing the GCDs of rational arithmetic: 2.5 times faster).
 Cyclic-6 takes 0.13 s (Buchberger's 21.9 s), Katsura-7 3.2 s (10.8 s), Katsura-8 40.6 s (135 s), cyclic-7 26 s; the
 proof is 95 % of Katsura-8's time, the next thing to speed up.
+
+In lex, and over Q in grlex for non-homogeneous generators, a zero-dimensional ideal's basis comes from its grevlex
+basis by Faugère, Gianni, Lazard and Mora's change of order (`poly/fglm.hpp`), the quotient ring being a vector
+space of finite dimension `D` over the standard monomials (those no leading monomial divides). Modulo a word prime,
+on words: the border (a variable times a standard monomial, not itself standard) is taken in increasing order, the
+normal form of a leading monomial being its element's tail negated, and of any other `m` that of `x_v` times a
+smaller border monomial `m/x_v` (one exists: `m = x_i · b`, and a variable `v ≠ i` of `m`'s cofactor over a leading
+monomial divides `b`), the products by `x_v` coming from forms already known. Then the monomials of the new order,
+from 1, each kept one times each variable, those a new leading monomial divides skipped, the least first: each normal
+form (a kept one's times a variable) is reduced by the rows of an echelon form, each carrying its combination of the
+kept monomials; one that vanishes is an element `x + Σ c_j · kept_j`, the others are kept. Over Q, FGLM runs modulo
+the primes on the proven grevlex basis (a prime that kills a denominator is skipped), its bases combined and
+reconstructed as above, and the proof needs no S-polynomial: if the new leading monomials leave `D` standard
+monomials and each element lies in the ideal (its normal form by the grevlex basis vanishes), they generate an ideal
+within the leading ideal, whose `D` standard monomials are among theirs, so all. The normal forms are exact, over Q,
+by the same border, each monomial's once (a vector sum, without the growth of reducing an element whose coefficients
+run to thousands of bits by the basis: Katsura-5 0.23 s against 30.8 s). Cyclic-5 in lex takes 5 ms modulo 32003
+(Buchberger's 3.8 s), 13 ms over Q (32 s); Katsura-4 26 ms (93 s), Katsura-5 0.23 s, Katsura-6 5.9 s (its last
+element's coefficients near 6700 bits), Katsura-7 6 min (36 000 bits). A positive-dimensional ideal keeps
+Buchberger's algorithm.
 
 The factorisation of a multivariate polynomial over Z (`poly/multivariate_factor.hpp`; over Q through Z) first
 takes out the content, the variables that divide, then in a main variable `x` the content (factored recursively)
@@ -726,7 +746,7 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z, Q and GF(p) by Wang's lifting, his
    leading coefficients precomputed over Z, the GCD over a small prime field by Brown's dense interpolation over an
    extension chosen at run time (`fq`), F4 modulo a word prime in graded orders, and over Q by the multimodular
-   method, its result proven. After those: FGLM's change of order for lex, a faster proof, and the bivariate factorisation first over small prime
+   method, its result proven, and FGLM's change of order for lex. After those: a faster proof, and the bivariate factorisation first over small prime
    fields (Lee's lifting from bivariate factors, which split far less often than univariate images).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic

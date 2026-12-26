@@ -149,6 +149,20 @@ namespace {
     return algebraical::groebner_basis<zmod>(ideal) == algebraical::detail::buchberger_basis<zmod>(ideal);
   }
 
+  // FGLM modulo 7 into lex, from F4's grevlex basis, as Buchberger's algorithm finds it.
+  constexpr bool groebner_fglm()
+  {
+    using algebraical::zmod;
+    using mpoly = algebraical::mpolynomial<zmod>;
+    const integer            p     {7};
+    const auto               l     {algebraical::monomial_order::lex};
+    const mpoly              x     {mpoly::variable(0, 2, p, l)};
+    const mpoly              y     {mpoly::variable(1, 2, p, l)};
+    const mpoly              one   {mpoly::constant(zmod {integer {1}, p}, 2, l)};
+    const std::vector<mpoly> ideal {(x * x) + (y * y) - one, (x * y) - one};
+    return algebraical::groebner_basis<zmod>(ideal) == algebraical::detail::buchberger_basis<zmod>(ideal);
+  }
+
   // The multimodular method over Q in grevlex, homogeneous, as Buchberger's algorithm finds it.
   constexpr bool groebner_modular()
   {
@@ -179,6 +193,7 @@ namespace {
   static_assert(groebner());
   static_assert(groebner_f4());
   static_assert(groebner_modular());
+  static_assert(groebner_fglm());
   static_assert(multivariate_edges());
   static_assert(functions());
   static_assert(factorisation());
@@ -197,6 +212,7 @@ TEST(poly_compile_time)
   EXPECT(groebner());
   EXPECT(groebner_f4());
   EXPECT(groebner_modular());
+  EXPECT(groebner_fglm());
   EXPECT(multivariate_edges());
   EXPECT(functions());
   EXPECT(factorisation());

@@ -233,6 +233,59 @@ TEST(poly_groebner_modular)
   EXPECT(d::certified(d::buchberger_basis<rational>(not_groebner), not_groebner));
 }
 
+TEST(poly_groebner_fglm)
+{
+  namespace d = algebraical::detail;
+  using Z     = mpolynomial<zmod>;
+  const monomial_order lex {monomial_order::lex};
+  // Modulo a word prime, lex by F4 in grevlex and FGLM: as Buchberger's algorithm finds it.
+  const integer        p   {32003};
+  const std::vector<Z> c4  {cyclic<zmod>(opaque(4), p, lex)};
+  EXPECT(algebraical::groebner_basis<zmod>(c4) == d::buchberger_basis<zmod>(c4));
+  EXPECT(algebraical::groebner_basis<zmod>(cyclic<zmod>(opaque(5), p, lex)).size() == 11); // Buchberger's: 3.8 s
+  // Not zero-dimensional (Buchberger's then), zero, the whole ring.
+  const Z              x    {Z::variable(0, opaque(2), p, lex)};
+  const Z              y    {Z::variable(1, 2, p, lex)};
+  const Z              one  {Z::constant(zmod {integer {1}, p}, 2, lex)};
+  const std::vector<Z> line {(x * y) - one};
+  EXPECT(algebraical::groebner_basis<zmod>(line) == line);
+  EXPECT(algebraical::groebner_basis<zmod>(std::vector<Z> {Z {2, p, lex}}).empty());
+  EXPECT(algebraical::groebner_basis<zmod>(std::vector<Z> {x, x + one}) == std::vector<Z> {one});
+  // Over Q: lex and grlex (not homogeneous) from the grevlex basis, cyclic-4 and katsura-3; fractions.
+  for (const monomial_order order : {lex, monomial_order::grlex}) {
+    const std::vector<Q> q4 {cyclic<rational>(opaque(4), {}, order)};
+    EXPECT(algebraical::groebner_basis<rational>(q4) == d::buchberger_basis<rational>(q4));
+    const std::vector<Q> k3 {katsura3(order)};
+    EXPECT(algebraical::groebner_basis<rational>(k3) == d::buchberger_basis<rational>(k3));
+  }
+  const Q              u         {Q::variable(0, opaque(2), {}, lex)};
+  const Q              v         {Q::variable(1, 2, {}, lex)};
+  const Q              q1        {Q::constant(rational {1}, 2, lex)};
+  const Q              big       {Q::constant(rational {((integer {1} << 62U) - integer {57}) * ((integer {1} << 62U) - integer {87})}, 2, lex)};
+  const std::vector<Q> fractions {u - (v * Q::constant(rational {1, 3}, 2, lex)), (v * v) - q1};
+  EXPECT(algebraical::groebner_basis<rational>(fractions) == d::buchberger_basis<rational>(fractions));
+  // The first two primes are unlucky for the change of order (y² ≡ 2^124·… · x vanishes): the majority moves on.
+  const std::vector<Q> unlucky {(v * v) - (big * u), (u * u) - q1};
+  EXPECT(algebraical::groebner_basis<rational>(unlucky) == d::buchberger_basis<rational>(unlucky));
+  // A denominator the first prime divides: that prime does not serve FGLM.
+  const Q              tiny    {Q::constant(rational {integer {1}, (integer {1} << 62U) - integer {57}}, 2, lex)};
+  const std::vector<Q> divided {u - (tiny * v), (v * v) - q1};
+  EXPECT(algebraical::groebner_basis<rational>(divided) == d::buchberger_basis<rational>(divided));
+  // Not zero-dimensional, zero, the whole ring.
+  const std::vector<Q> hyperbola {(u * v) - q1};
+  EXPECT(algebraical::groebner_basis<rational>(hyperbola) == hyperbola);
+  EXPECT(algebraical::groebner_basis<rational>(std::vector<Q> {Q {2, {}, lex}}).empty());
+  EXPECT(algebraical::groebner_basis<rational>(std::vector<Q> {u, u + q1}) == std::vector<Q> {q1});
+  // The proof of a change of order: the basis itself; too few standard monomials, too many; one element not in the
+  // ideal.
+  const monomial_order g      {monomial_order::grevlex};
+  const std::vector<Q> graded {algebraical::groebner_basis<rational>(std::vector<Q> {u.with_order(g) - v.with_order(g), (v * v).with_order(g) - q1.with_order(g)})};
+  EXPECT(d::changed_order_proven(graded, std::vector<Q> {u - v, (v * v) - q1}));
+  EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, v - q1}));
+  EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, (v * v * v) - q1})); // too many
+  EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u + v, (v * v) - q1}));
+}
+
 TEST(poly_groebner_normal_form)
 {
   const Q              x     {Q::variable(0, opaque(2))};

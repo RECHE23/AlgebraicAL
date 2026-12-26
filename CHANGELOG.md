@@ -7,6 +7,18 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **Lex Gröbner bases by FGLM**: for a zero-dimensional ideal, `groebner_basis` in lex (and over Q in grlex for
+  non-homogeneous generators) now finds the grevlex basis first (F4, multimodular over Q) and changes its order by
+  Faugère, Gianni, Lazard and Mora's algorithm (`poly/fglm.hpp`), on words modulo the prime: the border's normal forms
+  without any division, then the monomials of the new order tested for a linear dependence. Over Q, FGLM's bases
+  modulo the primes are combined and reconstructed, and the result proven without S-polynomials: its leading monomials
+  leave as many standard monomials as the grevlex basis's, and each element's exact normal form by that basis
+  vanishes. Cyclic-5 in lex takes 5 ms modulo 32003 (3.8 s before) and 13 ms over Q (32 s), Katsura-4 over Q 26 ms
+  (93 s), Katsura-5 0.23 s, Katsura-6 5.9 s, cyclic-6 0.21 s. Ideals of positive dimension keep Buchberger's
+  algorithm.
+
 ## 2026.12.18 — 2026-12-26
 
 ### Changed
