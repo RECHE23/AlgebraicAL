@@ -664,18 +664,32 @@ namespace algebraical {
     }
 
     /*!
-     * \brief The polynomial through points, by Newton's divided differences. \param[in] xs The abscissas, distinct.
-     * \param[in] ys The values. \param[in] modulus The prime. \return Its coefficients, from the constant up.
+     * \brief The polynomial through points, by Newton's divided differences, each column's differences of abscissas
+     *        inverted together (Montgomery's trick: one inverse and three products each, where an inverse each made
+     *        the `N²/2` inverses the cost). \param[in] xs The abscissas, distinct. \param[in] ys The values.
+     * \param[in] modulus The prime. \param[in] stop Polled at each column. \return Its coefficients, from the constant
+     * up. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::vector<limb> newton_interpolation(std::span<const limb>             xs,
                                                                    std::vector<limb>                 ys,
-                                                                   const ntheory::detail::modulus64& modulus)
+                                                                   const ntheory::detail::modulus64& modulus,
+                                                                   stop_flag                         stop = nullptr)
     {
       const limb        p {modulus.value};
       const std::size_t n {xs.size()};
+      std::vector<limb> prefix(n, 0); // prefix[i]: the product of the column's differences before the i-th
       for (std::size_t j {1}; j < n; ++j) {
+        algebraical::detail::throw_if_stopped(stop);
+        limb running {1};
+        for (std::size_t i {j}; i < n; ++i) {
+          prefix[i] = running;
+          running   = modulus.mul(running, sub_mod(xs[i], xs[i - j], p));
+        }
+        limb inverse {word_inverse(running, p)}; // of the product of the differences x_j − x_0 … x_i − x_{i−j}
         for (std::size_t i {n - 1}; i >= j; --i) {
-          ys[i] = modulus.mul(sub_mod(ys[i], ys[i - 1], p), word_inverse(sub_mod(xs[i], xs[i - j], p), p));
+          const limb difference {sub_mod(xs[i], xs[i - j], p)};
+          ys[i]   = modulus.mul(sub_mod(ys[i], ys[i - 1], p), modulus.mul(inverse, prefix[i]));
+          inverse = modulus.mul(inverse, difference);
         }
       }
       std::vector<limb> out {ys[n - 1]};
@@ -876,6 +890,12 @@ namespace algebraical {
           if (!image.has_value()) {
             return std::nullopt;
           }
+          if (image->degree(v) == 0) {
+            // Of degree 0 in x_v at one point (both leading coefficients alive there), so everywhere, the image's
+            // degree never being below the GCD's: the GCD scaled to γ is γ. Coprime inputs stop here, where the
+            // bound + 1 images and their interpolation made the cost quadratic in the degree.
+            return gamma;
+          }
           if (alphas.empty()) {
             skeleton = std::move(*image);
             values.push_back(skeleton.coefficients);
@@ -925,7 +945,7 @@ namespace algebraical {
         for (std::size_t j {0}; j < alphas.size(); ++j) {
           column[j] = values[j][t];
         }
-        const std::vector<limb> c {newton_interpolation(alphas, column, modulus)};
+        const std::vector<limb> c {newton_interpolation(alphas, column, modulus, stop)};
         std::ranges::copy(skeleton.monomial(t), e.begin());
         for (std::size_t k {0}; k < c.size(); ++k) {
           if (c[k] != 0) {
@@ -1227,6 +1247,9 @@ namespace algebraical {
               return std::nullopt;
             }
             const mpolynomial<R>& found {*image};
+            if (found.degree(v) == 0) {
+              return gamma; // of degree 0 in x_v at one point, so everywhere (see zippel_gcd): the GCD scaled is γ
+            }
             if (alphas.empty() || found.degree(v) <= h.degree(v)) {
               if (found.degree(v) < h.degree(v)) {
                 // The points so far unlucky: start again from this one.

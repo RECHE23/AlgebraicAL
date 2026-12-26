@@ -212,7 +212,8 @@ In `algebraical`:
   packed in one word, powers, evaluation, substitution, derivatives and the coefficients in one variable; exact
   division by Monagan and Pearce's heap, GCDs (over Z by Zippel's sparse modular method), and reduced Gröbner bases
   over Q and Z/pZ (Buchberger with Gebauer and Möller's criteria; F4 modulo a word prime in graded orders, and over
-  Q by the multimodular method on F4's bases, its result proven; lex by FGLM's change of order) with
+  Q by the multimodular method on F4's bases, its result proven; lex by FGLM's change of order for zero-dimensional
+  ideals) with
   normal forms, and the factorisation into
   irreducibles over Z, Q and GF(p) (Wang's lifting of a univariate image's factors). Fateman's product `f·(f + 1)`,
   `f = (1 + x + y + z + t)^15`, takes 0.32 s (SymPy 4.9 s); cyclic-5's Gröbner basis over Q 13 ms (SymPy 0.35 s).

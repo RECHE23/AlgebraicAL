@@ -7,6 +7,27 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Fixed
+
+- **Lex bases no longer change order where it is needless** (audit A-32, a regression of 2026.12.19): every lex
+  basis went through grevlex and FGLM, whose echelon form keeps about `2.5 D²` words, `D` the dimension of the
+  quotient, so `x^10000 - 1` in lex took 2 GB where it was immediate, and `x^100000 - 1` would have taken 200 GB.
+  Buchberger's algorithm now serves at once when the generators' leading monomials are pairwise coprime (a basis
+  already: only the inter-reduction is left), when they are fewer than the variables (positive dimension, by Krull's
+  theorem), and past a quotient of dimension 1024 (`fglm::dimension_bound`, 21 MB). `x^100000 - 1`, the pair
+  `x^300 - 1`, `y^300 - 1` and a parametrisation `x - f(t, u)`, … are immediate again, over Q and modulo a prime.
+- **Coprime sparse polynomials made the multivariate GCD quadratic in the degree** (A-12): the modular GCD computed
+  `bound + 1` images before it looked at the first. It now stops at the first image of degree 0 in the main variable
+  (the image's degree is never below the GCD's), in Zippel's interpolation and in the dense one over an extension:
+  `gcd(x·y^N + 1, x + y^N)` at N = 100 000 takes milliseconds over Z, Q and modulo 65537 or 7, where N = 8 000 took
+  7.2 s and N = 40 000 ignored Ctrl-C. Newton's interpolation polls the stop flag at each column and inverts each
+  column's differences together (Montgomery's trick: one inverse where there were N).
+- **Equal numbers hashed differently** (A-13): an irrational `ComplexAlgebraic` hashed its root's index with its
+  minimal polynomial, and a number of Q(i) not as the equal `complex`, so a `set` kept `√2` twice (as `RealAlgebraic`
+  and `ComplexAlgebraic`) and `ComplexAlgebraic(1 + 2j)` beside `1 + 2j`. It now hashes as `Fraction` for a
+  rational, as `complex` of its rational parts in Q(i), and by its minimal polynomial alone otherwise, as
+  `RealAlgebraic` does.
+
 ## 2026.12.19 — 2026-12-26
 
 ### Changed

@@ -27,6 +27,7 @@ A division by zero raises ``ZeroDivisionError`` (``0 ** -1`` too); ``as_fraction
 and an even root of a negative number raise ``ValueError``; an exponent or a degree past 64 bits ``OverflowError``.
 """
 import math
+import sys
 from decimal import Decimal
 from fractions import Fraction
 from numbers import Rational
@@ -263,6 +264,15 @@ _ComplexValue = tuple[list[int], int]
 ComplexOperand = Union["ComplexAlgebraic", RealAlgebraic, Rational, int, Decimal, complex]
 
 
+def _complex_hash(real: Fraction, imag: Fraction) -> int:
+    """CPython's hash of a complex number, for any rational parts: ``hash(complex(a, b))`` when they are floats."""
+    modulus = 1 << sys.hash_info.width
+    combined = (hash(real) + sys.hash_info.imag * hash(imag)) % modulus
+    if combined >= modulus >> 1:
+        combined -= modulus
+    return -2 if combined == -1 else combined
+
+
 class ComplexAlgebraic:
     """A complex algebraic number: a root of an irreducible integer polynomial, named by its index among the roots that
     :func:`algebraical.poly.complex_roots` gives at 64 bits. Equality and the hash are exact; the four operations, the
@@ -389,9 +399,16 @@ class ComplexAlgebraic:
         return self._value[0] != [0, 1]
 
     def __hash__(self) -> int:
+        # Equal numbers hash alike: a rational as Fraction does; a number of Q(i) (degree 2, both parts rational), as
+        # a complex of those parts does; any other by its minimal polynomial alone, as RealAlgebraic does (its
+        # conjugates collide, which a hash allows).
         if self.is_rational():
             return hash(Fraction(-self._value[0][0], self._value[0][1]))
-        return hash((tuple(self._value[0]), self._value[1]))
+        if self.degree == 2:
+            real, imag = self.real, self.imag
+            if real.is_rational() and imag.is_rational():
+                return _complex_hash(real.as_fraction(), imag.as_fraction())
+        return hash(tuple(self._value[0]))
 
     @staticmethod
     def _operand(other: object) -> Any:

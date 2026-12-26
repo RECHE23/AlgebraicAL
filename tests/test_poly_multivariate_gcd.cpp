@@ -273,6 +273,24 @@ TEST(poly_multivariate_gcd_high_degrees)
   EXPECT(P {1}.coefficients_in(0).empty());
 }
 
+TEST(poly_multivariate_gcd_coprime_sparse)
+{
+  // x·y^N + 1 and x + y^N are coprime: the first image, of degree 0 in x, settles it, where bound + 1 images and their
+  // interpolation took 7.2 s at N = 8 000 over Z. Over Z, Q, a word prime and a small one (by the extension's images).
+  const std::uint64_t n {100000};
+  const auto          pair = [n]<class R>(const typename mpolynomial<R>::context_type& context, const R& one) {
+                               const mpolynomial<R> f {mpolynomial<R>::from_terms(
+                                                         2, {{.exponents = {1, n}, .coefficient = one}, {.exponents = {0, 0}, .coefficient = one}}, context)};
+                               const mpolynomial<R> g {mpolynomial<R>::from_terms(
+                                                         2, {{.exponents = {1, 0}, .coefficient = one}, {.exponents = {0, n}, .coefficient = one}}, context)};
+                               return gcd(f, g) == mpolynomial<R>::constant(one, 2);
+                             };
+  EXPECT(pair(mpolynomial<integer>::context_type {}, integer {1}));
+  EXPECT(pair(mpolynomial<rational>::context_type {}, rational {1}));
+  EXPECT(pair(integer {65537}, zmod {integer {1}, integer {65537}}));
+  EXPECT(pair(integer {7}, zmod {integer {1}, integer {7}}));
+}
+
 TEST(poly_multivariate_gcd_prime_field)
 {
   namespace d = algebraical::detail;

@@ -39,6 +39,13 @@ namespace algebraical::detail::fglm {
   using monomial = std::vector<std::uint64_t>;
 
   /*!
+   * \brief The largest dimension of the quotient FGLM takes: its echelon form keeps about `2.5 D²` words (each kept
+   *        monomial's normal form and combination), 21 MB at this bound, and the proof over the rationals `D`
+   *        rationals per monomial met. Past it, Buchberger's algorithm serves (`x^10000 - 1` would take 2 GB).
+   */
+  inline constexpr std::size_t dimension_bound {1024};
+
+  /*!
    * \brief Whether a monomial comes before another in an order.
    * \param[in] order The order. \param[in] a,b The monomials. \return Whether `a < b`.
    */
@@ -345,7 +352,7 @@ namespace algebraical::detail::fglm {
    *        with its combination of the kept monomials); one that vanishes gives an element, the others are kept.
    * \param[in] basis The basis, reduced, nonempty, modulo a prime below `2^62`. \param[in] target The new order.
    * \return The basis, its elements sorted by leading monomial, the greatest first; nothing when the ideal is not
-   *         zero-dimensional.
+   *         zero-dimensional, or when the quotient's dimension passes \ref dimension_bound.
    */
   [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<zmod>>> change_order(
     std::span<const mpolynomial<zmod>> basis,
@@ -365,7 +372,11 @@ namespace algebraical::detail::fglm {
     if (!zero_dimensional(leads, n)) {
       return std::nullopt;
     }
-    const quotient<zmod> q         {basis, staircase(leads, n, front.order(), std::numeric_limits<std::size_t>::max()).value_or(std::vector<monomial> {})};
+    std::optional<std::vector<monomial>> standard {staircase(leads, n, front.order(), dimension_bound)};
+    if (!standard.has_value()) {
+      return std::nullopt;
+    }
+    const quotient<zmod> q         {basis, std::move(standard).value()};
     const std::size_t    dimension {q.dimension()};
     const limb           p         {q.modulus().value};
     struct row

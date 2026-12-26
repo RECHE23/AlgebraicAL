@@ -5,8 +5,10 @@
 #include <atomic>
 #include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 #include <algebraical/core/error.hpp>
+#include <algebraical/core/limb.hpp>
 #include <algebraical/core/stop.hpp>
 #include <algebraical/field/gf.hpp>
 #include <algebraical/field/zmod.hpp>
@@ -15,8 +17,10 @@
 #include <algebraical/ntheory/ecm.hpp>
 #include <algebraical/ntheory/factor.hpp>
 #include <algebraical/ntheory/multiplicative.hpp>
+#include <algebraical/ntheory/primes.hpp>
 #include <algebraical/ntheory/qs.hpp>
 #include <algebraical/poly/functions.hpp>
+#include <algebraical/poly/multivariate_gcd.hpp>
 #include <algebraical/poly/poly.hpp>
 #include <algebraical/rational/rational.hpp>
 #include <sciforge/test/framework.hpp>
@@ -113,6 +117,11 @@ TEST(core_stop_polynomials_and_lattices)
   const F fx {F::variable(0, 2, integer {7})};
   const F fy {F::variable(1, 2, integer {7})};
   EXPECT_THROWS(static_cast<void>(gcd((fx + fy) * (fx + fy + fy), (fx + fy) * (fx - fy), &stop)), stopped);
+  // Newton's interpolation of the modular GCD, at each column.
+  const algebraical::ntheory::detail::modulus64 seven {7};
+  const std::vector<algebraical::limb>          xs    {1, 2, 3};
+  EXPECT((algebraical::detail::newton_interpolation(xs, {1, 4, 2}, seven) == std::vector<algebraical::limb> {0, 0, 1}));
+  EXPECT_THROWS(static_cast<void>(algebraical::detail::newton_interpolation(xs, {1, 4, 2}, seven, &stop)), stopped);
 }
 
 TEST(core_division_by_zero)

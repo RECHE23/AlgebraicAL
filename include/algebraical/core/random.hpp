@@ -5,6 +5,9 @@
  *
  *        Its one key idea: the stream is a pure function of the seed (SplitMix64), so a randomised algorithm is
  *        reproducible to the bit, at compile time as at run time, on every platform.
+ *
+ *        LogicAL holds a copy of this code, which its weekly tools/check_shared_core.py keeps identical: a change
+ *        here goes to LogicAL too.
  */
 #ifndef ALGEBRAICAL_CORE_RANDOM_HPP
 #define ALGEBRAICAL_CORE_RANDOM_HPP

@@ -7,6 +7,9 @@
  *        everything it allocates is freed before it ends. So the library's algorithms run unchanged at compile time,
  *        and `freeze` evaluates them twice, once for the size and once for the elements, leaving a fixed array that
  *        owns no heap memory.
+ *
+ *        LogicAL holds a copy of this code, which its weekly tools/check_shared_core.py keeps identical: a change
+ *        here goes to LogicAL too.
  */
 #ifndef ALGEBRAICAL_CORE_FREEZE_HPP
 #define ALGEBRAICAL_CORE_FREEZE_HPP

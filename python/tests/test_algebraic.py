@@ -171,6 +171,34 @@ class TestComplexAlgebraic(unittest.TestCase):
             i ** 0.5  # type: ignore[operator]
         self.assertEqual(i.__eq__([1]), NotImplemented)
 
+    def test_equal_numbers_hash_alike(self):
+        # For each pair among int, Fraction, float, Decimal, complex, RealAlgebraic and ComplexAlgebraic: == implies
+        # equal hashes, so that a set or a dict keeps one of them.
+        root2 = RealAlgebraic.roots([-2, 0, 1])[1]
+        groups = [
+            [3, Fraction(3), 3.0, Decimal(3), complex(3, 0), RealAlgebraic(3), ComplexAlgebraic(3)],
+            [Fraction(-5, 2), -2.5, Decimal("-2.5"), complex(-2.5, 0), RealAlgebraic(Fraction(-5, 2)),
+             ComplexAlgebraic(Fraction(-5, 2))],
+            [root2, ComplexAlgebraic.roots([-2, 0, 1])[1], ComplexAlgebraic(root2)],
+            [complex(1, 2), ComplexAlgebraic(1 + 2j), ComplexAlgebraic(1) + 2 * ComplexAlgebraic.i()],
+            [complex(-0.5, -0.25), ComplexAlgebraic(complex(-0.5, -0.25))],
+            [1j, ComplexAlgebraic.i(), ComplexAlgebraic.roots([1, 0, 1])[1]],
+        ]
+        for group in groups:
+            complex_algebraic = next(x for x in group if isinstance(x, ComplexAlgebraic))
+            for a in group:
+                self.assertEqual(complex_algebraic, a, a)  # ComplexAlgebraic equals each (RealAlgebraic takes no complex)
+                for b in group:
+                    if a == b:
+                        self.assertEqual(hash(a), hash(b), (a, b))
+        self.assertEqual(len({root2, ComplexAlgebraic.roots([-2, 0, 1])[1]}), 1)
+        self.assertEqual(len({ComplexAlgebraic(1 + 2j), 1 + 2j}), 1)
+        # A number of Q(i) whose parts no float holds, and one of degree 2 not in Q(i): hashed all the same.
+        third = ComplexAlgebraic(Fraction(1, 3)) + ComplexAlgebraic.i()
+        self.assertEqual(hash(third), hash(ComplexAlgebraic(Fraction(1, 3)) + ComplexAlgebraic.i()))
+        cube_root_unity = ComplexAlgebraic.roots([1, 1, 1])[0]
+        self.assertEqual(hash(cube_root_unity), hash((1, 1, 1)))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,6 +59,23 @@ namespace {
     return out;
   }
 
+  // x_v^e + c, in n variables, in lex.
+  template <class R>
+  mpolynomial<R> binomial(std::size_t                                  n,
+                          std::size_t                                  v,
+                          std::uint64_t                                e,
+                          const R&                                     one,
+                          const R&                                     c,
+                          const typename mpolynomial<R>::context_type& context)
+  {
+    std::vector<std::uint64_t> top(n, 0);
+    top[v] = e;
+    return mpolynomial<R>::from_terms(n,
+                                      {{.exponents  = top, .coefficient = one},
+                                        {.exponents = std::vector<std::uint64_t>(n, 0), .coefficient = c}},
+                                      context, monomial_order::lex);
+  }
+
   // Katsura-3: u0 + 2u1 + 2u2 + 2u3 = 1 and Σ_l u_|l| u_|k−l| = u_k for k < 3.
   std::vector<Q> katsura3(monomial_order order)
   {
@@ -267,9 +284,9 @@ TEST(poly_groebner_fglm)
   // The first two primes are unlucky for the change of order (y² ≡ 2^124·… · x vanishes): the majority moves on.
   const std::vector<Q> unlucky {(v * v) - (big * u), (u * u) - q1};
   EXPECT(algebraical::groebner_basis<rational>(unlucky) == d::buchberger_basis<rational>(unlucky));
-  // A denominator the first prime divides: that prime does not serve FGLM.
+  // A denominator the first prime divides: that prime does not serve FGLM (u·v − tiny: leading monomials not coprime).
   const Q              tiny    {Q::constant(rational {integer {1}, (integer {1} << 62U) - integer {57}}, 2, lex)};
-  const std::vector<Q> divided {u - (tiny * v), (v * v) - q1};
+  const std::vector<Q> divided {u - (tiny * v), (v * v) - q1, (u * v) - tiny};
   EXPECT(algebraical::groebner_basis<rational>(divided) == d::buchberger_basis<rational>(divided));
   // Not zero-dimensional, zero, the whole ring.
   const std::vector<Q> hyperbola {(u * v) - q1};
@@ -284,6 +301,43 @@ TEST(poly_groebner_fglm)
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, v - q1}));
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, (v * v * v) - q1})); // too many
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u + v, (v * v) - q1}));
+}
+
+TEST(poly_groebner_needless_change)
+{
+  namespace d = algebraical::detail;
+  // In lex, Buchberger's algorithm at once where a change of order is needless or of no use, and past the dimension
+  // bound: each immediate (FGLM's echelon form would take 2.5 D² words: 200 GB for x^100000 - 1), as it finds them.
+  const auto cases = [&]<class R>(const typename mpolynomial<R>::context_type& context, const R& one) {
+                       using P = mpolynomial<R>;
+                       const monomial_order lex   {monomial_order::lex};
+                       const R              minus {-one};
+                       // Leading monomials pairwise coprime: a basis already.
+                       const std::vector<P> big   {binomial<R>(opaque(1), 0, 100000, one, minus, context)};
+                       EXPECT(algebraical::groebner_basis<R>(big) == d::buchberger_basis<R>(big));
+                       const std::vector<P> pair  {binomial<R>(2, 0, 300, one, minus, context), binomial<R>(2, 1, 300, one, minus, context)};
+                       EXPECT(algebraical::groebner_basis<R>(pair) == d::buchberger_basis<R>(pair));
+                       // A parametrisation x = f(t, u), y = g(t, u), z = h(t, u), x > y > z > t > u: also fewer generators than variables.
+                       std::vector<P> w;
+                       for (std::size_t i {0}; i < 5; ++i) {
+                         w.push_back(P::variable(i, opaque(5), context, lex));
+                       }
+                       const P              c            {P::constant(one, 5, lex)};
+                       const std::vector<P> parametrised {w[0] - ((w[3] * w[3] * w[3] * w[4]) + (w[4] * w[4]) + c),
+                                                          w[1] - ((w[3] * w[4] * w[4] * w[4] * w[4]) - w[3]),
+                                                          w[2] - ((w[3] * w[3]) + (w[4] * w[4] * w[4]))};
+                       EXPECT(algebraical::groebner_basis<R>(parametrised) == d::buchberger_basis<R>(parametrised));
+                       // Fewer generators than variables, the leading monomials not coprime: positive dimension.
+                       const std::vector<P> surfaces {(w[0] * w[1]) - w[2], (w[0] * w[2]) - w[1]};
+                       EXPECT(algebraical::groebner_basis<R>(surfaces) == d::buchberger_basis<R>(surfaces));
+                       // Past the bound: {x^1100 - 1, x^1100 + y - 1}, whose quotient has dimension 1100.
+                       const P              power {binomial<R>(opaque(2), 0, d::fglm::dimension_bound + 76, one, minus, context)};
+                       const std::vector<P> past  {power, power + P::variable(1, 2, context, lex)};
+                       EXPECT(algebraical::groebner_basis<R>(past) == d::buchberger_basis<R>(past));
+                     };
+  cases(algebraical::mpolynomial<rational>::context_type {}, rational {1});
+  const integer p {32003};
+  cases(p, zmod {integer {1}, p});
 }
 
 TEST(poly_groebner_normal_form)

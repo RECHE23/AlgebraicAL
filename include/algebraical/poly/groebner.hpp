@@ -8,6 +8,13 @@
  *        pairs that reduce to zero anyway; Gebauer and Möller's criteria discard most of them in advance, using only
  *        the leading monomials (two coprime leading monomials, or a third element whose leading monomial divides the
  *        pair's least common multiple), and the normal strategy takes the pair of least lcm first.
+ *
+ *        Faster engines take the common cases: modulo a word prime in a graded order, Faugère's F4 (\ref f4.hpp), which
+ *        reduces many S-polynomials at once as rows of one sparse matrix; over the rationals, the multimodular method,
+ *        F4's bases modulo several primes combined, their coefficients reconstructed, and the result proven (by
+ *        S-pairs and the Hilbert function for homogeneous generators); and in lex, for a zero-dimensional ideal, the
+ *        grevlex basis changed to lex by FGLM (\ref fglm.hpp), proven over the rationals by a count of standard
+ *        monomials and exact normal forms.
  */
 #ifndef ALGEBRAICAL_POLY_GROEBNER_HPP
 #define ALGEBRAICAL_POLY_GROEBNER_HPP
@@ -118,6 +125,7 @@ namespace algebraical {
    * \param[in] f The polynomial. \param[in] basis The list, of the same field, variables and order; zeros are skipped.
    * \return The remainder.
    * \throws std::domain_error when they differ, or over `Z/nZ` when a leading coefficient is not a unit.
+   * \throws std::overflow_error when a product's exponent would pass `2^63 - 1`.
    */
   template <class R>
   requires field<R>
@@ -223,6 +231,34 @@ namespace algebraical {
         return std::nullopt;
       }
       return rational {std::move(r1), std::move(t1)};
+    }
+
+    /*!
+     * \brief Whether Buchberger's algorithm serves at once, a change of order being needless or of no use: the
+     *        nonzero generators' leading monomials pairwise coprime (by Buchberger's first criterion they form a
+     *        Gröbner basis, only the inter-reduction is left), or fewer of them than variables (by Krull's principal
+     *        ideal theorem the ideal has positive dimension, or is the whole ring, and FGLM serves neither).
+     * \param[in] generators The generators, nonempty, in the target order. \return Whether.
+     */
+    template <class R>
+    [[nodiscard]] constexpr bool buchberger_at_once(std::span<const mpolynomial<R>> generators)
+    {
+      std::vector<std::span<const std::uint64_t>> leads;
+      for (const mpolynomial<R>& f : generators) {
+        if (!f.is_zero()) {
+          leads.push_back(f.leading_exponents());
+        }
+      }
+      const std::size_t n       {generators.front().variables()};
+      bool              coprime {true};
+      for (std::size_t i {0}; i < leads.size() && coprime; ++i) {
+        for (std::size_t j {i + 1}; j < leads.size() && coprime; ++j) {
+          for (std::size_t v {0}; v < n && coprime; ++v) {
+            coprime = leads[i][v] == 0 || leads[j][v] == 0;
+          }
+        }
+      }
+      return coprime || leads.size() < n;
     }
 
     //! \brief Whether a polynomial is homogeneous: its terms of one total degree. \param[in] f It. \return Whether.
@@ -712,7 +748,8 @@ namespace algebraical {
      *        they generate an ideal within the leading ideal of `I`, whose `D` standard monomials (the dimension of
      *        the quotient) are among theirs, so all: a Gröbner basis of `I`.
      * \param[in] basis The basis, reduced, proven. \param[in] target The new order.
-     * \return The basis, or nothing when the ideal is not zero-dimensional.
+     * \return The basis, or nothing when the ideal is not zero-dimensional, or when the quotient's dimension passes
+     *         \ref fglm::dimension_bound.
      */
     [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<rational>>> modular_change_order(
       std::span<const mpolynomial<rational>> basis,
@@ -728,8 +765,8 @@ namespace algebraical {
       if (front.is_constant()) {
         return std::vector<mpolynomial<rational>> {mpolynomial<rational>::constant(rational {1}, n, target)};
       }
-      if (!fglm::zero_dimensional(leads, n)) {
-        return std::nullopt;
+      if (!fglm::zero_dimensional(leads, n) || !fglm::staircase(leads, n, front.order(), fglm::dimension_bound).has_value()) {
+        return std::nullopt; // checked here, for the images share these leading monomials: none would ever serve
       }
       const auto image_of = [&](limb prime) -> std::optional<std::vector<mpolynomial<zmod>>> {
                               const ntheory::detail::modulus64 modulus {prime};
@@ -769,10 +806,14 @@ namespace algebraical {
    *        zero-dimensional ideal, by those in grevlex and FGLM's change of order (\ref fglm.hpp), proven over Q
    *        (\ref algebraical::detail::modular_change_order "modular_change_order"); otherwise by Buchberger's
    *        algorithm with Gebauer and Möller's criteria and the normal strategy (F4's selection by degree runs against
-   *        lex: cyclic-5 modulo 32003 takes over a minute by it).
+   *        lex: cyclic-5 modulo 32003 takes over a minute by it). Buchberger's algorithm also serves at once when the
+   *        generators' leading monomials are pairwise coprime (they form a basis already: `x^100000 - 1`), when they
+   *        are fewer than the variables (positive dimension), and when the quotient's dimension passes
+   *        \ref algebraical::detail::fglm::dimension_bound "fglm::dimension_bound".
    * \param[in] generators The polynomials, of the same field, variables and order.
    * \return The basis.
    * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
+   * \throws std::overflow_error when a product's exponent would pass `2^63 - 1`.
    */
   template <class R>
   requires field<R>
@@ -790,17 +831,16 @@ namespace algebraical {
         if (order != monomial_order::lex) {
           return detail::f4::basis(generators);
         }
-        std::vector<mpolynomial<R>> moved;
-        for (const mpolynomial<R>& f : generators) {
-          moved.push_back(f.with_order(monomial_order::grevlex));
-        }
-        const std::vector<mpolynomial<R>> graded {detail::f4::basis(moved)};
-        if (graded.empty()) {
-          return {};
-        }
-        std::optional<std::vector<mpolynomial<R>>> changed {detail::fglm::change_order(graded, order)};
-        if (changed.has_value()) {
-          return std::move(changed).value();
+        if (!detail::buchberger_at_once(generators)) {
+          std::vector<mpolynomial<R>> moved;
+          for (const mpolynomial<R>& f : generators) {
+            moved.push_back(f.with_order(monomial_order::grevlex));
+          }
+          const std::vector<mpolynomial<R>>          graded  {detail::f4::basis(moved)}; // nonempty: not all generators zero
+          std::optional<std::vector<mpolynomial<R>>> changed {detail::fglm::change_order(graded, order)};
+          if (changed.has_value()) {
+            return std::move(changed).value();
+          }
         }
       }
     }
@@ -811,17 +851,16 @@ namespace algebraical {
           return detail::modular_basis(generators);
         }
       }
-      std::vector<mpolynomial<R>> moved;
-      for (const mpolynomial<R>& f : generators) {
-        moved.push_back(f.with_order(monomial_order::grevlex));
-      }
-      const std::vector<mpolynomial<R>> graded {detail::modular_basis(moved)};
-      if (graded.empty()) {
-        return {};
-      }
-      std::optional<std::vector<mpolynomial<R>>> changed {detail::modular_change_order(graded, order)};
-      if (changed.has_value()) {
-        return std::move(changed).value();
+      if (!detail::buchberger_at_once(generators)) {
+        std::vector<mpolynomial<R>> moved;
+        for (const mpolynomial<R>& f : generators) {
+          moved.push_back(f.with_order(monomial_order::grevlex));
+        }
+        const std::vector<mpolynomial<R>>          graded  {detail::modular_basis(moved)}; // nonempty: not all generators zero
+        std::optional<std::vector<mpolynomial<R>>> changed {detail::modular_change_order(graded, order)};
+        if (changed.has_value()) {
+          return std::move(changed).value();
+        }
       }
     }
     return detail::buchberger_basis<R>(generators);
