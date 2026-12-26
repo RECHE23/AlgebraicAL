@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.19 — 2026-12-26
+
 ### Changed
 
 - **Lex Gröbner bases by FGLM**: for a zero-dimensional ideal, `groebner_basis` in lex (and over Q in grlex for
