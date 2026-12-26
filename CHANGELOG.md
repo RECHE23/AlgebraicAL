@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **Gröbner bases modulo a word prime by F4**: in a graded order (`grlex`, `grevlex`) modulo a prime below `2^62`,
+  `groebner_basis` (and Python's `mpoly.groebner`) runs Faugère's F4 (`poly/f4.hpp`): the pairs of least degree
+  together, the reducers gathered by symbolic preprocessing, one sparse matrix reduced on words. Modulo 32003 in
+  grevlex, Katsura-8 takes 0.23 s (23.6 s before), cyclic-6 6 ms (0.32 s), cyclic-7 0.32 s. Lex, other fields and Q
+  keep Buchberger's algorithm.
+
 ## 2026.12.17 — 2026-12-26
 
 ### Added

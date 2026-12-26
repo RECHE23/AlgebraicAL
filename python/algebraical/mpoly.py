@@ -159,7 +159,7 @@ def groebner(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], order
     """Return the reduced Gröbner basis of the ideal the polynomials generate, in a monomial order.
 
     Over the rationals (``int`` coefficients included) or modulo a prime: Buchberger's algorithm with Gebauer and
-    Möller's criteria. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
+    Möller's criteria, or Faugère's F4 modulo a prime below ``2**62`` in ``"grlex"`` or ``"grevlex"``. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
     the greatest first; ``[]`` for the zero ideal and ``[{(0, …, 0): 1}]`` for the whole ring. Coefficients come back as
     ``Fraction`` over the rationals.
 

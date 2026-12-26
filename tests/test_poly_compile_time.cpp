@@ -135,6 +135,20 @@ namespace {
            y * mpoly::constant(algebraical::rational {1, 2}, 2);
   }
 
+  // F4 modulo 7 in grevlex, as Buchberger's algorithm finds it.
+  constexpr bool groebner_f4()
+  {
+    using algebraical::zmod;
+    using mpoly = algebraical::mpolynomial<zmod>;
+    const integer            p     {7};
+    const auto               g     {algebraical::monomial_order::grevlex};
+    const mpoly              x     {mpoly::variable(0, 2, p, g)};
+    const mpoly              y     {mpoly::variable(1, 2, p, g)};
+    const mpoly              one   {mpoly::constant(zmod {integer {1}, p}, 2, g)};
+    const std::vector<mpoly> ideal {(x * x) + (y * y) - one, (x * y) - one};
+    return algebraical::groebner_basis<zmod>(ideal) == algebraical::detail::buchberger_basis<zmod>(ideal);
+  }
+
   // A scalar that is one of the polynomial's own coefficients (copied before the first changes); a variable modulo 1,
   // where 1 = 0.
   constexpr bool multivariate_edges()
@@ -150,6 +164,7 @@ namespace {
   static_assert(multivariate());
   static_assert(multivariate_gcd());
   static_assert(groebner());
+  static_assert(groebner_f4());
   static_assert(multivariate_edges());
   static_assert(functions());
   static_assert(factorisation());
@@ -166,6 +181,7 @@ TEST(poly_compile_time)
   EXPECT(multivariate());
   EXPECT(multivariate_gcd());
   EXPECT(groebner());
+  EXPECT(groebner_f4());
   EXPECT(multivariate_edges());
   EXPECT(functions());
   EXPECT(factorisation());

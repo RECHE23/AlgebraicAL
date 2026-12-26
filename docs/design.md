@@ -390,7 +390,19 @@ elements are a minimal basis, and each reduced by the others gives the reduced b
 order. A reduction step `p − c·x^m·g` is one merge, since multiplying by a monomial keeps the order
 (`subtract_multiple`). Over Q the coefficients are rationals, which grow; modular methods (Arnold's, or F4's linear
 algebra modulo primes) are the next step. Cyclic-5 over Q in grevlex: 13 ms against SymPy's 0.35 s (the same 20
-elements, 232 terms); Katsura-5: 69 ms against 0.84 s; cyclic-6 and Katsura-6 modulo 32003: 0.29 s and 0.25 s.
+elements, 232 terms); Katsura-5: 69 ms against 0.84 s.
+
+Modulo a prime below `2^62` in a graded order, Faugère's F4 (`poly/f4.hpp`) replaces it. It takes every pair of the
+least lcm degree at once; the symbolic preprocessing gathers, for each monomial their two multiples `(lcm/lm g)·g`
+reach, one multiple of an active element led by it (of the fewest terms), as long as new monomials appear; the
+columns are the monomials met, in decreasing order, kept once in a hash table of exponents. The rows of the
+preprocessing are pivots (their leading monomials distinct); of the pairs' rows the first at each leading column is
+one too, and the others are reduced by the pivots and then by one another, densely on words with Shoup's products;
+those left lead at monomials no active leading monomial divides and join the basis through the same Gebauer and
+Möller update. The reduced basis comes from one last matrix, back-substituted from its least leading monomial up.
+Modulo 32003 in grevlex: Katsura-8 0.23 s (Buchberger's 23.6 s), cyclic-6 6 ms (0.32 s), cyclic-7 0.32 s. In lex
+the selection by degree runs against the order and the matrices swell (cyclic-5: over a minute, 3.6 s by
+Buchberger's): lex stays with Buchberger's, the classic way being F4 in grevlex, then FGLM's change of order.
 
 The factorisation of a multivariate polynomial over Z (`poly/multivariate_factor.hpp`; over Q through Z) first
 takes out the content, the variables that divide, then in a main variable `x` the content (factored recursively)
@@ -696,7 +708,8 @@ least), and a `Ball` encloses any rational at the requested precision; compariso
    iteration proven by inclusion disks, and complex algebraic numbers are in), and sparse multivariate polynomials with exact division, Zippel's sparse
    GCD, Buchberger's Gröbner bases and the multivariate factorisation over Z, Q and GF(p) by Wang's lifting, his
    leading coefficients precomputed over Z, the GCD over a small prime field by Brown's dense interpolation over an
-   extension chosen at run time (`fq`). After those: F4, and the bivariate factorisation first over small prime
+   extension chosen at run time (`fq`), F4 modulo a word prime in graded orders. After those: F4 over Q
+   (multimodular), FGLM's change of order for lex, and the bivariate factorisation first over small prime
    fields (Lee's lifting from bivariate factors, which split far less often than univariate images).
 3. `matrix`: the dense type over Z, Q and GF(p), Bareiss's and the multimodular determinant, the modular Hermite
    form, the rank, the reduced row echelon form, the kernel, the inverse, the solution of systems, the characteristic

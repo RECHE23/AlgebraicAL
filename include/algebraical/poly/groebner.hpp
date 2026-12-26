@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -21,58 +22,13 @@
 #include <vector>
 
 #include "../field/ring.hpp"
+#include "../field/zmod.hpp"
+#include "f4.hpp"
 #include "multivariate.hpp"
 
 namespace algebraical {
 
   namespace detail {
-
-    //! \brief Whether a monomial divides another. \param[in] a,b The exponents. \return Whether `a | b`.
-    [[nodiscard]] constexpr bool monomial_divides(std::span<const std::uint64_t> a,
-                                                  std::span<const std::uint64_t> b) noexcept
-    {
-      for (std::size_t v {0}; v < a.size(); ++v) {
-        if (a[v] > b[v]) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    //! \brief Whether two monomials share no variable. \param[in] a,b The exponents. \return Whether coprime.
-    [[nodiscard]] constexpr bool monomials_coprime(std::span<const std::uint64_t> a,
-                                                   std::span<const std::uint64_t> b) noexcept
-    {
-      for (std::size_t v {0}; v < a.size(); ++v) {
-        if (a[v] != 0 && b[v] != 0) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    //! \brief The least common multiple of two monomials. \param[in] a,b The exponents. \return It.
-    [[nodiscard]] constexpr std::vector<std::uint64_t> monomial_lcm(std::span<const std::uint64_t> a,
-                                                                    std::span<const std::uint64_t> b)
-    {
-      std::vector<std::uint64_t> out(a.size());
-      for (std::size_t v {0}; v < a.size(); ++v) {
-        out[v] = std::max(a[v], b[v]);
-      }
-      return out;
-    }
-
-    //! \brief The quotient of two monomials, the first dividing the second. \param[in] a,b The exponents.
-    //! \return `b / a`.
-    [[nodiscard]] constexpr std::vector<std::uint64_t> monomial_quotient(std::span<const std::uint64_t> a,
-                                                                         std::span<const std::uint64_t> b)
-    {
-      std::vector<std::uint64_t> out(a.size());
-      for (std::size_t v {0}; v < a.size(); ++v) {
-        out[v] = b[v] - a[v];
-      }
-      return out;
-    }
 
     /*!
      * \brief The remainder of a polynomial by some elements of a list: while a leading monomial of theirs divides the
@@ -112,20 +68,8 @@ namespace algebraical {
       return p * (p.one() / p.leading_coefficient());
     }
 
-    //! \brief A pair of basis elements whose S-polynomial is pending, and the lcm of their leading monomials.
-    struct critical_pair
-    {
-      std::size_t                first;  //!< The older element.
-      std::size_t                second; //!< The newer.
-      std::vector<std::uint64_t> lcm;    //!< The lcm of their leading monomials.
-      std::uint64_t              degree; //!< Its total degree.
-    };
-
     /*!
-     * \brief Gebauer and Möller's update, as Becker and Weispfenning state it, when `h` joins the basis: of the new
-     *        pairs `(g, h)`, those whose lcm another new pair's lcm divides are dropped, then those whose leading
-     *        monomials are coprime (Buchberger's first criterion); of the old pairs, those whose lcm `lm(h)` divides
-     *        strictly on both sides; and the elements whose leading monomial `lm(h)` divides stop reducing.
+     * \brief \ref pair_update when `h` joins the basis, then `h` appended.
      * \param[in,out] basis The elements. \param[in,out] active Which still reduce and pair.
      * \param[in,out] pairs The pending pairs. \param[in] h The new element, monic, reduced by the active ones.
      */
@@ -135,53 +79,13 @@ namespace algebraical {
                                   std::vector<critical_pair>&  pairs,
                                   mpolynomial<R>               h)
     {
-      const std::size_t                    index {basis.size()};
-      const std::vector<std::uint64_t>     lead(h.leading_exponents().begin(), h.leading_exponents().end());
-      std::vector<critical_pair>           fresh;
-      for (std::size_t k {0}; k < index; ++k) {
-        if (active[k]) {
-          std::vector<std::uint64_t> l {monomial_lcm(lead, basis[k].leading_exponents())};
-          const std::uint64_t        d {total_degree_of(l)};
-          fresh.push_back({.first = k, .second = index, .lcm = std::move(l), .degree = d});
-        }
+      std::vector<std::span<const std::uint64_t>> leads;
+      leads.reserve(basis.size());
+      for (const mpolynomial<R>& g : basis) {
+        leads.push_back(g.leading_exponents());
       }
-      // A new pair is dropped when another's lcm divides its own: of the ones not yet seen, or of those kept.
-      std::vector<critical_pair> kept;
-      for (std::size_t k {0}; k < fresh.size(); ++k) {
-        const critical_pair& p         {fresh[k]};
-        const bool           coprime   {monomials_coprime(lead, basis[p.first].leading_exponents())};
-        bool                 redundant {false};
-        for (std::size_t j {k + 1}; j < fresh.size() && !redundant; ++j) {
-          redundant = monomial_divides(fresh[j].lcm, p.lcm);
-        }
-        for (std::size_t j {0}; j < kept.size() && !redundant; ++j) {
-          redundant = monomial_divides(kept[j].lcm, p.lcm);
-        }
-        if (coprime || !redundant) {
-          kept.push_back(p);
-        }
-      }
-      std::vector<critical_pair> out;
-      for (critical_pair& p : pairs) {
-        const bool divisible {monomial_divides(lead, p.lcm)};
-        if (!divisible || monomial_lcm(basis[p.first].leading_exponents(), lead) == p.lcm ||
-            monomial_lcm(lead, basis[p.second].leading_exponents()) == p.lcm) {
-          out.push_back(std::move(p));
-        }
-      }
-      for (critical_pair& p : kept) {
-        if (!monomials_coprime(lead, basis[p.first].leading_exponents())) {
-          out.push_back(std::move(p));
-        }
-      }
-      pairs = std::move(out);
-      for (std::size_t k {0}; k < index; ++k) {
-        if (active[k] && monomial_divides(lead, basis[k].leading_exponents())) {
-          active[k] = false;
-        }
-      }
+      pair_update(leads, active, pairs, h.leading_exponents());
       basis.push_back(std::move(h));
-      active.push_back(true);
     }
 
     /*!
@@ -222,11 +126,73 @@ namespace algebraical {
     return detail::reduce_by(f, basis, used);
   }
 
+  namespace detail {
+
+    /*!
+     * \brief The reduced Gröbner basis by Buchberger's algorithm with Gebauer and Möller's criteria and the normal
+     *        strategy (see \ref algebraical::groebner_basis "groebner_basis").
+     * \param[in] generators The polynomials, checked alike. \return The basis.
+     * \throws std::domain_error over `Z/nZ` when the modulus meets a zero divisor.
+     */
+    template <class R>
+    [[nodiscard]] constexpr std::vector<mpolynomial<R>> buchberger_basis(std::span<const mpolynomial<R>> generators)
+    {
+      std::vector<mpolynomial<R>>         basis;
+      std::vector<bool>                   active;
+      std::vector<detail::critical_pair>  pairs;
+      for (const mpolynomial<R>& f : generators) {
+        const mpolynomial<R> h {detail::reduce_by<R>(f, basis, active)};
+        if (!h.is_zero()) {
+          detail::gebauer_moller(basis, active, pairs, detail::monic(h));
+        }
+      }
+      while (!pairs.empty()) {
+        // The normal strategy: the pair of least lcm in the order.
+        std::size_t best {0};
+        for (std::size_t k {1}; k < pairs.size(); ++k) {
+          if (detail::compare_monomials(basis.front().order(), pairs[k].lcm, pairs[k].degree, pairs[best].lcm,
+                                        pairs[best].degree) == std::strong_ordering::less) {
+            best = k;
+          }
+        }
+        const detail::critical_pair pair {std::move(pairs[best])};
+        pairs.erase(pairs.begin() + static_cast<std::ptrdiff_t>(best));
+        const mpolynomial<R> h           {detail::reduce_by<R>(
+                                            detail::s_polynomial(basis[pair.first], basis[pair.second], pair.lcm), basis, active)};
+        if (!h.is_zero()) {
+          detail::gebauer_moller(basis, active, pairs, detail::monic(h));
+        }
+      }
+      // The reduced basis: the active elements (no leading monomial of one divides another's), each reduced by the
+      // others.
+      std::vector<mpolynomial<R>> minimal;
+      for (std::size_t k {0}; k < basis.size(); ++k) {
+        if (active[k]) {
+          minimal.push_back(std::move(basis[k]));
+        }
+      }
+      std::vector<mpolynomial<R>> out;
+      for (std::size_t k {0}; k < minimal.size(); ++k) {
+        std::vector<bool> others(minimal.size(), true);
+        others[k] = false;
+        out.push_back(detail::reduce_by<R>(minimal[k], minimal, others));
+      }
+      std::ranges::sort(out, [](const mpolynomial<R>& a, const mpolynomial<R>& b) {
+                          return detail::compare_monomials(a.order(), a.leading_exponents(), detail::total_degree_of(a.leading_exponents()),
+                                                           b.leading_exponents(),
+                                                           detail::total_degree_of(b.leading_exponents())) == std::strong_ordering::greater;
+                        });
+      return out;
+    }
+  } // namespace detail
+
   /*!
-   * \brief The reduced Gröbner basis of the ideal that polynomials generate, in the order they carry, by Buchberger's
-   *        algorithm with Gebauer and Möller's criteria and the normal strategy: unique for the ideal and the order,
-   *        its elements monic, none of their terms divisible by another's leading monomial, sorted by leading
-   *        monomial, the greatest first. Empty for the zero ideal, `{1}` for the whole ring.
+   * \brief The reduced Gröbner basis of the ideal that polynomials generate, in the order they carry: unique for the
+   *        ideal and the order, its elements monic, none of their terms divisible by another's leading monomial,
+   *        sorted by leading monomial, the greatest first. Empty for the zero ideal, `{1}` for the whole ring. In a
+   *        graded order modulo a prime below `2^62` by Faugère's F4 (\ref f4.hpp); otherwise by Buchberger's
+   *        algorithm with Gebauer and Möller's criteria and the normal strategy (in lex, F4's selection by degree
+   *        runs against the order: cyclic-5 modulo 32003 takes 3.6 s by Buchberger's, over a minute by F4).
    * \param[in] generators The polynomials, of the same field, variables and order.
    * \return The basis.
    * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
@@ -235,53 +201,16 @@ namespace algebraical {
   requires field<R>
   [[nodiscard]] constexpr std::vector<mpolynomial<R>> groebner_basis(std::span<const mpolynomial<R>> generators)
   {
-    std::vector<mpolynomial<R>>         basis;
-    std::vector<bool>                   active;
-    std::vector<detail::critical_pair>  pairs;
     for (const mpolynomial<R>& f : generators) {
       static_cast<void>(generators.front() + f); // the same field, variables and order
-      const mpolynomial<R> h {detail::reduce_by<R>(f, basis, active)};
-      if (!h.is_zero()) {
-        detail::gebauer_moller(basis, active, pairs, detail::monic(h));
+    }
+    if constexpr (std::same_as<R, zmod>) {
+      if (!generators.empty() && generators.front().order() != monomial_order::lex &&
+          detail::f4::word_prime(generators.front().context())) {
+        return detail::f4::basis(generators);
       }
     }
-    while (!pairs.empty()) {
-      // The normal strategy: the pair of least lcm in the order.
-      std::size_t best {0};
-      for (std::size_t k {1}; k < pairs.size(); ++k) {
-        if (detail::compare_monomials(basis.front().order(), pairs[k].lcm, pairs[k].degree, pairs[best].lcm,
-                                      pairs[best].degree) == std::strong_ordering::less) {
-          best = k;
-        }
-      }
-      const detail::critical_pair pair {std::move(pairs[best])};
-      pairs.erase(pairs.begin() + static_cast<std::ptrdiff_t>(best));
-      const mpolynomial<R> h           {detail::reduce_by<R>(
-                                          detail::s_polynomial(basis[pair.first], basis[pair.second], pair.lcm), basis, active)};
-      if (!h.is_zero()) {
-        detail::gebauer_moller(basis, active, pairs, detail::monic(h));
-      }
-    }
-    // The reduced basis: the active elements (no leading monomial of one divides another's), each reduced by the
-    // others.
-    std::vector<mpolynomial<R>> minimal;
-    for (std::size_t k {0}; k < basis.size(); ++k) {
-      if (active[k]) {
-        minimal.push_back(std::move(basis[k]));
-      }
-    }
-    std::vector<mpolynomial<R>> out;
-    for (std::size_t k {0}; k < minimal.size(); ++k) {
-      std::vector<bool> others(minimal.size(), true);
-      others[k] = false;
-      out.push_back(detail::reduce_by<R>(minimal[k], minimal, others));
-    }
-    std::ranges::sort(out, [](const mpolynomial<R>& a, const mpolynomial<R>& b) {
-                        return detail::compare_monomials(a.order(), a.leading_exponents(), detail::total_degree_of(a.leading_exponents()),
-                                                         b.leading_exponents(),
-                                                         detail::total_degree_of(b.leading_exponents())) == std::strong_ordering::greater;
-                      });
-    return out;
+    return detail::buchberger_basis<R>(generators);
   }
 } // namespace algebraical
 

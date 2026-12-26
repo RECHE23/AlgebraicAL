@@ -143,6 +143,39 @@ TEST(poly_groebner_bases)
   EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(six)), std::domain_error);
 }
 
+TEST(poly_groebner_f4)
+{
+  namespace d = algebraical::detail;
+  using Z     = mpolynomial<zmod>;
+  const integer p {32003};
+  // F4 and Buchberger's algorithm agree: cyclic-6 in grlex and grevlex (thousands of monomials: the table grows).
+  for (const monomial_order order : {monomial_order::grlex, monomial_order::grevlex}) {
+    const std::vector<Z> c6 {cyclic<zmod>(opaque(6), p, order)};
+    EXPECT(algebraical::groebner_basis<zmod>(c6) == d::buchberger_basis<zmod>(c6));
+  }
+  // Generators led by a multiple of another's leading monomial (xy of x), repeated, zero; the whole ring; zero.
+  const monomial_order g     {monomial_order::grevlex};
+  const Z              x     {Z::variable(0, opaque(2), p, g)};
+  const Z              y     {Z::variable(1, 2, p, g)};
+  const Z              one   {Z::constant(zmod {integer {1}, p}, 2, g)};
+  const Z              zero  {2, p, g};
+  const std::vector<Z> led   {(x * y) + one, x + y, x + y, zero};
+  EXPECT(algebraical::groebner_basis<zmod>(led) == d::buchberger_basis<zmod>(led));
+  const std::vector<Z> whole {x * y, x + one, one};
+  EXPECT(algebraical::groebner_basis<zmod>(whole) == std::vector<Z> {one});
+  const std::vector<Z> zeros {zero};
+  EXPECT(algebraical::groebner_basis<zmod>(zeros).empty());
+  EXPECT(algebraical::groebner_basis<zmod>(std::vector<Z> {}).empty());
+  // F4 serves a prime below 2^62 only: not 15.
+  EXPECT(!d::f4::word_prime(integer {15}));
+  EXPECT(d::f4::word_prime(p));
+  // Left to Buchberger's algorithm: lex; a prime past 2^62 (2^63 − 25) and one of two limbs (2^64 + 13).
+  EXPECT(algebraical::groebner_basis<zmod>(cyclic<zmod>(opaque(4), p, monomial_order::lex)).size() == 6);
+  for (const integer& q : {(integer {1} << 63U) - integer {25}, (integer {1} << 64U) + integer {13}}) {
+    EXPECT(algebraical::groebner_basis<zmod>(cyclic<zmod>(opaque(4), q, g)).size() == 7);
+  }
+}
+
 TEST(poly_groebner_normal_form)
 {
   const Q              x     {Q::variable(0, opaque(2))};
