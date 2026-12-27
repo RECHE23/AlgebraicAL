@@ -7,6 +7,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Changed
+
+- **SciForge v2026.12.0** (was v2026.10.7) in CI and the CMake fetch: its gates and release run nothing under
+  `make -n`, `-q` or `-t`, stop on a signal, push the release atomically and refuse a HEAD behind the remote, and
+  `coverage-gate` requires 0 missed on each dimension.
+
 ## 2026.12.20 — 2026-12-26
 
 ### Fixed
