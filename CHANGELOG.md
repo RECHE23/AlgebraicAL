@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.21 — 2026-12-27
+
 ### Fixed
 
 - **The multivariate GCD modulo a composite gave wrong answers, silently**: 1 for 2 and 4 modulo 6, `x` for `2x` and
