@@ -7,6 +7,25 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Fixed
+
+- **Ctrl-C stops the Gröbner bases and normal forms** (audit A-15): `groebner_basis`, `normal_form` and each engine
+  (Buchberger's algorithm, F4, FGLM, the multimodular method and its proofs) take a trailing `stop_flag`, polled at
+  each unit of work (a term of a reduction, a row of F4's matrices, a monomial of FGLM, a prime, a step of a proof).
+  `mpoly.groebner` and `mpoly.reduce` stop at Ctrl-C with `KeyboardInterrupt`, and `mpoly.reduce` always releases the
+  GIL (A-19: `x^3000000` by `x - y` held it 5.6 s).
+- **Normal forms cost the square of their length** (A-18): each term left in the remainder was taken out alone, the
+  rest copied. The terms passed now leave together (`mpolynomial::move_leading`): 40 000 terms that nothing reduces,
+  20.3 s before, take 0.016 s.
+- **Two fast cases of the lex Gröbner basis were lost in 2026.12.20** (A-33): fewer generators than variables went to
+  Buchberger's algorithm at once, though they may generate the whole ring, which the graded basis shows at once; they
+  now take the graded basis first. Modulo a prime, FGLM takes quotients up to dimension 2048 (was 1024): a system of
+  dimension 2028 modulo 32003 takes 10.6 s and 125 MB, where Buchberger's algorithm passed 4 GB in 88 s. Over Q, one
+  image modulo a prime tells first whether the ideal is zero-dimensional within the bound, so a positive dimension no
+  longer costs a proven graded basis dropped.
+- The README's state of the `poly` layer names the complex algebraic numbers and the factorisation in several
+  variables (A-26).
+
 ## 2026.12.21 — 2026-12-27
 
 ### Fixed

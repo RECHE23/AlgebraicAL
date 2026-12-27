@@ -1,5 +1,6 @@
-"""Ctrl-C stops the long computations of the polynomial, lattice and multivariate layers: past a size test the work
-runs on a thread of its own that polls a stop flag, so the keystroke (simulated by interrupt_main) ends it at once."""
+"""Ctrl-C stops the long computations of the polynomial, lattice and multivariate layers (GCDs, Gröbner bases, normal
+forms): past a size test the work runs on a thread of its own that polls a stop flag, so the keystroke (simulated by
+interrupt_main) ends it at once."""
 
 import _thread
 import math
@@ -80,6 +81,79 @@ class TestInterrupt(unittest.TestCase):
         g, a, b = dense(22), dense(22), dense(22)  # seconds of modular images
         x, y = mpoly.mul(g, a), mpoly.mul(g, b)
         self.interrupted(lambda: mpoly.gcd(x, y))
+
+    def test_mpoly_groebner(self):
+        # Cyclic-7 over Q in grevlex (F4's images and their proof), cyclic-8 modulo 32003 (F4 alone), Katsura-7 over Q
+        # in lex (the probe, the graded basis, FGLM's images and their proof): seconds each.
+        self.interrupted(lambda: mpoly.groebner(cyclic(7)))
+        self.interrupted(lambda: mpoly.groebner(cyclic(8), modulus=32003))
+        self.interrupted(lambda: mpoly.groebner(katsura(7), order="lex"))
+        # Buchberger's algorithm, modulo a prime past 2**62: Katsura-7, seconds.
+        self.interrupted(lambda: mpoly.groebner(katsura(7), modulus=2**63 - 25))
+
+    def test_mpoly_reduce(self):
+        # x^3000000 by x − y: three million steps, each of one term; the GIL released, so another thread advances.
+        f, basis = {(3000000, 0): 1}, [{(1, 0): 1, (0, 1): -1}]
+        self.interrupted(lambda: mpoly.reduce(f, basis))
+        ticks = [0]
+        done = threading.Event()
+
+        def count():
+            while not done.is_set():
+                ticks[0] += 1
+                time.sleep(0.01)
+
+        counter = threading.Thread(target=count)
+        counter.start()
+        try:
+            self.assertEqual(mpoly.reduce({(30000, 0): 1}, basis), {(0, 30000): 1})
+            seen = ticks[0]
+            mpoly.reduce({(400000, 0): 1}, basis)
+            self.assertGreater(ticks[0], seen)
+        finally:
+            done.set()
+            counter.join()
+
+
+def cyclic(n):
+    """The cyclic-n system: the elementary symmetric sums of x0..x(n-1) taken cyclically, the last one less 1."""
+    out = []
+    for k in range(1, n):
+        terms = {}
+        for i in range(n):
+            e = [0] * n
+            for j in range(k):
+                e[(i + j) % n] += 1
+            terms[tuple(e)] = terms.get(tuple(e), 0) + 1
+        out.append(terms)
+    out.append({tuple([1] * n): 1, tuple([0] * n): -1})
+    return out
+
+
+def katsura(n):
+    """Katsura-n in n + 1 variables u0..un: sum over l of u|l|·u|m−l| = um for m < n, and u0 + 2·(u1 + … + un) = 1."""
+
+    def var(i):
+        return tuple(int(j == i) for j in range(n + 1))
+
+    def mul(a, b):
+        return tuple(x + y for x, y in zip(a, b))
+
+    out = []
+    for m in range(n):
+        terms = {}
+        for l in range(-n, n + 1):
+            if abs(l) <= n and abs(m - l) <= n:
+                e = mul(var(abs(l)), var(abs(m - l)))
+                terms[e] = terms.get(e, 0) + 1
+        terms[var(m)] = terms.get(var(m), 0) - 1
+        out.append({e: c for e, c in terms.items() if c != 0})
+    last = {var(0): 1, tuple([0] * (n + 1)): -1}
+    for i in range(1, n + 1):
+        last[var(i)] = 2
+    out.append(last)
+    return out
+
 
 
 if __name__ == "__main__":

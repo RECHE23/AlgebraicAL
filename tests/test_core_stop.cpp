@@ -1,7 +1,7 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots and the GCDs in several variables; a null flag never stops anything; division by zero has its own
-// exception type.
+// complex roots, the GCDs in several variables and each engine of the Gröbner bases; a null flag never stops anything;
+// division by zero has its own exception type.
 #include <atomic>
 #include <cstdint>
 #include <stdexcept>
@@ -20,6 +20,7 @@
 #include <algebraical/ntheory/primes.hpp>
 #include <algebraical/ntheory/qs.hpp>
 #include <algebraical/poly/functions.hpp>
+#include <algebraical/poly/groebner.hpp>
 #include <algebraical/poly/multivariate_gcd.hpp>
 #include <algebraical/poly/poly.hpp>
 #include <algebraical/rational/rational.hpp>
@@ -135,4 +136,48 @@ TEST(core_division_by_zero)
   // pow builds its result canonical: (−2/3)^−3 = −27/8.
   EXPECT_EQ(pow(algebraical::rational {-2, 3}, -3), (algebraical::rational {-27, 8}));
   EXPECT_EQ(pow(algebraical::rational {-2, 3}, 0), algebraical::rational {1});
+}
+
+TEST(core_stop_groebner)
+{
+  using algebraical::stopped;
+  using algebraical::monomial_order;
+  using algebraical::rational;
+  using algebraical::zmod;
+  namespace d = algebraical::detail;
+  using Q     = algebraical::mpolynomial<rational>;
+  using Z     = algebraical::mpolynomial<zmod>;
+  std::atomic<bool>    stop  {true};
+  const integer        p     {32003};
+  const monomial_order g     {monomial_order::grevlex};
+  const monomial_order lex   {monomial_order::lex};
+  const auto           ideal = [](const auto& x, const auto& y, const auto& one) { return std::vector {(x * x) - y, (x * y) - one, (y * y) - x}; };
+  const std::vector<Q> q_grevlex {ideal(Q::variable(0, 2, {}, g), Q::variable(1, 2, {}, g), Q::constant(rational {1}, 2, g))};
+  const std::vector<Q> q_lex     {ideal(Q::variable(0, 2, {}, lex), Q::variable(1, 2, {}, lex), Q::constant(rational {1}, 2, lex))};
+  const std::vector<Z> z_grevlex {ideal(Z::variable(0, 2, p, g), Z::variable(1, 2, p, g), Z::constant(zmod {integer {1}, p}, 2, g))};
+  const std::vector<Z> z_lex     {ideal(Z::variable(0, 2, p, lex), Z::variable(1, 2, p, lex), Z::constant(zmod {integer {1}, p}, 2, lex))};
+  // Each path of groebner_basis: F4, F4 then FGLM, the multimodular method, the probe before a change of order over Q,
+  // Buchberger's algorithm (a prime past 2^62).
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(z_grevlex, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(z_lex, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<rational>(q_grevlex, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<rational>(q_lex, &stop)), stopped);
+  const integer        big {(integer {1} << 63U) - integer {25}};
+  const std::vector<Z> far {ideal(Z::variable(0, 2, big, g), Z::variable(1, 2, big, g), Z::constant(zmod {integer {1}, big}, 2, g))};
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(far, &stop)), stopped);
+  // Each engine alone: the normal form, Buchberger's algorithm, FGLM (and its quotient), the change of order over Q,
+  // the proofs.
+  EXPECT_THROWS(static_cast<void>(algebraical::normal_form<rational>(q_grevlex[0], q_grevlex, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(d::buchberger_basis<rational>(q_lex, &stop)), stopped);
+  const std::vector<Z> z_basis {algebraical::groebner_basis<zmod>(z_grevlex)};
+  EXPECT_THROWS(static_cast<void>(d::fglm::change_order(z_basis, lex, d::fglm::word_dimension_bound, &stop)), stopped);
+  const std::vector<Q> q_basis {algebraical::groebner_basis<rational>(q_grevlex)};
+  EXPECT_THROWS(static_cast<void>(d::modular_change_order(q_basis, lex, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(d::certified(q_basis, q_grevlex, &stop)), stopped);
+  const std::vector<Q> q_lex_basis {algebraical::groebner_basis<rational>(q_lex)};
+  EXPECT_THROWS(static_cast<void>(d::changed_order_proven(q_basis, q_lex_basis, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(d::fglm::quotient<rational> {q_basis, std::vector<d::fglm::monomial> {{0, 0}, {1, 0}, {0, 1}}, &stop}),
+                stopped);
+  // A null flag stops nothing.
+  EXPECT(algebraical::groebner_basis<rational>(q_lex, nullptr) == q_lex_basis);
 }

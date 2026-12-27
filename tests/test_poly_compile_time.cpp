@@ -129,10 +129,18 @@ namespace {
     const mpoly              one   {mpoly::constant(algebraical::rational {1}, 2)};
     const std::vector<mpoly> ideal {(x * x) + (y * y) - one, x - y};
     const std::vector<mpoly> basis {algebraical::groebner_basis<algebraical::rational>(ideal)};
-    return basis.size() == 2 && basis[0] == x - y &&
-           basis[1] == (y * y) - mpoly::constant(algebraical::rational {1, 2}, 2) &&
-           algebraical::normal_form<algebraical::rational>(x * x * x, basis) ==
-           y * mpoly::constant(algebraical::rational {1, 2}, 2);
+    return basis.size() == 2 && basis[0] == x - y && basis[1] == (y * y) - mpoly::constant(algebraical::rational {1, 2}, 2);
+  }
+
+  // A normal form by that basis (apart: each constant evaluation has its own step limit).
+  constexpr bool normal_form()
+  {
+    using mpoly = algebraical::mpolynomial<algebraical::rational>;
+    const mpoly              x     {mpoly::variable(0, 2)};
+    const mpoly              y     {mpoly::variable(1, 2)};
+    const mpoly              half  {mpoly::constant(algebraical::rational {1, 2}, 2)};
+    const std::vector<mpoly> basis {x - y, (y * y) - half};
+    return algebraical::normal_form<algebraical::rational>(x * x * x, basis) == y * half;
   }
 
   // F4 modulo 7 in grevlex, as Buchberger's algorithm finds it.
@@ -191,6 +199,7 @@ namespace {
   static_assert(multivariate());
   static_assert(multivariate_gcd());
   static_assert(groebner());
+  static_assert(normal_form());
   static_assert(groebner_f4());
   static_assert(groebner_modular());
   static_assert(groebner_fglm());

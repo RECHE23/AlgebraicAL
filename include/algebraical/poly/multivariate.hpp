@@ -758,6 +758,27 @@ namespace algebraical {
       return out;
     }
 
+    /*!
+     * \brief Moves the leading terms to the end of a list, all in one pass over the others (taking them one at a time
+     *        costs a pass each).
+     * \param[in] count How many, at most the number of terms. \param[in,out] out The list.
+     * \throws std::out_of_range when `count` passes the number of terms.
+     */
+    constexpr void move_leading(std::size_t                    count,
+                                std::vector<monomial_term<R>>& out)
+    {
+      if (count > coefficients_.size()) {
+        throw std::out_of_range {"mpolynomial: more leading terms than terms"};
+      }
+      for (std::size_t k {0}; k < count; ++k) {
+        const auto first {exponents_.begin() + static_cast<std::ptrdiff_t>(k * variables_)};
+        out.push_back({.exponents   = std::vector<std::uint64_t>(first, first + static_cast<std::ptrdiff_t>(variables_)),
+                       .coefficient = std::move(coefficients_[k])});
+      }
+      exponents_.erase(exponents_.begin(), exponents_.begin() + static_cast<std::ptrdiff_t>(count * variables_));
+      coefficients_.erase(coefficients_.begin(), coefficients_.begin() + static_cast<std::ptrdiff_t>(count));
+    }
+
     //! \brief Multiplies by a polynomial. \param[in] other The factor, of the same ring, variables and order.
     //! \return This polynomial. \throws std::domain_error when they differ.
     constexpr mpolynomial& operator*=(const mpolynomial& other)

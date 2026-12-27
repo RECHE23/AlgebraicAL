@@ -1840,9 +1840,9 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
                                          if constexpr (algebraical::field<typename Ring::type>) {
                                            const auto generators {read_mpolys<Ring>(polys, variables, modulus, order_of(order))};
-                                           const auto basis {computed(true, [&] {
-                                                                        return algebraical::groebner_basis<typename Ring::type>(generators);
-                                                                      })};
+                                           const auto basis {interruptible(true, [&](algebraical::stop_flag stop) {
+                                                                             return algebraical::groebner_basis<typename Ring::type>(generators, stop);
+                                                                           })};
                                            owned out {PyList_New(static_cast<Py_ssize_t>(basis.size()))};
                                            for (std::size_t k {0}; k < basis.size(); ++k) {
                                              PyList_SetItem(out.get(), static_cast<Py_ssize_t>(k), terms_of_mpoly<Ring>(basis[k]));
@@ -1869,9 +1869,10 @@ namespace {
                                            const algebraical::monomial_order o     {order_of(order)};
                                            const auto                        basis {read_mpolys<Ring>(polys, variables, modulus, o)};
                                            const auto                        p     {read_mpoly<Ring>(f, variables, modulus, o)};
-                                           return terms_of_mpoly<Ring>(computed(heavy(p), [&] {
-                                                                                  return algebraical::normal_form<typename Ring::type>(p, basis);
-                                                                                }));
+                                           // Always on a thread of its own: a single term may take long (x^3000000 by x − y).
+                                           return terms_of_mpoly<Ring>(interruptible(true, [&](algebraical::stop_flag stop) {
+                                                                                       return algebraical::normal_form<typename Ring::type>(p, basis, stop);
+                                                                                     }));
                                          }
                                          else {
                                            throw std::invalid_argument {"mpoly: normal forms need a field"};

@@ -31,7 +31,8 @@ compiled extension, ``algebraical._algebraical``, under eight modules that take 
 A division by zero raises ``ZeroDivisionError``; another value outside a function's domain raises ``ValueError``; a
 result too large to hold raises ``OverflowError``; a failure inside the extension raises :class:`error`. An
 integer or polynomial factorisation, a discrete logarithm, a lattice reduction, the real or complex roots of a
-polynomial or a GCD in several variables that runs long stops at Ctrl-C with ``KeyboardInterrupt``.
+polynomial, a GCD, Gröbner basis or normal form in several variables that runs long stops at Ctrl-C with
+``KeyboardInterrupt``.
 """
 import os as _os
 import types as _types

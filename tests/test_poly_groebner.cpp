@@ -294,6 +294,10 @@ TEST(poly_groebner_fglm)
   const Q              tiny    {Q::constant(rational {integer {1}, (integer {1} << 62U) - integer {57}}, 2, lex)};
   const std::vector<Q> divided {u - (tiny * v), (v * v) - q1, (u * v) - tiny};
   EXPECT(algebraical::groebner_basis<rational>(divided) == d::buchberger_basis<rational>(divided));
+  // A leading coefficient the first prime kills: the next one tells whether FGLM serves.
+  const Q              first  {Q::constant(rational {(integer {1} << 62U) - integer {57}}, 2, lex)};
+  const std::vector<Q> killed {(first * u * u) - v, (u * v) - q1, (v * v) - u};
+  EXPECT(algebraical::groebner_basis<rational>(killed) == d::buchberger_basis<rational>(killed));
   // Not zero-dimensional, zero, the whole ring.
   const std::vector<Q> hyperbola {(u * v) - q1};
   EXPECT(algebraical::groebner_basis<rational>(hyperbola) == hyperbola);
@@ -307,13 +311,25 @@ TEST(poly_groebner_fglm)
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, v - q1}));
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u - v, (v * v * v) - q1})); // too many
   EXPECT(!d::changed_order_proven(graded, std::vector<Q> {u + v, (v * v) - q1}));
+  // The change of order refuses a basis of positive dimension, and one past the bound (x^1100 − 1), which the probe of
+  // groebner_basis turns away first.
+  const Q gx {u.with_order(g)};
+  const Q gy {v.with_order(g)};
+  const Q g1 {q1.with_order(g)};
+  EXPECT(!d::modular_change_order(std::vector<Q> {(gx * gy) - g1}, lex).has_value());
+  Q power    {g1};
+  for (std::size_t k {0}; k < d::fglm::dimension_bound + 76; ++k) {
+    power *= gx;
+  }
+  EXPECT(!d::modular_change_order(std::vector<Q> {power - g1, gy}, lex).has_value());
 }
 
 TEST(poly_groebner_needless_change)
 {
   namespace d = algebraical::detail;
-  // In lex, Buchberger's algorithm at once where a change of order is needless or of no use, and past the dimension
-  // bound: each immediate (FGLM's echelon form would take 2.5 D² words: 200 GB for x^100000 - 1), as it finds them.
+  // In lex, Buchberger's algorithm at once where a change of order is needless, and after the graded basis in positive
+  // dimension and past the dimension bound (2048 modulo a prime, 1024 over Q): each immediate (FGLM's echelon form
+  // would take 2.5 D² words: 200 GB for x^100000 - 1), as it finds them.
   const auto cases = [&]<class R>(const typename mpolynomial<R>::context_type& context, const R& one) {
                        using P = mpolynomial<R>;
                        const monomial_order lex   {monomial_order::lex};
@@ -336,10 +352,20 @@ TEST(poly_groebner_needless_change)
                        // Fewer generators than variables, the leading monomials not coprime: positive dimension.
                        const std::vector<P> surfaces {(w[0] * w[1]) - w[2], (w[0] * w[2]) - w[1]};
                        EXPECT(algebraical::groebner_basis<R>(surfaces) == d::buchberger_basis<R>(surfaces));
-                       // Past the bound: {x^1100 - 1, x^1100 + y - 1}, whose quotient has dimension 1100.
-                       const P              power {binomial<R>(opaque(2), 0, d::fglm::dimension_bound + 76, one, minus, context)};
+                       // Past the bound: {x^D - 1, x^D + y - 1}, whose quotient has dimension D, 76 past it.
+                       const std::size_t    bound {std::same_as<R, zmod> ? d::fglm::word_dimension_bound : d::fglm::dimension_bound};
+                       const P              power {binomial<R>(opaque(2), 0, bound + 76, one, minus, context)};
                        const std::vector<P> past  {power, power + P::variable(1, 2, context, lex)};
                        EXPECT(algebraical::groebner_basis<R>(past) == d::buchberger_basis<R>(past));
+                       // Fewer generators than variables that generate the whole ring: {1}, from the graded basis.
+                       const std::vector<P> whole {w[0] * w[1], (w[0] * w[1]) + c};
+                       EXPECT(algebraical::groebner_basis<R>(whole) == std::vector<P> {c});
+                       // As many generators as variables, of positive dimension: {x·y − 1, x²·y − x} is (x·y − 1).
+                       const P              u     {P::variable(0, 2, context, lex)};
+                       const P              v     {P::variable(1, 2, context, lex)};
+                       const P              unit  {P::constant(one, 2, lex)};
+                       const std::vector<P> curve {(u * v) - unit, (u * u * v) - u};
+                       EXPECT(algebraical::groebner_basis<R>(curve) == std::vector<P> {(u * v) - unit});
                      };
   cases(algebraical::mpolynomial<rational>::context_type {}, rational {1});
   const integer p {32003};
@@ -389,4 +415,12 @@ TEST(poly_reduction_steps)
   const std::vector<std::uint64_t>           square {2, 0};
   EXPECT(lead.exponents == square && lead.coefficient == rational {1} && q == y);
   EXPECT_THROWS(static_cast<void>(Q {2}.take_leading()), std::domain_error);
+  // The first terms, moved out at once; none; more than there are.
+  Q                                                 r3    {(x * x) + (x * y) + y};
+  std::vector<algebraical::monomial_term<rational>> moved;
+  r3.move_leading(2, moved);
+  EXPECT(moved.size() == 2 && moved[1].exponents == (std::vector<std::uint64_t> {1, 1}) && r3 == y);
+  r3.move_leading(0, moved);
+  EXPECT(moved.size() == 2 && r3 == y);
+  EXPECT_THROWS(r3.move_leading(2, moved), std::out_of_range);
 }

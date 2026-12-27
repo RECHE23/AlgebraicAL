@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/stop.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/value.hpp"
 #include "../ntheory/multimodular.hpp"
@@ -44,6 +45,12 @@ namespace algebraical::detail::fglm {
    *        rationals per monomial met. Past it, Buchberger's algorithm serves (`x^10000 - 1` would take 2 GB).
    */
   inline constexpr std::size_t dimension_bound {1024};
+
+  /*!
+   * \brief The largest dimension of the quotient FGLM takes modulo a prime alone (no proof over the rationals to
+   *        follow): twice \ref dimension_bound, about 84 MB of echelon form.
+   */
+  inline constexpr std::size_t word_dimension_bound {2 * dimension_bound};
 
   /*!
    * \brief Whether a monomial comes before another in an order.
@@ -151,10 +158,12 @@ namespace algebraical::detail::fglm {
     /*!
      * \brief The quotient ring by the ideal a reduced basis generates, zero-dimensional.
      * \param[in] basis The basis, reduced, of one order (modulo a word prime for `zmod`). \param[in] standard Its
-     *            standard monomials, increasing.
+     *            standard monomials, increasing. \param[in] stop A flag that stops the construction, polled at each
+     *            border monomial; none by default. \throws algebraical::stopped when `stop` is set.
      */
     constexpr quotient(std::span<const mpolynomial<F>> basis,
-                       std::vector<monomial>           standard)
+                       std::vector<monomial>           standard,
+                       stop_flag                       stop = nullptr)
       : order_ {basis.front().order()}
         , modulus_ {prime_of(basis.front())}
         , standard_ {std::move(standard)}
@@ -177,6 +186,7 @@ namespace algebraical::detail::fglm {
       const std::size_t dimension {standard_.size()};
       forms_.reserve(border_.size());
       for (const monomial& m : border_) {
+        throw_if_stopped(stop);
         std::vector<value>    form(dimension, value {});
         const std::size_t     k                     {divisor(leads, m).value_or(0)};
         const mpolynomial<F>& g                     {basis[k]};
@@ -351,12 +361,17 @@ namespace algebraical::detail::fglm {
    *        a new leading monomial divides), each normal form reduced by those kept (rows of an echelon form, each
    *        with its combination of the kept monomials); one that vanishes gives an element, the others are kept.
    * \param[in] basis The basis, reduced, nonempty, modulo a prime below `2^62`. \param[in] target The new order.
+   * \param[in] bound The largest dimension of the quotient taken. \param[in] stop A flag that stops the change,
+   *            polled at each monomial taken; none by default.
    * \return The basis, its elements sorted by leading monomial, the greatest first; nothing when the ideal is not
-   *         zero-dimensional, or when the quotient's dimension passes \ref dimension_bound.
+   *         zero-dimensional, or when the quotient's dimension passes `bound`.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<zmod>>> change_order(
     std::span<const mpolynomial<zmod>> basis,
-    monomial_order                     target)
+    monomial_order                     target,
+    std::size_t                        bound,
+    stop_flag                          stop = nullptr)
   {
     const mpolynomial<zmod>& front {basis.front()};
     const std::size_t        n     {front.variables()};
@@ -372,11 +387,11 @@ namespace algebraical::detail::fglm {
     if (!zero_dimensional(leads, n)) {
       return std::nullopt;
     }
-    std::optional<std::vector<monomial>> standard {staircase(leads, n, front.order(), dimension_bound)};
+    std::optional<std::vector<monomial>> standard {staircase(leads, n, front.order(), bound)};
     if (!standard.has_value()) {
       return std::nullopt;
     }
-    const quotient<zmod> q         {basis, std::move(standard).value()};
+    const quotient<zmod> q         {basis, std::move(standard).value(), stop};
     const std::size_t    dimension {q.dimension()};
     const limb           p         {q.modulus().value};
     struct row
@@ -399,6 +414,7 @@ namespace algebraical::detail::fglm {
     std::vector<candidate>         pending;
     bool                           first {true};
     while (first || !pending.empty()) {
+      throw_if_stopped(stop);
       monomial          x;
       std::vector<limb> form;
       if (first) {

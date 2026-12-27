@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
@@ -47,32 +48,43 @@ namespace algebraical {
 
     /*!
      * \brief The remainder of a polynomial by some elements of a list: while a leading monomial of theirs divides the
-     *        current leading monomial, it is cancelled; otherwise the leading term goes to the remainder.
+     *        current term's, that term is cancelled; otherwise it belongs to the remainder. The terms passed stay in
+     *        place and go to the remainder together, before the next cancellation or at the end, so that a term
+     *        nothing reduces costs a step, not a copy of all the terms after it (40 000 terms took 20 s).
      * \param[in] f The polynomial. \param[in] basis The list. \param[in] used Which of them, each nonzero,
-     *        reduce, one flag each. \return The remainder, none of whose terms a used leading monomial divides.
+     *        reduce, one flag each. \param[in] stop A flag that stops the reduction, polled at each term; none by
+     *        default. \return The remainder, none of whose terms a used leading monomial divides.
+     * \throws algebraical::stopped when `stop` is set.
      */
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> reduce_by(const mpolynomial<R>&           f,
                                                      std::span<const mpolynomial<R>> basis,
-                                                     const std::vector<bool>&        used)
+                                                     const std::vector<bool>&        used,
+                                                     stop_flag                       stop = nullptr)
     {
-      mpolynomial<R>                   p {f};
-      std::vector<monomial_term<R>>    rest;
-      while (!p.is_zero()) {
-        const std::span<const std::uint64_t> lead      {p.leading_exponents()};
-        bool                                 cancelled {false};
-        for (std::size_t k {0}; k < basis.size() && !cancelled; ++k) {
-          const mpolynomial<R>& g {basis[k]};
-          if (used[k] && monomial_divides(g.leading_exponents(), lead)) {
-            const R c {p.leading_coefficient() / g.leading_coefficient()};
-            p.subtract_multiple(c, monomial_quotient(g.leading_exponents(), lead), g);
-            cancelled = true;
-          }
+      mpolynomial<R>                p      {f};
+      std::vector<monomial_term<R>> rest;
+      std::size_t                   passed {0}; // p's first terms, the remainder's, not yet moved there
+      while (passed < p.term_count()) {
+        throw_if_stopped(stop);
+        const std::span<const std::uint64_t> term {p.exponents(passed)};
+        std::size_t                          k    {0};
+        while (k < basis.size() && !(used[k] && monomial_divides(basis[k].leading_exponents(), term))) {
+          ++k;
         }
-        if (!cancelled) {
-          rest.push_back(p.take_leading());
+        if (k == basis.size()) {
+          ++passed;
+        }
+        else {
+          const mpolynomial<R>&            g     {basis[k]};
+          const R                          c     {p.coefficient(passed) / g.leading_coefficient()};
+          const std::vector<std::uint64_t> shift {monomial_quotient(g.leading_exponents(), term)};
+          p.move_leading(passed, rest);
+          passed = 0;
+          p.subtract_multiple(c, shift, g);
         }
       }
+      p.move_leading(passed, rest);
       return mpolynomial<R>::from_terms(f.variables(), rest, f.context(), f.order());
     }
 
@@ -125,21 +137,24 @@ namespace algebraical {
    *        of whose terms any leading monomial of the list divides (the list's elements tried in turn). For a Gröbner
    *        basis it is unique, and zero exactly when the polynomial lies in the ideal.
    * \param[in] f The polynomial. \param[in] basis The list, of the same field, variables and order; zeros are skipped.
+   * \param[in] stop A flag that stops the division, polled at each term; none by default.
    * \return The remainder.
    * \throws std::domain_error when they differ, or over `Z/nZ` when a leading coefficient is not a unit.
    * \throws std::overflow_error when a product's exponent would pass `2^63 - 1`.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <class R>
   requires field<R>
   [[nodiscard]] constexpr mpolynomial<R> normal_form(const mpolynomial<R>&           f,
-                                                     std::span<const mpolynomial<R>> basis)
+                                                     std::span<const mpolynomial<R>> basis,
+                                                     stop_flag                       stop = nullptr)
   {
     std::vector<bool> used;
     for (const mpolynomial<R>& g : basis) {
       static_cast<void>(f + g); // the same field, variables and order
       used.push_back(!g.is_zero());
     }
-    return detail::reduce_by(f, basis, used);
+    return detail::reduce_by(f, basis, used, stop);
   }
 
   namespace detail {
@@ -147,17 +162,20 @@ namespace algebraical {
     /*!
      * \brief The reduced Gröbner basis by Buchberger's algorithm with Gebauer and Möller's criteria and the normal
      *        strategy (see \ref algebraical::groebner_basis "groebner_basis").
-     * \param[in] generators The polynomials, checked alike. \return The basis.
+     * \param[in] generators The polynomials, checked alike. \param[in] stop A flag that stops the computation,
+     *            polled at each term of each reduction; none by default. \return The basis.
      * \throws std::domain_error over `Z/nZ` when the modulus meets a zero divisor.
+     * \throws algebraical::stopped when `stop` is set.
      */
     template <class R>
-    [[nodiscard]] constexpr std::vector<mpolynomial<R>> buchberger_basis(std::span<const mpolynomial<R>> generators)
+    [[nodiscard]] constexpr std::vector<mpolynomial<R>> buchberger_basis(std::span<const mpolynomial<R>> generators,
+                                                                         stop_flag                       stop = nullptr)
     {
       std::vector<mpolynomial<R>>         basis;
       std::vector<bool>                   active;
       std::vector<detail::critical_pair>  pairs;
       for (const mpolynomial<R>& f : generators) {
-        const mpolynomial<R> h {detail::reduce_by<R>(f, basis, active)};
+        const mpolynomial<R> h {detail::reduce_by<R>(f, basis, active, stop)};
         if (!h.is_zero()) {
           detail::gebauer_moller(basis, active, pairs, detail::monic(h));
         }
@@ -174,7 +192,8 @@ namespace algebraical {
         const detail::critical_pair pair {std::move(pairs[best])};
         pairs.erase(pairs.begin() + static_cast<std::ptrdiff_t>(best));
         const mpolynomial<R> h           {detail::reduce_by<R>(
-                                            detail::s_polynomial(basis[pair.first], basis[pair.second], pair.lcm), basis, active)};
+                                            detail::s_polynomial(basis[pair.first], basis[pair.second], pair.lcm), basis, active,
+                                            stop)};
         if (!h.is_zero()) {
           detail::gebauer_moller(basis, active, pairs, detail::monic(h));
         }
@@ -191,7 +210,7 @@ namespace algebraical {
       for (std::size_t k {0}; k < minimal.size(); ++k) {
         std::vector<bool> others(minimal.size(), true);
         others[k] = false;
-        out.push_back(detail::reduce_by<R>(minimal[k], minimal, others));
+        out.push_back(detail::reduce_by<R>(minimal[k], minimal, others, stop));
       }
       std::ranges::sort(out, [](const mpolynomial<R>& a, const mpolynomial<R>& b) {
                           return detail::compare_monomials(a.order(), a.leading_exponents(), detail::total_degree_of(a.leading_exponents()),
@@ -236,10 +255,11 @@ namespace algebraical {
     }
 
     /*!
-     * \brief Whether Buchberger's algorithm serves at once, a change of order being needless or of no use: the
-     *        nonzero generators' leading monomials pairwise coprime (by Buchberger's first criterion they form a
-     *        Gröbner basis, only the inter-reduction is left), or fewer of them than variables (by Krull's principal
-     *        ideal theorem the ideal has positive dimension, or is the whole ring, and FGLM serves neither).
+     * \brief Whether Buchberger's algorithm serves at once, a change of order being needless: the nonzero generators'
+     *        leading monomials pairwise coprime (by Buchberger's first criterion they form a Gröbner basis, only the
+     *        inter-reduction is left; so with none). Fewer generators than variables do not: by Krull's principal
+     *        ideal theorem the ideal then has positive dimension or is the whole ring, which a graded basis finds at
+     *        once.
      * \param[in] generators The generators, nonempty, in the target order. \return Whether.
      */
     template <class R>
@@ -260,7 +280,7 @@ namespace algebraical {
           }
         }
       }
-      return coprime || leads.size() < n;
+      return coprime;
     }
 
     //! \brief Whether a polynomial is homogeneous: its terms of one total degree. \param[in] f It. \return Whether.
@@ -385,14 +405,17 @@ namespace algebraical {
      * \brief Whether a polynomial over the integers reduces to zero by a list, over the rationals: each step scales it
      *        so that the leading term cancels within the integers, and its content goes now and then (the
      *        denominators of a reduction over the rationals, and their GCDs, spared).
-     * \param[in] h The polynomial. \param[in] basis The list, nonzero. \return Whether.
+     * \param[in] h The polynomial. \param[in] basis The list, nonzero. \param[in] stop A flag that stops it, polled
+     *            at each step. \return Whether. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr bool reduces_to_zero(mpolynomial<integer>                    h,
-                                                 std::span<const mpolynomial<integer>>   basis)
+                                                 std::span<const mpolynomial<integer>>   basis,
+                                                 stop_flag                               stop = nullptr)
     {
       std::size_t steps     {0};
       bool        reducible {true};
       while (!h.is_zero() && reducible) {
+        throw_if_stopped(stop);
         std::size_t k {0};
         while (k < basis.size() && !monomial_divides(basis[k].leading_exponents(), h.leading_exponents())) {
           ++k;
@@ -435,10 +458,12 @@ namespace algebraical {
      *        the dimension of the ideal's part is at least that of its image modulo the prime (a rank over `Q`
      *        against one modulo `p`), the number of monomials of degree `d` the leading monomials divide, the
      *        dimension of the basis's span there.
-     * \param[in] basis The basis, reduced. \param[in] generators The generators. \return Whether.
+     * \param[in] basis The basis, reduced. \param[in] generators The generators. \param[in] stop A flag that stops
+     *            the proof (see \ref reduces_to_zero). \return Whether. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr bool certified(std::span<const mpolynomial<rational>> basis,
-                                           std::span<const mpolynomial<rational>> generators)
+                                           std::span<const mpolynomial<rational>> generators,
+                                           stop_flag                              stop = nullptr)
     {
       std::vector<mpolynomial<integer>> scaled;
       scaled.reserve(basis.size());
@@ -447,7 +472,7 @@ namespace algebraical {
       }
       bool holds {true};
       for (std::size_t k {0}; k < generators.size() && holds; ++k) {
-        holds = reduces_to_zero(integral(generators[k]), scaled);
+        holds = reduces_to_zero(integral(generators[k]), scaled, stop);
       }
       std::vector<std::span<const std::uint64_t>> leads;
       std::vector<bool>                           active;
@@ -463,7 +488,7 @@ namespace algebraical {
         mpolynomial<integer>        s {f.variables(), {}, f.order()};
         s.subtract_multiple(-(g.leading_coefficient() / d), monomial_quotient(f.leading_exponents(), pairs[k].lcm), f);
         s.subtract_multiple(f.leading_coefficient() / d, monomial_quotient(g.leading_exponents(), pairs[k].lcm), g);
-        holds = reduces_to_zero(std::move(s), scaled);
+        holds = reduces_to_zero(std::move(s), scaled, stop);
       }
       return holds;
     }
@@ -474,12 +499,14 @@ namespace algebraical {
      *        finitely many), reconstructed, and returned once a reconstruction repeats and is proven.
      * \param[in] like A polynomial of the basis's variables and order. \param[in] image_of The image modulo a prime,
      *            nonempty, its elements sorted alike, or nothing when the prime does not serve. \param[in] proven
-     *            Whether a candidate is the basis. \return The basis.
+     *            Whether a candidate is the basis. \param[in] stop A flag that stops it, polled at each prime.
+     * \return The basis. \throws algebraical::stopped when `stop` is set.
      */
     template <class Image, class Proof>
     [[nodiscard]] constexpr std::vector<mpolynomial<rational>> multimodular_basis(const mpolynomial<rational>& like,
                                                                                   Image                        image_of,
-                                                                                  Proof                        proven)
+                                                                                  Proof                        proven,
+                                                                                  stop_flag                    stop = nullptr)
     {
       combined_basis                                    sum      {.elements = {}, .product = integer {1}};
       std::size_t                                       agree    {0};
@@ -488,6 +515,7 @@ namespace algebraical {
       limb                                              prime    {word_prime_start + 1};
       std::optional<std::vector<mpolynomial<rational>>> found;
       while (!found.has_value()) {
+        throw_if_stopped(stop);
         prime = word_prime_below(prime);
         const std::optional<std::vector<mpolynomial<zmod>>> image {image_of(prime)};
         if (!image.has_value()) {
@@ -542,10 +570,12 @@ namespace algebraical {
      *        \ref multimodular_basis on F4's bases (a prime that kills a leading coefficient does not serve), proven
      *        by \ref certified.
      * \param[in] generators The polynomials, nonzero, homogeneous, of one variable count and graded order.
-     * \return The basis.
+     * \param[in] stop A flag that stops it, polled by each engine. \return The basis.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::vector<mpolynomial<rational>> homogeneous_modular_basis(
-      std::span<const mpolynomial<rational>> generators)
+      std::span<const mpolynomial<rational>> generators,
+      stop_flag                              stop = nullptr)
     {
       const mpolynomial<rational>&      front {generators.front()};
       std::vector<std::vector<integer>> values; // the generators times their denominators' lcm
@@ -572,11 +602,11 @@ namespace algebraical {
                                 }
                                 images.push_back(mpolynomial<zmod>::from_terms(front.variables(), terms, m, front.order()));
                               }
-                              return f4::basis(images);
+                              return f4::basis(images, stop);
                             };
       return multimodular_basis(front, image_of, [&](std::span<const mpolynomial<rational>> candidate) {
-                                  return certified(candidate, generators);
-                                });
+                                  return certified(candidate, generators, stop);
+                                }, stop);
     }
 
     /*!
@@ -585,9 +615,11 @@ namespace algebraical {
      *        (grevlex's least: a homogenization's leading monomial is the polynomial's), dehomogenized (a Gröbner
      *        basis of the generators) and reduced.
      * \param[in] generators The polynomials, homogeneous or in grevlex, of one variable count and graded order.
-     * \return The basis.
+     * \param[in] stop A flag that stops it, polled by each engine. \return The basis.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<mpolynomial<rational>> modular_basis(std::span<const mpolynomial<rational>> generators)
+    [[nodiscard]] constexpr std::vector<mpolynomial<rational>> modular_basis(std::span<const mpolynomial<rational>> generators,
+                                                                             stop_flag                              stop = nullptr)
     {
       std::vector<mpolynomial<rational>> nonzero;
       bool                               all_homogeneous {true};
@@ -601,7 +633,7 @@ namespace algebraical {
         return {};
       }
       if (all_homogeneous) {
-        return homogeneous_modular_basis(nonzero);
+        return homogeneous_modular_basis(nonzero, stop);
       }
       const std::size_t                  n {nonzero.front().variables()};
       std::vector<mpolynomial<rational>> lifted;
@@ -617,7 +649,7 @@ namespace algebraical {
         lifted.push_back(mpolynomial<rational>::from_terms(n + 1, terms, {}, monomial_order::grevlex));
       }
       std::vector<mpolynomial<rational>> lowered;
-      for (const mpolynomial<rational>& g : homogeneous_modular_basis(lifted)) {
+      for (const mpolynomial<rational>& g : homogeneous_modular_basis(lifted, stop)) {
         std::vector<monomial_term<rational>> terms;
         for (std::size_t k {0}; k < g.term_count(); ++k) {
           const std::span<const std::uint64_t> x {g.exponents(k)};
@@ -641,7 +673,7 @@ namespace algebraical {
       for (std::size_t k {0}; k < minimal.size(); ++k) {
         std::vector<bool> others(minimal.size(), true);
         others[k] = false;
-        out.push_back(reduce_by<rational>(minimal[k], minimal, others));
+        out.push_back(reduce_by<rational>(minimal[k], minimal, others, stop));
       }
       std::ranges::sort(out, [](const mpolynomial<rational>& a, const mpolynomial<rational>& b) {
                           return compare_monomials(a.order(), a.leading_exponents(), total_degree_of(a.leading_exponents()),
@@ -698,10 +730,12 @@ namespace algebraical {
      *        so that `I` contains it. Then its leading monomials generate an ideal within the leading ideal of `I`,
      *        whose `D` standard monomials (the dimension of the quotient) are among theirs, so all.
      * \param[in] basis The basis, reduced, proven, zero-dimensional, not `{1}`. \param[in] candidate The candidate,
-     *            nonempty, in the new order. \return Whether.
+     *            nonempty, in the new order. \param[in] stop A flag that stops the proof, polled at each element.
+     * \return Whether. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr bool changed_order_proven(std::span<const mpolynomial<rational>> basis,
-                                                      std::span<const mpolynomial<rational>> candidate)
+                                                      std::span<const mpolynomial<rational>> candidate,
+                                                      stop_flag                              stop = nullptr)
     {
       const monomial_order        order {basis.front().order()};
       const std::size_t           n     {basis.front().variables()};
@@ -721,11 +755,12 @@ namespace algebraical {
       if (fglm::staircase(new_leads, n, candidate.front().order(), dimension).value_or(std::vector<fglm::monomial> {}).size() != dimension) {
         return false;
       }
-      const fglm::quotient<rational>     exact {basis, std::move(standard)};
+      const fglm::quotient<rational>     exact {basis, std::move(standard), stop};
       std::vector<fglm::monomial>        known;
       std::vector<std::vector<rational>> forms;
       bool                               inside {true};
       for (std::size_t k {0}; k < candidate.size() && inside; ++k) {
+        throw_if_stopped(stop);
         const mpolynomial<rational>& g                       {candidate[k]};
         std::vector<rational>        sum(dimension, rational {});
         for (std::size_t t {0}; t < g.term_count(); ++t) {
@@ -749,13 +784,15 @@ namespace algebraical {
      *        contains it), and the new leading monomials leave as many standard monomials as the basis's, `D`; then
      *        they generate an ideal within the leading ideal of `I`, whose `D` standard monomials (the dimension of
      *        the quotient) are among theirs, so all: a Gröbner basis of `I`.
-     * \param[in] basis The basis, reduced, proven. \param[in] target The new order.
+     * \param[in] basis The basis, reduced, proven. \param[in] target The new order. \param[in] stop A flag that
+     *            stops it, polled by FGLM and the proof.
      * \return The basis, or nothing when the ideal is not zero-dimensional, or when the quotient's dimension passes
-     *         \ref fglm::dimension_bound.
+     *         \ref fglm::dimension_bound. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<rational>>> modular_change_order(
       std::span<const mpolynomial<rational>> basis,
-      monomial_order                         target)
+      monomial_order                         target,
+      stop_flag                              stop = nullptr)
     {
       const mpolynomial<rational>& front {basis.front()};
       const std::size_t            n     {front.variables()};
@@ -789,12 +826,77 @@ namespace algebraical {
                                 }
                                 images.push_back(mpolynomial<zmod>::from_terms(n, terms, m, front.order()));
                               }
-                              return fglm::change_order(images, target);
+                              return fglm::change_order(images, target, fglm::dimension_bound, stop);
                             };
       return multimodular_basis(mpolynomial<rational> {n, {}, target}, image_of,
                                 [&](std::span<const mpolynomial<rational>> candidate) {
-                                  return changed_order_proven(basis, candidate);
-                                });
+                                  return changed_order_proven(basis, candidate, stop);
+                                }, stop);
+    }
+
+    /*!
+     * \brief Whether FGLM may serve over the rationals, read on the grevlex basis modulo one prime that keeps each
+     *        generator's leading coefficient and denominators (for all primes but finitely many its leading monomials
+     *        are those over Q): it is `{1}`, or zero-dimensional within \ref fglm::dimension_bound. Only the choice of
+     *        algorithm rests on it: Buchberger's in the other case, whose result is right whatever the prime; FGLM's
+     *        is proven. So a positive dimension costs one image, not a proven basis dropped.
+     * \param[in] moved The generators in grevlex, two of them at least nonzero. \param[in] stop A flag that stops it,
+     *            polled by F4. \return Whether. \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] constexpr bool change_of_order_serves(std::span<const mpolynomial<rational>> moved,
+                                                        stop_flag                              stop)
+    {
+      const std::size_t              n      {moved.front().variables()};
+      limb                           prime  {word_prime_start + 1};
+      std::vector<mpolynomial<zmod>> images;
+      bool                           serves {false};
+      while (!serves) {
+        prime = word_prime_below(prime);
+        const integer m {prime};
+        images.clear();
+        serves = true;
+        for (std::size_t g {0}; g < moved.size() && serves; ++g) {
+          std::vector<monomial_term<zmod>> terms;
+          for (std::size_t k {0}; k < moved[g].term_count() && serves; ++k) {
+            const rational& c {moved[g].coefficient(k)};
+            serves = word_residue(c.denominator(), prime) != 0;
+            if (serves) {
+              zmod v                                 {c, m};
+              serves = k > 0 || !v.is_zero(); // the leading coefficient kept
+              const std::span<const std::uint64_t> x {moved[g].exponents(k)};
+              terms.push_back({.exponents = std::vector<std::uint64_t>(x.begin(), x.end()), .coefficient = std::move(v)});
+            }
+          }
+          images.push_back(mpolynomial<zmod>::from_terms(n, terms, m, monomial_order::grevlex));
+        }
+      }
+      const std::vector<mpolynomial<zmod>> graded {f4::basis(images, stop)};
+      std::vector<fglm::monomial>          leads;
+      for (const mpolynomial<zmod>& g : graded) {
+        const std::span<const std::uint64_t> x {g.leading_exponents()};
+        leads.emplace_back(x.begin(), x.end());
+      }
+      return graded.front().is_constant() ||
+             (fglm::zero_dimensional(leads, n) && fglm::staircase(leads, n, monomial_order::grevlex, fglm::dimension_bound).has_value());
+    }
+
+    /*!
+     * \brief The reduced Gröbner basis over the rationals in another order by a change of order, when
+     *        \ref change_of_order_serves says it may: the proven grevlex basis (\ref modular_basis), then
+     *        \ref modular_change_order.
+     * \param[in] moved The generators in grevlex, two of them at least nonzero. \param[in] target The order.
+     * \param[in] stop A flag that stops it. \return The basis, or nothing when the change of order does not serve.
+     * \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] constexpr std::optional<std::vector<mpolynomial<rational>>> by_change_of_order(
+      std::span<const mpolynomial<rational>> moved,
+      monomial_order                         target,
+      stop_flag                              stop)
+    {
+      if (!change_of_order_serves(moved, stop)) {
+        return std::nullopt;
+      }
+      return modular_change_order(modular_basis(moved, stop), target, stop); // nonempty: not all generators zero
     }
   } // namespace detail
 
@@ -809,18 +911,24 @@ namespace algebraical {
    *        (\ref algebraical::detail::modular_change_order "modular_change_order"); otherwise by Buchberger's
    *        algorithm with Gebauer and Möller's criteria and the normal strategy (F4's selection by degree runs against
    *        lex: cyclic-5 modulo 32003 takes over a minute by it). Buchberger's algorithm also serves at once when the
-   *        generators' leading monomials are pairwise coprime (they form a basis already: `x^100000 - 1`), when they
-   *        are fewer than the variables (positive dimension), and when the quotient's dimension passes
-   *        \ref algebraical::detail::fglm::dimension_bound "fglm::dimension_bound".
+   *        generators' leading monomials are pairwise coprime (they form a basis already: `x^100000 - 1`), and after
+   *        the graded basis when the ideal has positive dimension, or when the quotient's dimension passes
+   *        \ref algebraical::detail::fglm::word_dimension_bound "fglm::word_dimension_bound" modulo a prime,
+   *        \ref algebraical::detail::fglm::dimension_bound "fglm::dimension_bound" over Q (where one image modulo a
+   *        prime tells it first: \ref algebraical::detail::change_of_order_serves "change_of_order_serves").
    * \param[in] generators The polynomials, of the same field, variables and order.
+   * \param[in] stop A flag that stops the computation, polled by each engine at each unit of work (a term of a
+   *            reduction, a row of F4's matrices, a monomial of FGLM, a prime, a step of a proof); none by default.
    * \return The basis.
    * \throws std::domain_error when they differ, or over `Z/nZ` when `n` is neither prime nor 1 (no field: a basis
    *         over it is another notion).
    * \throws std::overflow_error when a product's exponent would pass `2^63 - 1`.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <class R>
   requires field<R>
-  [[nodiscard]] constexpr std::vector<mpolynomial<R>> groebner_basis(std::span<const mpolynomial<R>> generators)
+  [[nodiscard]] constexpr std::vector<mpolynomial<R>> groebner_basis(std::span<const mpolynomial<R>> generators,
+                                                                     stop_flag                       stop = nullptr)
   {
     for (const mpolynomial<R>& f : generators) {
       static_cast<void>(generators.front() + f); // the same field, variables and order
@@ -836,15 +944,16 @@ namespace algebraical {
       }
       if (detail::f4::word_prime(generators.front().context())) {
         if (order != monomial_order::lex) {
-          return detail::f4::basis(generators);
+          return detail::f4::basis(generators, stop);
         }
         if (!detail::buchberger_at_once(generators)) {
           std::vector<mpolynomial<R>> moved;
           for (const mpolynomial<R>& f : generators) {
             moved.push_back(f.with_order(monomial_order::grevlex));
           }
-          const std::vector<mpolynomial<R>>          graded  {detail::f4::basis(moved)}; // nonempty: not all generators zero
-          std::optional<std::vector<mpolynomial<R>>> changed {detail::fglm::change_order(graded, order)};
+          const std::vector<mpolynomial<R>>          graded  {detail::f4::basis(moved, stop)}; // nonempty: not all generators zero
+          std::optional<std::vector<mpolynomial<R>>> changed {
+            detail::fglm::change_order(graded, order, detail::fglm::word_dimension_bound, stop)};
           if (changed.has_value()) {
             return std::move(changed).value();
           }
@@ -855,7 +964,7 @@ namespace algebraical {
       if (order == monomial_order::grevlex ||
           std::ranges::all_of(generators, [](const mpolynomial<R>& f) { return detail::homogeneous(f); })) {
         if (order != monomial_order::lex) {
-          return detail::modular_basis(generators);
+          return detail::modular_basis(generators, stop);
         }
       }
       if (!detail::buchberger_at_once(generators)) {
@@ -863,14 +972,13 @@ namespace algebraical {
         for (const mpolynomial<R>& f : generators) {
           moved.push_back(f.with_order(monomial_order::grevlex));
         }
-        const std::vector<mpolynomial<R>>          graded  {detail::modular_basis(moved)}; // nonempty: not all generators zero
-        std::optional<std::vector<mpolynomial<R>>> changed {detail::modular_change_order(graded, order)};
+        std::optional<std::vector<mpolynomial<R>>> changed {detail::by_change_of_order(moved, order, stop)};
         if (changed.has_value()) {
           return std::move(changed).value();
         }
       }
     }
-    return detail::buchberger_basis<R>(generators);
+    return detail::buchberger_basis<R>(generators, stop);
   }
 } // namespace algebraical
 

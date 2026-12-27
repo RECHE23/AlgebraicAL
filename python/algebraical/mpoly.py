@@ -164,7 +164,7 @@ def groebner(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], order
     result proven; for a zero-dimensional ideal in ``"lex"`` (or ``"grlex"``), that in ``"grevlex"`` and FGLM's
     change of order. The basis is unique for the ideal and the order: its elements monic, sorted by leading monomial,
     the greatest first; ``[]`` for the zero ideal and ``[{(0, …, 0): 1}]`` for the whole ring. Coefficients come back as
-    ``Fraction`` over the rationals.
+    ``Fraction`` over the rationals. It runs without the GIL and stops at Ctrl-C with ``KeyboardInterrupt``.
 
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, the order is unknown, or the modulus
@@ -179,7 +179,8 @@ def reduce(f: Mapping[tuple[int, ...], Coefficient], basis: Sequence[Mapping[tup
            order: str = "grevlex", modulus: Optional[SupportsIndex] = None) -> Polynomial:
     """Return the normal form of ``f`` by the list ``basis``: the remainder of the multivariate division in ``order``.
 
-    For a Gröbner basis (in the same order) it is unique, and ``{}`` exactly when ``f`` lies in the ideal.
+    For a Gröbner basis (in the same order) it is unique, and ``{}`` exactly when ``f`` lies in the ideal. It runs
+    without the GIL and stops at Ctrl-C with ``KeyboardInterrupt``.
 
     Raises:
         ValueError: as :func:`groebner`.

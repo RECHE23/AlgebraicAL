@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/stop.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/value.hpp"
 #include "../ntheory/multimodular.hpp"
@@ -317,13 +318,16 @@ namespace algebraical::detail {
 
       /*!
        * \brief No element yet. \param[in] variables The number of variables. \param[in] order The order.
-       * \param[in] prime The prime, below `2^62`.
+       * \param[in] prime The prime, below `2^62`. \param[in] stop A flag that stops the computation, polled at each
+       *            step, each row of the preprocessing and each row reduced; none by default.
        */
       constexpr engine(std::size_t    variables,
                        monomial_order order,
-                       limb           prime) :
+                       limb           prime,
+                       stop_flag      stop = nullptr) :
         table_ {variables, order},
-        modulus_ {prime}
+        modulus_ {prime},
+        stop_ {stop}
       {}
 
       //! \brief The monomials. \return Them.
@@ -340,9 +344,11 @@ namespace algebraical::detail {
       }
 
       //! \brief The pairs reduced, those of least degree together, until none is left.
+      //! \throws algebraical::stopped when the stop flag is set.
       constexpr void run()
       {
         while (!pairs_.empty()) {
+          throw_if_stopped(stop_);
           std::uint64_t least {pairs_.front().degree};
           for (const critical_pair& p : pairs_) {
             least = std::min(least, p.degree);
@@ -366,6 +372,7 @@ namespace algebraical::detail {
        * \brief The reduced basis: the elements that still reduce (no leading monomial of one divides another's),
        *        each reduced by the others as the rows of one matrix, back-substituted from the least monomial up.
        * \return Its elements, monic, in decreasing order of leading monomials.
+       * \throws algebraical::stopped when the stop flag is set.
        */
       [[nodiscard]] constexpr std::vector<word_poly> reduced()
       {
@@ -400,6 +407,7 @@ namespace algebraical::detail {
         std::vector<sparse_row> done(m.rows.size());
         std::vector<limb>       dense(m.columns.size(), 0);
         for (const std::size_t r : by_lead) {
+          throw_if_stopped(stop_);
           const std::vector<std::size_t>& columns {m.rows[r].columns};
           const std::vector<limb>&        values  {basis_[m.elements[r]].coefficients};
           for (std::size_t k {0}; k < columns.size(); ++k) {
@@ -504,6 +512,7 @@ namespace algebraical::detail {
         }
         const std::size_t given {rows.size()};
         for (std::size_t r {0}; r < rows.size(); ++r) {
+          throw_if_stopped(stop_);
           for (std::size_t j {1}; j < rows[r].monomials.size(); ++j) {
             const std::size_t id {rows[r].monomials[j]};
             if (mark(id)) {
@@ -639,6 +648,7 @@ namespace algebraical::detail {
         std::vector<sparse_row>  fresh;
         std::vector<std::size_t> fresh_pivots(m.columns.size(), none);
         for (const std::size_t r : todo) {
+          throw_if_stopped(stop_);
           for (std::size_t k {0}; k < entries[r].columns.size(); ++k) {
             dense[entries[r].columns[k]] = entries[r].values[k];
           }
@@ -671,6 +681,7 @@ namespace algebraical::detail {
       std::vector<word_poly>        basis_;   //!< The elements, monic.
       std::vector<bool>             active_;  //!< Which still reduce and pair.
       std::vector<critical_pair>    pairs_;   //!< The pending pairs.
+      stop_flag                     stop_;    //!< The flag that stops it, or null.
     };
 
     /*!
@@ -684,14 +695,17 @@ namespace algebraical::detail {
 
     /*!
      * \brief The reduced Gröbner basis by F4 modulo a prime that \ref word_prime accepts.
-     * \param[in] generators The polynomials, nonempty, of one modulus, variables and order. \return The basis, sorted
-     *            as \ref algebraical::groebner_basis "groebner_basis" sorts it.
+     * \param[in] generators The polynomials, nonempty, of one modulus, variables and order.
+     * \param[in] stop A flag that stops the computation (see \ref engine); none by default.
+     * \return The basis, sorted as \ref algebraical::groebner_basis "groebner_basis" sorts it.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<mpolynomial<zmod>> basis(std::span<const mpolynomial<zmod>> generators)
+    [[nodiscard]] constexpr std::vector<mpolynomial<zmod>> basis(std::span<const mpolynomial<zmod>> generators,
+                                                                 stop_flag                          stop = nullptr)
     {
       const mpolynomial<zmod>& front {generators.front()};
       const integer&           m     {front.context()};
-      engine                   e     {front.variables(), front.order(), m.limbs()[0]};
+      engine                   e     {front.variables(), front.order(), m.limbs()[0], stop};
       for (const mpolynomial<zmod>& f : generators) {
         if (!f.is_zero()) {
           word_poly g {.monomials = {}, .coefficients = {}};
