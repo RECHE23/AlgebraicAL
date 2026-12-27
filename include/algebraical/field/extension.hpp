@@ -89,7 +89,7 @@ namespace algebraical {
         limb*      row {out + (t - 1 - k)};
         if (p <= limb {0xFFFFFFFFU}) {
           for (std::size_t j {0}; j < k; ++j) {
-            row[j] = (row[j] + (p - ((c * below[j]) % p))) % p;
+            row[j] = (row[j] + (p - ((c * below[j]) % p))) % p; // NOLINT(clang-analyzer-core.DivideZero): p, a prime, is at least 2
           }
         }
         else {

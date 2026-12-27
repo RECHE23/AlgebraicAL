@@ -353,13 +353,20 @@ TEST(poly_multivariate_gcd_prime_field)
   EXPECT(d::prime_field_gcd(na, nb, d::field_gcd_tries, nullptr) == d::prs_gcd(na, nb, nullptr));
   // No draw at all: the remainder sequence.
   EXPECT(d::prime_field_gcd(ma, mb, 0, nullptr) == d::prs_gcd(ma, mb, nullptr));
-  // Outside the word primes the remainder sequence answers: a composite modulus, a prime past 2^62.
-  for (const integer& m : {integer {1027}, algebraical::ntheory::next_prime(integer {algebraical::detail::word_prime_start})}) {
+  // Past the word primes the remainder sequence answers.
+  const ring3<zmod> big {.context = algebraical::ntheory::next_prime(integer {algebraical::detail::word_prime_start}),
+                         .order   = monomial_order::lex};
+  EXPECT(gcd((big.x(0) + big.c(1)) * (big.x(1) + big.c(1)), (big.x(0) + big.c(1)) * (big.x(1) + big.c(2))) ==
+         big.x(0) + big.c(1));
+  // A composite modulus is refused (2 and 4 modulo 6 once gave 1, which divides neither in a sense that holds, and
+  // x for 2x and 4x); modulo 1, every polynomial is zero, and so is their GCD.
+  for (const integer& m : {integer {6}, integer {1027}}) {
     const ring3<zmod> r {.context = m, .order = monomial_order::lex};
-    const F           a {(r.x(0) + r.c(1)) * (r.x(1) + r.c(1))};
-    const F           b {(r.x(0) + r.c(1)) * (r.x(1) + r.c(2))};
-    EXPECT(gcd(a, b) == r.x(0) + r.c(1));
+    EXPECT_THROWS(static_cast<void>(gcd(r.c(2), r.c(4))), std::domain_error);
+    EXPECT_THROWS(static_cast<void>(gcd(r.x(0) * r.c(2), r.x(0) * r.c(4))), std::domain_error);
   }
+  const ring3<zmod> one {.context = integer {1}, .order = monomial_order::lex};
+  EXPECT(gcd(one.x(0), one.x(1)).is_zero());
 }
 
 TEST(poly_multivariate_gcd_extension)

@@ -52,9 +52,8 @@ make check-release  # before a release: the above and the long fuzzing
   `python/algebraical/` (typed, `mypy --strict` clean), and their `unittest` suite in `python/tests/`, self-contained
   (no oracle needed). `make python` builds the extension in place, `make python-test` runs the suite; CI builds the
   cp311 abi3 wheels on every push and `release.yml` publishes them on a version tag.
-- **Benchmarks**: `benchmarks/bench_<layer>.cpp` on `<sciforge/bench.hpp>` (`make bench`), and
-  `benchmarks/bench_<layer>_compare.py --driver PATH` against the oracle (`make bench-compare`). They inform; they never
-  gate.
+- **Benchmarks**: `benchmarks/bench_<layer>.cpp` on `<sciforge/bench.hpp>` (`make bench`), and the integer layer
+  against GMP, Boost and FLINT where installed (`make compete`). They inform; they never gate.
 
 ## Conventions the gates and the tests hold
 

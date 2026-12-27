@@ -61,6 +61,16 @@ namespace algebraical {
 
   namespace detail {
 
+    //! \brief Puts a coefficient's text in parentheses when it is a sum, of an extension field (`(a + 1)` before a
+    //!        monomial); one function for every ring. \param[in,out] text The text.
+    constexpr void parenthesize_sum(std::string& text)
+    {
+      if (text.find(' ') != std::string::npos) {
+        text.insert(text.begin(), '(');
+        text.push_back(')');
+      }
+    }
+
     //! \brief The greatest exponent or total degree of a \ref mpolynomial, so that degrees read as `std::int64_t`.
     inline constexpr std::uint64_t max_exponent {static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())};
 
@@ -655,6 +665,7 @@ namespace algebraical {
           out += monomial;
         }
         else {
+          detail::parenthesize_sum(text);
           out += text;
           out += '*';
           out += monomial;

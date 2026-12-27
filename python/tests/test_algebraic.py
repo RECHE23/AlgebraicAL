@@ -176,8 +176,8 @@ class TestComplexAlgebraic(unittest.TestCase):
         # equal hashes, so that a set or a dict keeps one of them.
         root2 = RealAlgebraic.roots([-2, 0, 1])[1]
         groups = [
-            [3, Fraction(3), 3.0, Decimal(3), complex(3, 0), RealAlgebraic(3), ComplexAlgebraic(3)],
-            [Fraction(-5, 2), -2.5, Decimal("-2.5"), complex(-2.5, 0), RealAlgebraic(Fraction(-5, 2)),
+            [3, Fraction(3), 3.0, Decimal(3), complex(3, 0), real.BigFloat(3), RealAlgebraic(3), ComplexAlgebraic(3)],
+            [Fraction(-5, 2), -2.5, Decimal("-2.5"), complex(-2.5, 0), real.BigFloat(-2.5), RealAlgebraic(Fraction(-5, 2)),
              ComplexAlgebraic(Fraction(-5, 2))],
             [root2, ComplexAlgebraic.roots([-2, 0, 1])[1], ComplexAlgebraic(root2)],
             [complex(1, 2), ComplexAlgebraic(1 + 2j), ComplexAlgebraic(1) + 2 * ComplexAlgebraic.i()],
@@ -198,6 +198,31 @@ class TestComplexAlgebraic(unittest.TestCase):
         self.assertEqual(hash(third), hash(ComplexAlgebraic(Fraction(1, 3)) + ComplexAlgebraic.i()))
         cube_root_unity = ComplexAlgebraic.roots([1, 1, 1])[0]
         self.assertEqual(hash(cube_root_unity), hash((1, 1, 1)))
+
+    def test_equality_with_what_is_not_a_number(self):
+        # NaN and the infinities, as a float, a Decimal, a BigFloat or a complex part, equal no algebraic number (they
+        # raised ValueError or OverflowError); a BigFloat compares exactly, so == stays transitive through
+        # RealAlgebraic; an irrational number equals no float.
+        one, i = ComplexAlgebraic(1), ComplexAlgebraic.i()
+        for other in (math.nan, math.inf, -math.inf, Decimal("NaN"), Decimal("Infinity"), Decimal("-Infinity"),
+                      complex(math.nan, 0), complex(math.inf, 0), complex(1, math.inf), real.BigFloat(math.inf),
+                      real.BigFloat(math.nan)):
+            self.assertFalse(one == other, other)
+            self.assertTrue(one != other, other)
+            self.assertFalse(i == other, other)
+        half = real.BigFloat(0.5)
+        self.assertTrue(half == RealAlgebraic(0.5) == ComplexAlgebraic(0.5) == half)
+        self.assertNotEqual(ComplexAlgebraic(Fraction(1, 3)), real.BigFloat(1 / 3))
+        self.assertNotEqual(ComplexAlgebraic(RealAlgebraic.roots([-2, 0, 1])[1]), 2 ** 0.5)
+
+    def test_from_index_refuses_a_reducible_polynomial(self):
+        # x² − 1 once gave a "number" of degree 2 that printed as -1 but was unequal to -1.
+        for polynomial in ([-1, 0, 1], [0, 0, 1], [1, 2, 1], [2, 0, 0, 0, -1, 0, 1]):
+            with self.assertRaises(ValueError):
+                ComplexAlgebraic.from_index(polynomial, 0)
+        self.assertEqual(ComplexAlgebraic.from_index([-4, 0, 2], 1), ComplexAlgebraic.roots([-2, 0, 1])[1])
+        with self.assertRaises(ValueError):
+            ComplexAlgebraic.from_index([5], 0)
 
 
 if __name__ == "__main__":

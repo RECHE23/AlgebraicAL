@@ -34,7 +34,7 @@ from numbers import Rational
 from typing import Any, Union
 
 from algebraical import _algebraical
-from algebraical.poly import Coefficients, _Ring
+from algebraical.poly import Coefficients, _Ring, factor
 from algebraical.real import Ball, BigFloat
 
 __all__ = ["ComplexAlgebraic", "RealAlgebraic"]
@@ -324,11 +324,15 @@ class ComplexAlgebraic:
     @classmethod
     def from_index(cls, minimal_polynomial: list[int], index: int) -> "ComplexAlgebraic":
         """Return the root of an irreducible integer polynomial with this index (as ``minimal_polynomial`` and
-        ``index`` give them).
+        ``index`` give them). The polynomial is factored first: a reducible one would make a number unequal to
+        itself written otherwise.
 
         Raises:
-            ValueError: the polynomial is constant or the index past its roots.
+            ValueError: the polynomial is constant or reducible, or the index past its roots.
         """
+        _, factors = factor(list(minimal_polynomial))
+        if len(factors) > 1 or any(multiplicity > 1 for _, multiplicity in factors):
+            raise ValueError("ComplexAlgebraic.from_index: the polynomial is reducible")
         return cls._of(_algebraical.complex_algebraic_op("same", (list(minimal_polynomial), index), None))
 
     @property
@@ -419,8 +423,12 @@ class ComplexAlgebraic:
         return None
 
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, float):
-            return self.is_rational() and math.isfinite(other) and self == Fraction(*other.as_integer_ratio())
+        # A float, a Decimal or a BigFloat is a rational, an infinity or NaN: equal to a rational number alone, as
+        # RealAlgebraic decides (so equality agrees across the three classes); a complex with such a part, to none.
+        if isinstance(other, (float, Decimal, BigFloat)):
+            return self.is_rational() and RealAlgebraic(Fraction(-self._value[0][0], self._value[0][1])) == other
+        if isinstance(other, complex) and not (math.isfinite(other.real) and math.isfinite(other.imag)):
+            return False
         operand = self._operand(other)
         if operand is None:
             return NotImplemented

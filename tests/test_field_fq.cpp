@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <algebraical/core/random.hpp>
@@ -156,4 +158,65 @@ TEST(field_fq_polynomials)
   EXPECT(div_rem(p, x_minus_a).remainder.is_zero());
   EXPECT_EQ(gcd(p, x_minus_a), x_minus_a);
   EXPECT_EQ((polynomial<fq> {std::vector<fq> {one, a + one}, f9}).to_string(), std::string {"(a + 1)*x + 1"});
+  // In several variables too: a coefficient that is a sum in parentheses, before its monomial, not alone.
+  using algebraical::mpolynomial;
+  const mpolynomial<fq> x0 {mpolynomial<fq>::variable(0, 2, f9)};
+  const mpolynomial<fq> c  {mpolynomial<fq>::constant(a + one, 2)};
+  EXPECT_EQ(((c * x0) + c).to_string(), std::string {"(a + 1)*x1 + a + 1"});
+}
+
+TEST(field_fq_moved_from)
+{
+  // A field and an element moved from are GF(2) and its zero, nothing allocated, and usable as any other: nothing
+  // writes past their empty storage (the default constructors once did, after a move).
+  using algebraical::zmod;
+  const fq_field gf49 {integer {7}, 2};
+  const fq       a    {fq::generator(gf49)};
+  const fq_field gf2  {};
+  const fq       one  {integer {1}, gf2};
+  static_assert(std::is_nothrow_move_constructible_v<fq_field> && std::is_nothrow_move_assignable_v<fq_field>);
+  static_assert(std::is_nothrow_move_constructible_v<fq> && std::is_nothrow_move_assignable_v<fq>);
+  // NOLINTBEGIN(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  fq_field       f {gf49};
+  const fq_field g {std::move(f)};
+  EXPECT(g == gf49);
+  EXPECT(f == gf2 && f.degree() == 1 && f.characteristic() == integer {2} && f.order() == integer {2});
+  EXPECT(fq(integer {3}, f) == one && fq::generator(f) == fq::generator(gf2));
+  fq_field h {integer {5}, 3};
+  h = std::move(f);
+  EXPECT(h == gf2);
+  fq_field& field_alias {h};
+  h = std::move(field_alias); // NOLINT(clang-diagnostic-self-move)
+  EXPECT(h == gf2);
+  fq_field k {integer {3}, 2};
+  k = gf49;
+  EXPECT(k == gf49);
+  fq       b {a};
+  const fq c {std::move(b)};
+  EXPECT(c == a);
+  EXPECT(b == fq {} && b.is_zero() && b.to_string() == "0" && b.coefficients().size() == 1);
+  EXPECT(-b == fq {} && b + one == one && b - one == one && (b * one).is_zero() && pow(b, integer {0}) == one);
+  EXPECT(frobenius(b).is_zero() && trace(b) == zmod(0, 2) && norm(b) == zmod(0, 2) && inverse(one + b) == one);
+  EXPECT_THROWS(static_cast<void>(inverse(b)), algebraical::division_by_zero);
+  EXPECT_THROWS(static_cast<void>(b + a), std::domain_error);
+  fq d {std::move(b)};
+  d += one;
+  EXPECT(d == one);
+  fq e {std::move(d)};
+  d -= one;
+  EXPECT(d == one);
+  fq m {std::move(e)};
+  e *= one;
+  EXPECT(e.is_zero() && m == one);
+  fq n {a};
+  fq o {a};
+  n = std::move(o);
+  EXPECT(n == a && o == fq {});
+  fq& element_alias {n};
+  n = std::move(element_alias); // NOLINT(clang-diagnostic-self-move)
+  EXPECT(n == a);
+  fq q {a};
+  q = c;
+  EXPECT(q == a);
+  // NOLINTEND(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
 }

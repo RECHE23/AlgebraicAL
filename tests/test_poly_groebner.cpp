@@ -159,6 +159,12 @@ TEST(poly_groebner_bases)
   const std::vector<mpolynomial<zmod>> six {mpolynomial<zmod>::variable(0, 1, integer {6}) *
                                             zmod {integer {2}, integer {6}}};
   EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(six)), std::domain_error);
+  // A composite modulus is refused even where every leading coefficient is a unit: no field.
+  const std::vector<mpolynomial<zmod>> units {mpolynomial<zmod>::variable(0, 1, integer {6}) +
+                                              mpolynomial<zmod>::constant(zmod {integer {1}, integer {6}}, 1)};
+  EXPECT_THROWS(static_cast<void>(algebraical::groebner_basis<zmod>(units)), std::domain_error);
+  const std::vector<mpolynomial<zmod>> trivial {mpolynomial<zmod>::variable(0, 1, integer {1})};
+  EXPECT(algebraical::groebner_basis<zmod>(trivial).empty()); // modulo 1, the zero ideal
 }
 
 TEST(poly_groebner_f4)

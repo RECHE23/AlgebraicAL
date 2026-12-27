@@ -41,7 +41,7 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build bench-compare compete compete-build \
+        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
         check-pins version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
@@ -69,7 +69,6 @@ help:
 	@echo "  make fuzz            Every fuzz/<layer>.py against its driver, briefly (ITERATIONS=, SEED=)"
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
 	@echo "  make bench           The C++ benchmarks (benchmarks/bench_*.cpp), informational"
-	@echo "  make bench-compare   The drivers against the oracles, timed (informational)"
 	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
@@ -298,16 +297,6 @@ bench: bench-build
 	   echo "── $$name"; \
 	   $(BENCH_DIR)/benchmarks/$$name > $(BENCH_DIR)/benchmarks/$$name.json || exit 1; \
 	   $(PYRUN) tools/bench_report.py $(BENCH_DIR)/benchmarks/$$name.json || exit 1; \
-	 done
-
-# Each layer's driver (optimised, uninstrumented) against its oracle on the same instances:
-# benchmarks/bench_<layer>_compare.py --driver PATH.
-bench-compare: bench-build
-	@[ -n "$(wildcard benchmarks/bench_*_compare.py)" ] || { echo "bench-compare: no benchmarks/bench_*_compare.py"; exit 1; }
-	@for script in $(wildcard benchmarks/bench_*_compare.py); do \
-	   layer=$$(basename $$script _compare.py); layer=$${layer#bench_}; \
-	   echo "── $$script"; \
-	   $(PYRUN) $$script --driver $(BENCH_DIR)/fuzz/$${layer}_driver || exit 1; \
 	 done
 
 # The head-to-head campaign: benchmarks/compete/integer_runner against GMP, Boost.Multiprecision and FLINT, each

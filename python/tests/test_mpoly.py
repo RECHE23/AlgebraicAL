@@ -99,6 +99,14 @@ class TestMpoly(unittest.TestCase):
             mpoly.groebner(circle, order="revlex")
         with self.assertRaises(ValueError):
             mpoly.groebner([{(1,): 2}], modulus=6)
+        # A composite modulus is refused even where every coefficient met is a unit, and by the GCD: modulo 6 it
+        # once answered 1 for 2 and 4.
+        with self.assertRaises(ValueError):
+            mpoly.groebner([{(1,): 1, (0,): 1}], modulus=6)
+        with self.assertRaises(ValueError):
+            mpoly.gcd({(0,): 2}, {(0,): 4}, modulus=6)
+        with self.assertRaises(ValueError):
+            mpoly.gcd({(1,): 2}, {(1,): 4}, modulus=6)
 
     def test_factor(self):
         x_plus_y, x_minus_y = {(1, 0): 1, (0, 1): 1}, {(1, 0): 1, (0, 1): -1}

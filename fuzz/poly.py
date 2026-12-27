@@ -21,8 +21,8 @@ Real roots are checked against SymPy's count and multiplicities (Poly.intervals)
 ball, on products of nearby linear factors (dyadic roots among them, some repeated) and on Mignotte's polynomials
 besides those to factor. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
 (computed here), and division has a reference written here that fails exactly on a leading coefficient that is not a
-unit. Without SymPy the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the
-seed, the case number and the operation line, then exits with status 1:
+unit. Without SymPy or python-flint the campaign says so and skips. The campaign is a pure function of --seed. A
+disagreement prints the seed, the case number and the operation line, then exits with status 1:
 
     python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
 """
@@ -46,6 +46,10 @@ try:
     from sympy.polys.orderings import monomial_key
 except ImportError:  # pragma: no cover
     sympy = None
+try:
+    import flint  # the oracle of the factorisation over GF(p)
+except ImportError:  # pragma: no cover
+    flint = None
 
 X = sympy.Symbol("x") if sympy is not None else None
 PRIMES = [2, 3, 5, 7, 13, 101, 65537, 2**61 - 1]
@@ -802,7 +806,6 @@ class MFactor:
 
     def field_expected(self):
         """The unit and the factors over GF(p), by python-flint, each made monic in the monomial order."""
-        import flint
         p, key = self.ring.modulus, monomial_key(self.order)
         ctx = flint.nmod_mpoly_ctx.get(tuple(f"y{i}" for i in range(self.n)), modulus=p)
         terms = {e: int(c) % p for e, c in self.poly.terms()}
@@ -1152,8 +1155,8 @@ def main():
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--batch", type=int, default=200)
     args = parser.parse_args()
-    if sympy is None:
-        print("fuzz/poly.py: SymPy is missing (pip install sympy into .venv): skipped")
+    if sympy is None or flint is None:  # checked here, not at the first GF(p) factorisation drawn
+        print("fuzz/poly.py: SymPy or python-flint is missing (pip install sympy python-flint into .venv): skipped")
         return 0
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)  # pseudo-remainders over Q reach thousands of digits

@@ -14,6 +14,7 @@
 #define ALGEBRAICAL_FIELD_FQ_HPP
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <span>
 #include <stdexcept>
@@ -32,6 +33,20 @@ namespace algebraical {
 
   namespace detail {
 
+    //! \brief The one coefficient 0: the modulus `x` below its leading 1, and zero, of `GF(2)`, which a moved-from
+    //!        field and element are (their storage taken, nothing allocated).
+    inline constexpr std::array<limb, 1> fq_zero_digit {0};
+
+    //! \brief A modulus or coefficients as stored, an empty (moved-from) one read as \ref fq_zero_digit.
+    //! \param[in] digits The storage. \return Its words.
+    [[nodiscard]] constexpr std::span<const limb> fq_digits(const std::vector<limb>& digits) noexcept
+    {
+      if (digits.empty()) {
+        return fq_zero_digit;
+      }
+      return digits;
+    }
+
     //! \brief A characteristic as a word. \param[in] p The characteristic. \return It.
     //! \throws std::domain_error when it is not a prime below 2^64.
     [[nodiscard]] constexpr limb fq_characteristic(const integer& p)
@@ -45,7 +60,8 @@ namespace algebraical {
 
   /*!
    * \brief A finite field `GF(p^k)`: its characteristic `p`, a prime below 2^64, and its modulus, a monic irreducible
-   *        polynomial of degree `k >= 1` over `GF(p)`. Equal when both are; the default is `GF(2)`, its modulus `x`.
+   *        polynomial of degree `k >= 1` over `GF(p)`. Equal when both are; the default is `GF(2)`, its modulus `x`,
+   *        and so is a field moved from (its modulus taken, without allocating: an empty one reads as `x`).
    */
   class fq_field
   {
@@ -53,6 +69,31 @@ namespace algebraical {
 
     //! \brief `GF(2)`.
     constexpr fq_field() = default;
+
+    //! \brief A copy. \param[in] other The field.
+    constexpr fq_field(const fq_field& other) = default;
+
+    //! \brief Takes `other`'s modulus, leaving it `GF(2)`, without allocating. \param[in,out] other The field.
+    constexpr fq_field(fq_field&& other) noexcept
+      : arithmetic_ {std::exchange(other.arithmetic_, detail::word_modulus {2})}
+        , modulus_ {std::exchange(other.modulus_, {})}
+    {}
+
+    //! \brief A copy. \param[in] other The field. \return This field.
+    constexpr fq_field& operator=(const fq_field& other) = default;
+
+    //! \brief Takes `other`'s modulus, leaving it `GF(2)` (as the move constructor does). \param[in,out] other The field.
+    //! \return This field.
+    constexpr fq_field& operator=(fq_field&& other) noexcept
+    {
+      if (this != &other) {
+        arithmetic_ = std::exchange(other.arithmetic_, detail::word_modulus {2});
+        modulus_    = std::exchange(other.modulus_, {});
+      }
+      return *this;
+    }
+
+    constexpr ~fq_field() = default;
 
     /*!
      * \brief `GF(p^k)`, its modulus the least monic irreducible polynomial of degree `k` (its coefficients below the
@@ -104,7 +145,7 @@ namespace algebraical {
     //! \brief The degree over `GF(p)`. \return `k`.
     [[nodiscard]] constexpr std::size_t degree() const noexcept
     {
-      return modulus_.size();
+      return modulus().size();
     }
 
     //! \brief The number of elements. \return `p^k`.
@@ -116,7 +157,7 @@ namespace algebraical {
     //! \brief The modulus below its leading 1, the constant first. \return Its `k` coefficients.
     [[nodiscard]] constexpr std::span<const limb> modulus() const noexcept
     {
-      return modulus_;
+      return detail::fq_digits(modulus_);
     }
 
     //! \brief The characteristic, ready for products. \return It.
@@ -129,13 +170,14 @@ namespace algebraical {
     [[nodiscard]] friend constexpr bool operator==(const fq_field& a,
                                                    const fq_field& b) noexcept
     {
-      return a.arithmetic_.value == b.arithmetic_.value && a.modulus_ == b.modulus_;
+      return a.arithmetic_.value == b.arithmetic_.value &&
+             std::ranges::equal(detail::fq_digits(a.modulus_), detail::fq_digits(b.modulus_));
     }
 
   private:
 
     detail::word_modulus arithmetic_ {2};                    //!< The characteristic, ready for products.
-    std::vector<limb>    modulus_    {std::vector<limb>(1)}; //!< The modulus below its leading 1.
+    std::vector<limb>    modulus_    {std::vector<limb>(1)}; //!< The modulus below its leading 1; empty (`x`) when moved from.
   };
 
   /*!
@@ -145,7 +187,8 @@ namespace algebraical {
    *        The ring operators and `/` on two elements of one field (two fields throw `std::domain_error`; division by
    *        zero throws `algebraical::division_by_zero`), `inverse`, `pow`, `frobenius` (`x^p`), `trace` and `norm`
    *        into `GF(p)` (as \ref zmod), and the text, a polynomial in `a`. Made from an integer (its image in `GF(p)`),
-   *        from coefficients, or from \ref generator. The default is zero in `GF(2)`.
+   *        from coefficients, or from \ref generator. The default is zero in `GF(2)`, and so is an element moved from
+   *        (its coefficients taken, without allocating: none read as zero).
    */
   class fq
   {
@@ -153,6 +196,31 @@ namespace algebraical {
 
     //! \brief Zero in `GF(2)`.
     constexpr fq() = default;
+
+    //! \brief A copy. \param[in] other The element.
+    constexpr fq(const fq& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero in `GF(2)`, without allocating. \param[in,out] other The element.
+    constexpr fq(fq&& other) noexcept
+      : field_ {std::move(other.field_)}
+        , coefficients_ {std::exchange(other.coefficients_, {})}
+    {}
+
+    //! \brief A copy. \param[in] other The element. \return This element.
+    constexpr fq& operator=(const fq& other) = default;
+
+    //! \brief Takes `other`'s value, leaving it zero in `GF(2)` (as the move constructor does).
+    //! \param[in,out] other The element. \return This element.
+    constexpr fq& operator=(fq&& other) noexcept
+    {
+      if (this != &other) {
+        field_        = std::move(other.field_);
+        coefficients_ = std::exchange(other.coefficients_, {});
+      }
+      return *this;
+    }
+
+    constexpr ~fq() = default;
 
     //! \brief The image of an integer, in `GF(p)`. \param[in] value The integer. \param[in] field The field.
     constexpr fq(const integer& value,
@@ -203,13 +271,13 @@ namespace algebraical {
     //! \brief The coefficients, low first, each in `[0, p)`. \return Them, `k` of them.
     [[nodiscard]] constexpr std::span<const limb> coefficients() const noexcept
     {
-      return coefficients_;
+      return detail::fq_digits(coefficients_);
     }
 
     //! \brief Whether the element is zero. \return Whether it is.
     [[nodiscard]] constexpr bool is_zero() const noexcept
     {
-      return std::ranges::all_of(coefficients_, [](limb c) { return c == 0; });
+      return std::ranges::all_of(coefficients(), [](limb c) { return c == 0; });
     }
 
     /*!
@@ -220,7 +288,7 @@ namespace algebraical {
      */
     [[nodiscard]] constexpr std::string to_string(unsigned base = 10) const
     {
-      return detail::ext_text(coefficients_, base);
+      return detail::ext_text(coefficients(), base);
     }
 
     //! \brief The element itself. \return A copy.
@@ -233,7 +301,7 @@ namespace algebraical {
     [[nodiscard]] constexpr fq operator-() const
     {
       fq out {integer {}, field_};
-      detail::ext_sub(out.coefficients_, coefficients_, field_.arithmetic());
+      detail::ext_sub(out.coefficients_, coefficients(), field_.arithmetic());
       return out;
     }
 
@@ -242,7 +310,8 @@ namespace algebraical {
     constexpr fq& operator+=(const fq& other)
     {
       same_field(other);
-      detail::ext_add(coefficients_, other.coefficients_, field_.arithmetic());
+      restore();
+      detail::ext_add(coefficients_, other.coefficients(), field_.arithmetic());
       return *this;
     }
 
@@ -251,7 +320,8 @@ namespace algebraical {
     constexpr fq& operator-=(const fq& other)
     {
       same_field(other);
-      detail::ext_sub(coefficients_, other.coefficients_, field_.arithmetic());
+      restore();
+      detail::ext_sub(coefficients_, other.coefficients(), field_.arithmetic());
       return *this;
     }
 
@@ -260,8 +330,9 @@ namespace algebraical {
     constexpr fq& operator*=(const fq& other)
     {
       same_field(other);
+      restore();
       std::vector<limb> scratch((2 * field_.degree()) - 1, 0);
-      detail::ext_mul(coefficients_, other.coefficients_, field_.modulus(), scratch, field_.arithmetic());
+      detail::ext_mul(coefficients_, other.coefficients(), field_.modulus(), scratch, field_.arithmetic());
       return *this;
     }
 
@@ -314,7 +385,10 @@ namespace algebraical {
 
     //! \brief Equality: the same field and coefficients. \param[in] a,b The operands. \return Whether `a == b`.
     [[nodiscard]] friend constexpr bool operator==(const fq& a,
-                                                   const fq& b) noexcept = default;
+                                                   const fq& b) noexcept
+    {
+      return a.field_ == b.field_ && std::ranges::equal(detail::fq_digits(a.coefficients_), detail::fq_digits(b.coefficients_));
+    }
 
     /*!
      * \brief The inverse, by the extended Euclidean algorithm over `GF(p)`.
@@ -325,7 +399,7 @@ namespace algebraical {
     [[nodiscard]] friend constexpr fq inverse(const fq& x)
     {
       fq out {x};
-      out.coefficients_ = detail::ext_inverse(x.coefficients_, x.field_.modulus(), x.field_.arithmetic());
+      out.coefficients_ = detail::ext_inverse(x.coefficients(), x.field_.modulus(), x.field_.arithmetic());
       return out;
     }
 
@@ -340,6 +414,7 @@ namespace algebraical {
                                           const integer& e)
     {
       fq out {x};
+      out.restore();
       detail::ext_power(out.coefficients_, e, x.field_.modulus(), x.field_.arithmetic());
       return out;
     }
@@ -354,18 +429,26 @@ namespace algebraical {
     //! \brief The trace into `GF(p)`, `x + x^p + … + x^(p^(k − 1))`. \param[in] x The element. \return The trace.
     [[nodiscard]] friend constexpr zmod trace(const fq& x)
     {
-      return zmod {integer {detail::ext_trace_or_norm(x.coefficients_, x.field_.modulus(), x.field_.arithmetic(), false)},
+      return zmod {integer {detail::ext_trace_or_norm(x.coefficients(), x.field_.modulus(), x.field_.arithmetic(), false)},
                    x.field_.characteristic()};
     }
 
     //! \brief The norm into `GF(p)`, `x · x^p ⋯ x^(p^(k − 1))`. \param[in] x The element. \return The norm.
     [[nodiscard]] friend constexpr zmod norm(const fq& x)
     {
-      return zmod {integer {detail::ext_trace_or_norm(x.coefficients_, x.field_.modulus(), x.field_.arithmetic(), true)},
+      return zmod {integer {detail::ext_trace_or_norm(x.coefficients(), x.field_.modulus(), x.field_.arithmetic(), true)},
                    x.field_.characteristic()};
     }
 
   private:
+
+    //! \brief Gives a moved-from element its one coefficient back, zero, before it is written.
+    constexpr void restore()
+    {
+      if (coefficients_.empty()) {
+        coefficients_.assign(1, 0);
+      }
+    }
 
     //! \brief Throws unless `other` is of this field. \param[in] other The other operand.
     //! \throws std::domain_error when the fields differ.
@@ -377,7 +460,7 @@ namespace algebraical {
     }
 
     fq_field          field_;                               //!< The field.
-    std::vector<limb> coefficients_ {std::vector<limb>(1)}; //!< The coefficients, low first, each in `[0, p)`.
+    std::vector<limb> coefficients_ {std::vector<limb>(1)}; //!< The coefficients, low first, each in `[0, p)`; none when moved from.
   };
 
   //! \brief A finite field chosen at run time, its context the field.

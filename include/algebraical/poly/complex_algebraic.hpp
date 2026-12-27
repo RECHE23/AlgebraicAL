@@ -333,7 +333,8 @@ namespace algebraical {
       if (!is_rational()) {
         throw std::domain_error {"complex_algebraic: not rational"};
       }
-      return rational {-minimal_.coefficient(0), minimal_.coefficient(1)};
+      const polynomial<integer> m {minimal_polynomial()}; // a moved-from number's is `x`
+      return rational {-m.coefficient(0), m.coefficient(1)};
     }
 
     /*!

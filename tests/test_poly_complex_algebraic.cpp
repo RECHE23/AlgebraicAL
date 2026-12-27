@@ -133,4 +133,17 @@ TEST(poly_complex_algebraic_moved)
   complex_algebraic copy {w};
   copy = w;
   EXPECT(copy == w);
+  // Every public operation on a moved-from number, as on zero (to_rational once divided 0 by 0).
+  complex_algebraic       zero  {complex_algebraic::i()};
+  const complex_algebraic taken {std::move(zero)};
+  // NOLINTBEGIN(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
+  EXPECT(zero.is_rational() && zero.is_real() && zero.to_rational() == rational {} && zero.index() == 0);
+  EXPECT(zero.to_real() == real_algebraic {} && zero.real() == real_algebraic {} && zero.imaginary() == real_algebraic {});
+  EXPECT(zero.to_string() == "0" && zero.to_ball(64).contains(algebraical::real::bigfloat {}, algebraical::real::bigfloat {}));
+  EXPECT(-zero == complex_algebraic {} && conj(zero) == complex_algebraic {} && zero + taken == taken);
+  EXPECT(taken - zero == taken && (zero * taken) == complex_algebraic {} && zero / taken == complex_algebraic {});
+  EXPECT(pow(zero, 3) == complex_algebraic {} && pow(zero, 0) == complex_algebraic {1});
+  EXPECT_THROWS(static_cast<void>(zero.reciprocal()), algebraical::division_by_zero);
+  EXPECT_THROWS(static_cast<void>(taken / zero), algebraical::division_by_zero);
+  // NOLINTEND(bugprone-use-after-move, hicpp-invalid-access-moved, clang-analyzer-cplusplus.Move)
 }

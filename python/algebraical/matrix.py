@@ -34,7 +34,7 @@ Rows = Iterable[Iterable[Entry]]
 Matrix = list[list[Any]]  # list[list[int]] over the integers and the residues, list[list[Fraction]] over the rationals
 
 __all__ = ["mul", "det", "rank", "rref", "kernel", "inverse", "solve", "charpoly", "hermite", "hermite_with_transform", "smith",
-           "lll", "lll_with_transform"]
+           "lll", "lll_with_transform", "lll_floating", "lll_floating_with_transform"]
 
 _INTEGERS, _RATIONALS, _RESIDUES = 0, 1, 2
 

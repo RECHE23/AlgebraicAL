@@ -24,6 +24,7 @@ import random
 import struct
 import subprocess
 import sys
+import zlib
 from fractions import Fraction
 
 try:
@@ -747,7 +748,7 @@ def check_ball(expected, got):
     if R < 0:
         return False
     m, r = exact_value(x[0]), exact_value(x[1])
-    rng = random.Random(hash(got) & 0xFFFF)
+    rng = random.Random(zlib.crc32(repr(got).encode()))  # not hash(): a str's changes with PYTHONHASHSEED
     def points(c, s):
         return [c - s, c, c + s] + ([c + s * Fraction(rng.randint(-2 ** 20, 2 ** 20), 2 ** 20)] if s else []) + \
             (log_gamma_minimum(c - s, c + s) if f == "lgamma" and s else [])

@@ -1516,7 +1516,8 @@ namespace algebraical {
    * \param[in] stop A flag that stops the computation, polled at each prime, evaluation point and remainder step;
    *            none by default.
    * \return The GCD.
-   * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
+   * \throws std::domain_error when they differ, or over `Z/nZ` when `n` is neither prime nor 1 (a composite modulus
+   *         once gave a GCD that was no common divisor: 1 for 2 and 4 modulo 6).
    * \throws algebraical::stopped when `stop` is set.
    */
   template <class R>
@@ -1578,7 +1579,11 @@ namespace algebraical {
     }
     else {
       if constexpr (std::same_as<R, zmod>) {
-        if (!a.is_zero() && !b.is_zero() && detail::word_field(a.context()) && ntheory::is_prime(a.context())) {
+        const integer& n {a.context()};
+        if (n != integer {1} && !ntheory::is_prime(n)) {
+          throw std::domain_error {"mpolynomial: the GCD needs a prime modulus"};
+        }
+        if (!a.is_zero() && !b.is_zero() && detail::word_field(n)) { // nonzero: n is prime, every polynomial zero mod 1
           return detail::prime_field_gcd(a, b, detail::field_gcd_tries, stop);
         }
       }

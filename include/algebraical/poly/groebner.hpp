@@ -27,6 +27,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -34,6 +35,7 @@
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
 #include "../ntheory/multimodular.hpp"
+#include "../ntheory/primes.hpp"
 #include "../rational/value.hpp"
 #include "f4.hpp"
 #include "fglm.hpp"
@@ -812,7 +814,8 @@ namespace algebraical {
    *        \ref algebraical::detail::fglm::dimension_bound "fglm::dimension_bound".
    * \param[in] generators The polynomials, of the same field, variables and order.
    * \return The basis.
-   * \throws std::domain_error when they differ, or over `Z/nZ` when the modulus meets a zero divisor.
+   * \throws std::domain_error when they differ, or over `Z/nZ` when `n` is neither prime nor 1 (no field: a basis
+   *         over it is another notion).
    * \throws std::overflow_error when a product's exponent would pass `2^63 - 1`.
    */
   template <class R>
@@ -827,6 +830,10 @@ namespace algebraical {
     }
     const monomial_order order {generators.front().order()};
     if constexpr (std::same_as<R, zmod>) {
+      const integer& n {generators.front().context()};
+      if (n != integer {1} && !ntheory::is_prime(n)) {
+        throw std::domain_error {"mpolynomial: a Gröbner basis needs a prime modulus"};
+      }
       if (detail::f4::word_prime(generators.front().context())) {
         if (order != monomial_order::lex) {
           return detail::f4::basis(generators);

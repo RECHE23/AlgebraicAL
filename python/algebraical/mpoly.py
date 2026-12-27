@@ -111,8 +111,8 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     for a prime below 2**62).
 
     Raises:
-        ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime and a
-            coefficient met is not a unit.
+        ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is neither prime
+            nor 1.
     """
     ring = _Ring((a, b), modulus)
     return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
@@ -168,7 +168,7 @@ def groebner(polynomials: Sequence[Mapping[tuple[int, ...], Coefficient]], order
 
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, the order is unknown, or the modulus
-            is not prime and a leading coefficient met is not a unit.
+            is neither prime nor 1.
     """
     ring, code = _field(polynomials, modulus, order)
     return [ring.polynomial(p) for p in _algebraical.mpoly_groebner(ring.kind, ring.modulus, ring.variables, code,

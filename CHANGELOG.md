@@ -7,6 +7,31 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Fixed
+
+- **The multivariate GCD modulo a composite gave wrong answers, silently**: 1 for 2 and 4 modulo 6, `x` for `2x` and
+  `4x`, where the univariate GCD refuses. `gcd` and `groebner_basis` over `Z/nZ` now throw `std::domain_error`
+  (Python: `ValueError`) unless `n` is prime or 1, as `factor` did: they need a field, and a zero divisor hidden in a
+  content escapes any check made coefficient by coefficient.
+- **A moved-from `fq_field` or `fq` wrote past its storage**: the implicit moves left them empty, and `fq{v, field}`
+  or `fq::generator(field)` then wrote a coefficient that did not exist. Their moves now leave `GF(2)` and its zero,
+  without allocating (`noexcept`), which every operation reads as such.
+- **A moved-from `complex_algebraic` threw on `to_rational()`** (audit A-22), and so on `z + 1` and the like: it read
+  its emptied polynomial as `0/0`. It reads it as `x` now, as its other operations did; each is tested on one.
+- **`ComplexAlgebraic` equality** (A-23): against NaN or an infinity (a `float`, `Decimal`, `BigFloat` or a `complex`
+  part) it raised `ValueError` or `OverflowError`; it is now `False`. A `BigFloat` compares exactly, as with
+  `RealAlgebraic`, so `==` is transitive across the three.
+- **`ComplexAlgebraic.from_index` accepted a reducible polynomial** (A-24): `x^2 - 1` gave a number that printed `-1`
+  and was unequal to `-1`. The polynomial is factored first, and a reducible one raises `ValueError`.
+- `mpolynomial::to_string` puts a coefficient that is a sum, of an extension field, in parentheses before its
+  monomial (`(a + 1)*x1`, was `a + 1*x1`), as `polynomial` did.
+- The fuzz campaigns: `fuzz/real.py` drew its points from `hash()` of a string, which `PYTHONHASHSEED` changes, so a
+  seed did not replay its run (now a CRC); `fuzz/poly.py` checks for python-flint at the start and skips with a
+  message without it (A-31), where it stopped on `ImportError` at the first factorisation over GF(p) it drew.
+- `algebraical.matrix.__all__` lists `lll_floating` and `lll_floating_with_transform`; `release.yml` reads by default
+  (`permissions: contents: read`), its publishing jobs asking for more; `CITATION.cff` describes the library as it is;
+  `make bench-compare`, which had no script to run and always failed, is gone.
+
 ### Changed
 
 - **SciForge v2026.12.0** (was v2026.10.7) in CI and the CMake fetch: its gates and release run nothing under
