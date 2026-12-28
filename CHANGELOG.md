@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.22 — 2026-12-28
+
 ### Fixed
 
 - **Ctrl-C stops the Gröbner bases and normal forms** (audit A-15): `groebner_basis`, `normal_form` and each engine
