@@ -292,11 +292,19 @@ TEST(poly_multivariate_factor_prime_fields)
     EXPECT_EQ(shape((x * x + one + one) * (x + one)), (sizes {1, 1, 2, 1}));
   }
   {
-    // Over GF(2) no point serves (x² + (y² + y)x + y² + y + 1 is (x + 1)² at y = 0 and y = 1): Kronecker's
-    // substitution, its factors recombined; and an irreducible one so.
+    // Over GF(2) no point serves in x (x² + (y² + y)x + y² + y + 1 is (x + 1)² at y = 0 and y = 1), nor in y, where
+    // the product is not separable (x + 1 divides it and its derivative): Kronecker's substitution, its factors
+    // recombined.
     const auto [x, y, z, one] {three(2)};
     EXPECT_EQ(shape((x + y * y + y + one) * (x + one)), (sizes {1, 1, 2, 1}));
-    EXPECT_EQ(shape(x * x + (y * y + y) * x + one), (sizes {3, 1}));
+    // x² + (y² + y)x + 1: none in x either, but one in y (at x = 1, y² + y): no Kronecker substitution.
+    const Z only_y {x * x + (y * y + y) * x + one};
+    EXPECT(mf::field_point(only_y, 0, 0, nullptr).factors.empty() && !mf::field_point(only_y, 1, 0, nullptr).factors.empty());
+    EXPECT_EQ(shape(only_y), (sizes {3, 1}));
+    // The audit's x² + x·y^N + x·y + 1, N = 160: Kronecker's substitution would factor degree 483; in y, each of the
+    // two points taken once (2.2 s before, drawing 64 points per round over 16 rounds).
+    const Z wide {(x * x) + (x * pow(y, 160)) + (x * y) + one};
+    EXPECT_EQ(shape(wide).size(), std::size_t {2});
   }
   {
     // A point forced: x² − y at y = 2 over GF(7) splits as (x − 3)(x + 3), so that Wang's lifting fails, and the
@@ -341,7 +349,21 @@ TEST(poly_multivariate_factor_prime_fields)
     EXPECT(shape(cubic * (x + y + one)) == (std::vector<std::size_t> {1, 1, 6, 1}));
   }
   {
-    // The Kronecker substitution's degree overflows a word.
+    // The same over GF(11), in three variables: 121 points, more than the 64 drawn, so random ones, and the rounds.
+    const auto [x, y, z, one] {three(11)};
+    const Z    cubic {(pow(x, 3) * pow(y, 3)) + pow(x, 3) + pow(y, 3) + one + one};
+    EXPECT(!mf::point_space(cubic).has_value());
+    EXPECT(shape(cubic) == (std::vector<std::size_t> {6, 1}));
+    EXPECT(shape(cubic * (x + y + one)) == (std::vector<std::size_t> {1, 1, 6, 1}));
+    EXPECT(shape(((x * x) - y) * (x + z)) == (std::vector<std::size_t> {1, 1, 2, 1}));
+    // x² − y − z − 1, irreducible, splits at the three points of round 0, not at those of round 1: lifted there.
+    const Z                    split  {(x * x) - y - z - one};
+    const mf::field_evaluation first  {mf::field_point(split, 0, 0, nullptr)};
+    const mf::field_lifting    lifted {mf::field_lift(split, 0, first, nullptr)};
+    EXPECT(first.factors.size() == 2 && lifted.best.factors.size() == 1 && lifted.lifted.has_value());
+  }
+  {
+    // The Kronecker substitution's degree overflows a word; passes the bound, 2^20 (1024 · 1025).
     const integer m    {2};
     const Z       huge {Z::from_terms(2, {{.exponents = {std::uint64_t {1} << 33U, 0}, .coefficient = zmod {integer {1}, m}},
                                         {.exponents = {0, std::uint64_t {1} << 33U}, .coefficient = zmod {integer {1}, m}}},
@@ -349,6 +371,10 @@ TEST(poly_multivariate_factor_prime_fields)
     EXPECT(!mf::kronecker_weights(huge).has_value());
     std::vector<Z> out;
     EXPECT_THROWS(mf::field_kronecker(huge, out, nullptr), std::length_error);
+    const Z        past {Z::from_terms(2, {{.exponents = {1023, 0}, .coefficient = zmod {integer {1}, m}},
+                                         {.exponents = {0, 1024}, .coefficient = zmod {integer {1}, m}}},
+                                       m)};
+    EXPECT(!mf::kronecker_weights(past).has_value());
   }
   {
     // A composite modulus, zero, the stop flag.

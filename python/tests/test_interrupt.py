@@ -82,6 +82,16 @@ class TestInterrupt(unittest.TestCase):
         x, y = mpoly.mul(g, a), mpoly.mul(g, b)
         self.interrupted(lambda: mpoly.gcd(x, y))
 
+    def test_small_field_factor(self):
+        # Over GF(2), x^2 + x·y^1000 + x·y + 1: no point in x, two in y, whose images split into dozens of factors;
+        # and a univariate factorisation over GF(2) of degree 1000 (15 s).
+        self.interrupted(lambda: mpoly.factor({(2, 0): 1, (1, 1000): 1, (1, 1): 1, (0, 0): 1}, 2))
+        self.interrupted(lambda: poly.factor([1] + [0] * 999 + [1, 1], modulus=2))
+
+    def test_integer_mpoly_factor(self):
+        # x^2 - y^10000 over Z: the lifting in y, dense; the proven bound's prime (20 000 bits) only if the first fails.
+        self.interrupted(lambda: mpoly.factor({(2, 0): 1, (0, 10000): -1}))
+
     def test_mpoly_groebner(self):
         # Cyclic-7 over Q in grevlex (F4's images and their proof), cyclic-8 modulo 32003 (F4 alone), Katsura-7 over Q
         # in lex (the probe, the graded basis, FGLM's images and their proof): seconds each.

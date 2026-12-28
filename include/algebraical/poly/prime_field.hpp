@@ -73,7 +73,7 @@ namespace algebraical {
   }
 
   /*!
-   * \brief The factorisation into irreducibles over `gf<P>`, as \ref factor(const polynomial<zmod>&) gives it modulo
+   * \brief The factorisation into irreducibles over `gf<P>`, as \ref factor(const polynomial<zmod>&, stop_flag) gives it modulo
    *        `P`.
    * \param[in] p The polynomial.
    * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by

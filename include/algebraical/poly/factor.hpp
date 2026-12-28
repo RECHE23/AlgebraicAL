@@ -436,9 +436,12 @@ namespace algebraical {
      *        what is left once `2d` passes its degree is irreducible. The powers `x^(p^d)` are taken modulo the
      *        whole `f`, by its Frobenius table, which serves for every divisor of it.
      * \param[in] f The polynomial, monic, square-free, of degree at least 1, modulo a prime.
+     * \param[in] stop A flag that stops it, polled at each degree; none by default.
      * \return The products of the factors of each degree present, by increasing degree.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<degree_part> distinct_degree(const polynomial<zmod>& f)
+    [[nodiscard]] constexpr std::vector<degree_part> distinct_degree(const polynomial<zmod>& f,
+                                                                     stop_flag               stop = nullptr)
     {
       std::vector<degree_part> out;
       const reducer            r     {make_reducer(f)};
@@ -448,6 +451,7 @@ namespace algebraical {
       polynomial<zmod>         rest  {f};
       std::int64_t             d     {0};
       while (2 * (d + 1) <= rest.degree()) {
+        algebraical::detail::throw_if_stopped(stop);
         ++d;
         h = frobenius(h, table);
         polynomial<zmod> g {gcd(rest, h - x)};
@@ -489,10 +493,13 @@ namespace algebraical {
      * \param[in] f The polynomial, monic, the product of distinct irreducibles of degree `d`, modulo a prime.
      * \param[in] d The degree of its factors.
      * \param[out] out Receives the irreducible factors, monic.
+     * \param[in] stop A flag that stops it, polled at each split tried; none by default.
+     * \throws algebraical::stopped when `stop` is set.
      */
     constexpr void equal_degree(const polynomial<zmod>&        f,
                                 std::int64_t                   d,
-                                std::vector<polynomial<zmod>>& out)
+                                std::vector<polynomial<zmod>>& out,
+                                stop_flag                      stop = nullptr)
     {
       const integer&                p       {f.context()};
       const bool                    two     {p == 2};
@@ -503,6 +510,7 @@ namespace algebraical {
       splitmix64                    random  {0x9E3779B97F4A7C15ULL};
       std::vector<polynomial<zmod>> pending {f};
       while (!pending.empty()) {
+        algebraical::detail::throw_if_stopped(stop);
         polynomial<zmod> u {std::move(pending.back())};
         pending.pop_back();
         if (u.degree() == d) {
@@ -535,12 +543,14 @@ namespace algebraical {
     }
 
     //! \brief The irreducible factors over `GF(p)` of a monic square-free polynomial. \param[in] f The polynomial,
-    //! monic, square-free, of degree at least 1, modulo a prime. \return Its monic irreducible factors.
-    [[nodiscard]] constexpr std::vector<polynomial<zmod>> factor_square_free_modular(const polynomial<zmod>& f)
+    //! monic, square-free, of degree at least 1, modulo a prime. \param[in] stop A flag that stops it; none by
+    //! default. \return Its monic irreducible factors. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr std::vector<polynomial<zmod>> factor_square_free_modular(const polynomial<zmod>& f,
+                                                                                     stop_flag               stop = nullptr)
     {
       std::vector<polynomial<zmod>> out;
-      for (const degree_part& part : distinct_degree(f)) {
-        equal_degree(part.product, part.degree, out);
+      for (const degree_part& part : distinct_degree(f, stop)) {
+        equal_degree(part.product, part.degree, out, stop);
       }
       return out;
     }
@@ -1054,16 +1064,19 @@ namespace algebraical {
    * \brief The factorisation into irreducibles over `GF(p)`: square-free decomposition, distinct-degree
    *        factorisation, then Cantor and Zassenhaus's equal-degree splitting.
    * \param[in] p The polynomial, modulo a prime.
+   * \param[in] stop A flag that stops the factorisation, polled at each degree of the distinct-degree factorisation
+   *            and each split tried; none by default.
    * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by
    *         degree, then by coefficients from the leading one down; the unit zero and no factor for zero.
-   * \throws std::domain_error when the modulus is not prime.
+   * \throws std::domain_error when the modulus is not prime. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial_factorization<zmod> factor(const polynomial<zmod>& p)
+  [[nodiscard]] constexpr polynomial_factorization<zmod> factor(const polynomial<zmod>& p,
+                                                                stop_flag               stop = nullptr)
   {
     const polynomial_factorization<zmod> square_free {square_free_decomposition(p)};
     polynomial_factorization<zmod>       out         {.unit = square_free.unit, .factors = {}};
     for (const polynomial_factor<zmod>& part : square_free.factors) {
-      for (polynomial<zmod>& irreducible : detail::factor_square_free_modular(part.factor)) {
+      for (polynomial<zmod>& irreducible : detail::factor_square_free_modular(part.factor, stop)) {
         out.factors.push_back({.factor = std::move(irreducible), .multiplicity = part.multiplicity});
       }
     }

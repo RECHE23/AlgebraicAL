@@ -23,6 +23,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   dimension 2028 modulo 32003 takes 10.6 s and 125 MB, where Buchberger's algorithm passed 4 GB in 88 s. Over Q, one
   image modulo a prime tells first whether the ideal is zero-dimensional within the bound, so a positive dimension no
   longer costs a proven graded basis dropped.
+- **Factorisation over a small field used Kronecker's substitution too soon, deaf to Ctrl-C** (A-29): when no point
+  served in the main variable (frequent over GF(2)), it factored a univariate polynomial of degree `Π (deg + 1)`. The
+  other variables, in which the polynomial stays separable, are tried first; the substitution now stops at degree
+  `2^20` with `std::length_error`. When the field has no more points than the 64 drawn, each is taken once, in order,
+  with no further rounds: `x² + x·y^N + x·y + 1` over GF(2) at N = 160, 2.2 s before, takes 0.065 s, and 0.72 s at
+  N = 500. The univariate `factor` over GF(p) takes a `stop_flag` (each degree of the distinct-degree factorisation,
+  each split), and `poly.factor` with a modulus stops at Ctrl-C.
+- **`mpoly.factor` over Z sought a prime of thousands of bits** (A-16): the proven bound holds `2^(Σ degrees)`, and
+  `x² − y^N` needed a prime of `2N` bits found by one uninterruptible `next_prime`. Wang's lifting runs first modulo a
+  prime of 64 bits, certified by the product of its factors; the bound serves only after, and the search for its prime
+  polls the stop flag at each candidate. `x² − y^1000`: 11.2 s before, 1.46 s.
 - The README's state of the `poly` layer names the complex algebraic numbers and the factorisation in several
   variables (A-26).
 

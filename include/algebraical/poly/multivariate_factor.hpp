@@ -753,17 +753,26 @@ namespace algebraical {
 
     /*!
      * \brief The smallest prime above a bound that does not divide a given integer.
-     * \param[in] bound The bound. \param[in] avoid The integer, nonzero. \return The prime.
+     * \param[in] bound The bound, nonnegative. \param[in] avoid The integer, nonzero. \param[in] stop Polled at each
+     *            candidate (past thousands of bits each primality test is long). \return The prime.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr integer prime_above(const integer& bound,
-                                                const integer& avoid)
+                                                const integer& avoid,
+                                                stop_flag      stop = nullptr)
     {
-      integer prime {ntheory::next_prime(bound)};
-      while ((avoid % prime).is_zero()) {
-        prime = ntheory::next_prime(prime);
+      integer prime {bound + integer {1}};
+      throw_if_stopped(stop);
+      while (!ntheory::is_prime(prime) || (avoid % prime).is_zero()) {
+        throw_if_stopped(stop);
+        prime += integer {1};
       }
       return prime;
     }
+
+    //! \brief The bits of the prime tried first by \ref factor_lifted, whose Wang's lifting the product of its factors
+    //!        certifies; the proven bound (thousands of bits for high degrees) serves only after.
+    inline constexpr std::size_t first_prime_bits {64};
 
     /*!
      * \brief Zassenhaus's recombination of factors lifted as power series in the shifted variables: their subsets by
@@ -829,6 +838,52 @@ namespace algebraical {
     }
 
     /*!
+     * \brief Wang's lifting modulo a prime, kept when its factors, read over the integers, multiply back to `f`: with
+     *        the leading coefficients precomputed, else with `lc` imposed on every factor. The product certifies them
+     *        whatever the prime: `r` factors of `f`, each of positive degree in `x_v` (`lc` does not vanish at the
+     *        point), whose images make up the `r` irreducible factors of the image, so each is irreducible.
+     * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The main variable.
+     * \param[in] chosen The point, its image factored into at least two. \param[in] leads The factorisation of
+     *            `lc`. \param[in] prime The prime, dividing neither the image's `lc` nor its discriminant.
+     * \param[out] out The factors, appended when kept. \param[in] stop Polled at each degree.
+     * \return Whether they were kept.
+     */
+    [[nodiscard]] constexpr bool lifted_at(const mpolynomial<integer>&               f,
+                                           std::size_t                               v,
+                                           const evaluation&                         chosen,
+                                           const mpolynomial_factorization<integer>& leads,
+                                           const integer&                            prime,
+                                           std::vector<mpolynomial<integer>>&        out,
+                                           stop_flag                                 stop)
+    {
+      std::vector<zmod> point;
+      point.reserve(chosen.point.size());
+      for (const integer& a : chosen.point) {
+        point.emplace_back(a, prime);
+      }
+      const auto accept = [&](const lifting& in) {
+                            const std::optional<std::vector<zpoly>> lifted {wang(in, v, point, stop)};
+                            if (!lifted) {
+                              return false;
+                            }
+                            std::vector<mpolynomial<integer>> found;
+                            mpolynomial<integer>              product {mpolynomial<integer>::constant(integer {1}, f.variables(), f.order())};
+                            for (const zpoly& g : *lifted) {
+                              const mpolynomial<integer> multiple {symmetric(g)};
+                              found.push_back(gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, default_gcd_strategy))));
+                              product = product * found.back();
+                            }
+                            if (product != f) {
+                              return false;
+                            }
+                            out.insert(out.end(), found.begin(), found.end());
+                            return true;
+                          };
+      const std::optional<lifting> precomputed {wang_lifting(f, chosen, leads, prime)};
+      return (precomputed && accept(*precomputed)) || accept(common_lifting(f, v, chosen, prime, point));
+    }
+
+    /*!
      * \brief The irreducible factors of a square-free polynomial primitive in `x_v` given a point and a prime: by
      *        Wang's lifting, kept when the factors it gives multiply to `f`; else by the lifting as power series
      *        and the recombination (see the file's description).
@@ -846,6 +901,9 @@ namespace algebraical {
                              std::vector<mpolynomial<integer>>&        out,
                              stop_flag                                 stop)
     {
+      if (lifted_at(f, v, chosen, leads, prime, out, stop)) {
+        return;
+      }
       std::vector<zmod> point;
       std::vector<zmod> back;
       for (const integer& a : chosen.point) {
@@ -855,31 +913,6 @@ namespace algebraical {
       const auto primitive_part = [v](const mpolynomial<integer>& multiple) {
                                     return gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, default_gcd_strategy)));
                                   };
-      const auto primitive = [&primitive_part](const zpoly& candidate) {
-                               return primitive_part(symmetric(candidate));
-                             };
-      // Wang's lifting, kept when its factors, read over the integers, multiply back to f.
-      const auto accept = [&](const lifting& in) {
-                            const std::optional<std::vector<zpoly>> lifted {wang(in, v, point, stop)};
-                            if (!lifted) {
-                              return false;
-                            }
-                            std::vector<mpolynomial<integer>> found;
-                            mpolynomial<integer>              product {mpolynomial<integer>::constant(integer {1}, f.variables(), f.order())};
-                            for (const zpoly& g : *lifted) {
-                              found.push_back(primitive(g));
-                              product = product * found.back();
-                            }
-                            if (product != f) {
-                              return false;
-                            }
-                            out.insert(out.end(), found.begin(), found.end());
-                            return true;
-                          };
-      const std::optional<lifting> precomputed {wang_lifting(f, chosen, leads, prime)};
-      if ((precomputed && accept(*precomputed)) || accept(common_lifting(f, v, chosen, prime, point))) {
-        return;
-      }
       const mpolynomial<integer> lead   {leading_in(f, v)};
       const std::uint64_t        d      {other_degree(lead, v) + other_degree(f, v)};
       const zpoly                F      {shifted<zmod>(reduced(f, prime), point, v)};
@@ -912,16 +945,19 @@ namespace algebraical {
         out.push_back(f);
         return;
       }
-      // A factor h of lc(f)·f has |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure); P above twice that, and
-      // dividing neither lc nor disc of the image, so that the images stay coprime.
+      // First Wang's lifting modulo a prime of 64 bits dividing neither lc nor disc of the image (so that the images
+      // stay coprime), certified by the product. Then the proven bound: a factor h of lc(f)·f has
+      // |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure), P above twice that (x² − y^4000: 8000 bits).
+      const integer avoid {chosen.image.leading() * chosen.discriminant};
+      if (lifted_at(f, v, chosen, leads, prime_above(integer {1} << first_prime_bits, avoid, stop), out, stop)) {
+        return;
+      }
       const mpolynomial<integer> lead {leading_in(f, v)};
       std::uint64_t              bits {0};
       for (std::size_t w {0}; w < f.variables(); ++w) {
         bits += static_cast<std::uint64_t>(lead.degree(w) + f.degree(w));
       }
-      factor_at(f, v, chosen, leads,
-                prime_above((norm1(lead) * norm1(f)) << (bits + 1), chosen.image.leading() * chosen.discriminant), out,
-                stop);
+      factor_at(f, v, chosen, leads, prime_above((norm1(lead) * norm1(f)) << (bits + 1), avoid, stop), out, stop);
     }
 
     /*!
@@ -1040,6 +1076,13 @@ namespace algebraical {
     //! \brief How many points are drawn over a prime field before the Kronecker substitution takes over.
     inline constexpr std::size_t field_attempts {64};
 
+    /*!
+     * \brief The largest degree, plus one, of the Kronecker substitution: `Π (deg_w f + 1)` coefficients held densely,
+     *        about 100 MB of residues, and a univariate factorisation of that degree. Past it the factorisation
+     *        throws `std::length_error`.
+     */
+    inline constexpr std::uint64_t kronecker_bound {std::uint64_t {1} << 20U};
+
     //! \brief The rounds of \ref point_count points more that \ref field_factor_at draws, looking for an image with
     //!        fewer factors, before the power series: a small field's images split further than the polynomial.
     inline constexpr std::uint64_t field_rounds {16};
@@ -1080,10 +1123,25 @@ namespace algebraical {
     };
 
     /*!
+     * \brief The number of points of the other variables, `p^(n − 1)`, when at most \ref field_attempts.
+     * \param[in] f The polynomial, modulo a prime. \return It, or nothing when larger.
+     */
+    [[nodiscard]] constexpr std::optional<std::uint64_t> point_space(const zpoly& f)
+    {
+      const integer count {pow(f.context(), static_cast<std::uint64_t>(f.variables() - 1))};
+      if (count > integer {field_attempts}) {
+        return std::nullopt;
+      }
+      return count.to<std::uint64_t>();
+    }
+
+    /*!
      * \brief The point over a prime field: the origin first, then random values; one serves when the leading
      *        coefficient in `x_v` does not vanish there and the image is square-free. Of \ref point_count such
      *        points the one with the fewest factors is kept, at once when it is irreducible; none after \ref
-     *        field_attempts draws without one (the field too small for the degrees).
+     *        field_attempts draws without one (the field too small for the degrees). When there are no more points
+     *        than draws (\ref point_space), each is taken once, in order, whatever the round: over GF(2) in two
+     *        variables there are two, and each image may be of high degree.
      * \param[in] f The polynomial, square-free and separable in `x_v`. \param[in] v The main variable.
      * \param[in] round The round: the origin first in round 0, the random values seeded by it.
      * \param[in] stop Polled at each point. \return The point and its image's factors.
@@ -1093,30 +1151,42 @@ namespace algebraical {
                                                          std::uint64_t round,
                                                          stop_flag     stop)
     {
-      const zpoly      lead  {leading_in(f, v)};
-      const zmod       zero  {f.zero()};
-      field_evaluation best  {.point = {}, .factors = {}};
-      std::size_t      found {0};
-      std::uint64_t    state {round};
-      for (std::size_t attempt {0}; found < point_count && attempt < field_attempts; ++attempt) {
+      const zpoly                        lead  {leading_in(f, v)};
+      const zmod                         zero  {f.zero()};
+      field_evaluation                   best  {.point = {}, .factors = {}};
+      std::size_t                        found {0};
+      std::uint64_t                      state {round};
+      const std::optional<std::uint64_t> all   {point_space(f)};
+      const std::uint64_t                p     {all.has_value() ? f.context().to<std::uint64_t>() : 0}; // a word then
+      for (std::uint64_t attempt {0}; found < point_count && attempt < all.value_or(field_attempts); ++attempt) {
         throw_if_stopped(stop);
         std::vector<zmod> point (f.variables(), zero);
-        zpoly             image {f};
+        std::uint64_t     digits {attempt};
         for (std::size_t w {0}; w < f.variables(); ++w) {
           if (w != v) {
-            point[w] = zmod {integer {attempt == 0 && round == 0 ? 0 : next_random(state)}, f.context()};
-            image    = image.substitute(w, point[w]);
+            std::uint64_t value {attempt == 0 && round == 0 ? 0 : next_random(state)};
+            if (all.has_value()) {
+              value   = digits % p;
+              digits /= p;
+            }
+            point[w] = zmod {integer {value}, f.context()};
           }
         }
         if (lead(point).is_zero()) {
           continue;
+        }
+        zpoly image {f};
+        for (std::size_t w {0}; w < f.variables(); ++w) {
+          if (w != v) {
+            image = image.substitute(w, point[w]);
+          }
         }
         const polynomial<zmod> u {univariate(image, v)};
         if (gcd(u, derivative(u)).degree() > 0) {
           continue;
         }
         std::vector<polynomial<zmod>> factors;
-        for (polynomial_factor<zmod>& g : factor(u).factors) {
+        for (polynomial_factor<zmod>& g : factor(u, stop).factors) {
           factors.push_back(std::move(g.factor));
         }
         if (found == 0 || factors.size() < best.factors.size()) {
@@ -1134,7 +1204,7 @@ namespace algebraical {
 
     /*!
      * \brief The weights of the Kronecker substitution `x_w ↦ t^(b_w)`, `b_w = Π_(u<w) (deg_u f + 1)`, and their
-     *        bound `Π (deg_w f + 1)`; nothing when that overflows a word.
+     *        bound `Π (deg_w f + 1)`; nothing when that passes \ref kronecker_bound.
      * \param[in] f The polynomial. \return The weights, the bound last.
      */
     [[nodiscard]] constexpr std::optional<std::vector<std::uint64_t>> kronecker_weights(const zpoly& f)
@@ -1144,7 +1214,7 @@ namespace algebraical {
       for (std::size_t w {0}; w < f.variables(); ++w) {
         weights.push_back(weights.back() * integer {f.degree(w) + 1});
       }
-      if (weights.back() > integer {std::numeric_limits<std::uint64_t>::max()}) {
+      if (weights.back() > integer {kronecker_bound}) {
         return std::nullopt;
       }
       std::vector<std::uint64_t> out;
@@ -1160,8 +1230,8 @@ namespace algebraical {
      *        substitution: `f(t^(b_0), …, t^(b_(n−1)))` factored in one variable, and the products of subsets of its
      *        factors, by increasing size, read back digit by digit and kept when they divide.
      * \param[in] f The polynomial, square-free, monic. \param[out] out The factors, appended, monic.
-     * \param[in] stop Polled at each subset.
-     * \throws std::length_error when the substitution's degree overflows a word.
+     * \param[in] stop Polled at each subset and by the univariate factorisation.
+     * \throws std::length_error when the substitution's degree passes \ref kronecker_bound.
      */
     constexpr void field_kronecker(const zpoly&        f,
                                    std::vector<zpoly>& out,
@@ -1181,7 +1251,7 @@ namespace algebraical {
         dense[static_cast<std::size_t>(e)] = f.coefficient(k);
       }
       std::vector<polynomial<zmod>> left;
-      for (const polynomial_factor<zmod>& g : factor(polynomial<zmod> {std::move(dense), f.context()}).factors) {
+      for (const polynomial_factor<zmod>& g : factor(polynomial<zmod> {std::move(dense), f.context()}, stop).factors) {
         left.insert(left.end(), g.multiplicity, g.factor);
       }
       // The polynomial whose substitution is g, each exponent's digits in the weights' bases.
@@ -1269,7 +1339,9 @@ namespace algebraical {
       if (!out.best.factors.empty()) {
         out.lifted = lift(out.best);
       }
-      for (std::uint64_t round {1}; round <= field_rounds && !out.lifted.has_value(); ++round) {
+      // When every point is taken in each round (\ref point_space), another round finds nothing new.
+      const std::uint64_t rounds {point_space(f).has_value() ? 0 : field_rounds};
+      for (std::uint64_t round {1}; round <= rounds && !out.lifted.has_value(); ++round) {
         field_evaluation other {field_point(f, v, round, stop)};
         if (other.factors.size() - 1 < out.best.factors.size() - 1) {
           out.best   = std::move(other);
@@ -1337,9 +1409,12 @@ namespace algebraical {
 
     /*!
      * \brief The irreducible factors over a prime field of a square-free polynomial, separable and primitive in
-     *        `x_v`, of positive degree in it.
+     *        `x_v`, of positive degree in it: from a point in `x_v`; when none serves (a field too small for the
+     *        degrees, as GF(2) often is), from one in another variable in which it stays separable and primitive
+     *        (`gcd(f, ∂f/∂x_w) = 1`); only then by Kronecker's substitution, whose degree is the product of all.
      * \param[in] f The polynomial, monic. \param[in] v The variable. \param[in] multiplicity The multiplicity to give
      *            them. \param[out] out The factors, appended. \param[in] stop Polled by the factorisations.
+     * \throws std::length_error when Kronecker's substitution serves and its degree passes \ref kronecker_bound.
      */
     constexpr void field_factor_separable(const zpoly&                            f,
                                           std::size_t                             v,
@@ -1349,12 +1424,19 @@ namespace algebraical {
     {
       std::vector<zpoly> irreducibles;
       if (other_degree(f, v) == 0) {
-        for (const polynomial_factor<zmod>& g : factor(univariate(f, v)).factors) {
+        for (const polynomial_factor<zmod>& g : factor(univariate(f, v), stop).factors) {
           irreducibles.push_back(zpoly::from_univariate(g.factor, v, f.variables(), f.order()));
         }
       }
       else {
-        const field_evaluation chosen {field_point(f, v, 0, stop)};
+        field_evaluation chosen {field_point(f, v, 0, stop)};
+        std::size_t      main   {v};
+        for (std::size_t w {0}; w < f.variables() && chosen.factors.empty(); ++w) {
+          if (w != v && gcd(f, f.derivative(w), stop).is_constant()) {
+            chosen = field_point(f, w, 0, stop);
+            main   = w;
+          }
+        }
         if (chosen.factors.empty()) {
           field_kronecker(f, irreducibles, stop);
         }
@@ -1362,7 +1444,7 @@ namespace algebraical {
           irreducibles.push_back(f);
         }
         else {
-          field_factor_at(f, v, chosen, irreducibles, stop);
+          field_factor_at(f, main, chosen, irreducibles, stop);
         }
       }
       for (zpoly& g : irreducibles) {

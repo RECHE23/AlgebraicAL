@@ -3,6 +3,7 @@
 // complex roots, the GCDs in several variables and each engine of the Gröbner bases; a null flag never stops anything;
 // division by zero has its own exception type.
 #include <atomic>
+#include <memory>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -86,6 +87,13 @@ TEST(core_stop_polynomials_and_lattices)
   const qpoly quartic_q {qpoly {1, 0, -10, 0, 1}};
   EXPECT_THROWS(static_cast<void>(algebraical::factor(quartic, &stop)), stopped);
   EXPECT_THROWS(static_cast<void>(algebraical::factor(quartic_q, &stop)), stopped);
+  // Over GF(p): each degree of the distinct-degree factorisation, each split of the equal-degree one.
+  using fpoly = algebraical::polynomial<algebraical::zmod>;
+  const fpoly product {fpoly::from_integers({integer {6}, integer {-5}, integer {1}}, integer {7})}; // (x − 2)(x − 3)
+  EXPECT_THROWS(static_cast<void>(algebraical::factor(product * product * fpoly::from_integers({integer {3}, integer {0}, integer {0}, integer {1}}, integer {7}), &stop)),
+                stopped);
+  EXPECT_THROWS(algebraical::detail::equal_degree(product, 1, *std::make_unique<std::vector<fpoly>>(), &stop), stopped);
+  EXPECT(algebraical::factor(product, nullptr).factors.size() == 2);
   // Real and complex roots: each node of the isolation, each refinement, each point of Aberth's sweeps.
   const ipoly circle   {ipoly {1, 0, 1} *ipoly {-2, 0, 1}};
   const qpoly circle_q {qpoly {-2, 0, -1, 0, 1}};

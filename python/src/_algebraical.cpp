@@ -730,14 +730,17 @@ namespace {
     return p.coefficients().size() > coefficients;
   }
 
-  // Whether a factorisation or a root isolation of an integer or rational polynomial may outlast a keystroke: past 16
-  // coefficients, or past 256 bits in one. Such a call runs on a thread of its own, which Ctrl-C stops.
+  // Whether a factorisation or a root isolation may outlast a keystroke: past 16 coefficients, or past 256 bits in one
+  // (the modulus, for residues). Such a call runs on a thread of its own, which Ctrl-C stops.
   template <class R>
   bool may_be_slow(const algebraical::polynomial<R>& p)
   {
     constexpr std::size_t bits {256};
     return heavy(p) || std::ranges::any_of(p.coefficients(), [](const R& c) {
-                                             if constexpr (std::same_as<R, rational>) {
+                                             if constexpr (std::same_as<R, algebraical::zmod>) {
+                                               return c.modulus().bit_length() > bits;
+                                             }
+                                             else if constexpr (std::same_as<R, rational>) {
                                                return c.numerator().bit_length() + c.denominator().bit_length() > bits;
                                              }
                                              else {
@@ -868,14 +871,9 @@ namespace {
                                                                                     return algebraical::square_free_decomposition(x);
                                                                                   }));
                                          }
-                                         if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
-                                           return factorization_of<Ring>(computed(true, [&] { return algebraical::factor(x); }));
-                                         }
-                                         else {
-                                           return factorization_of<Ring>(interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
-                                                                                         return algebraical::factor(x, stop);
-                                                                                       }));
-                                         }
+                                         return factorization_of<Ring>(interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
+                                                                                       return algebraical::factor(x, stop);
+                                                                                     }));
                                        });
                       });
   }
