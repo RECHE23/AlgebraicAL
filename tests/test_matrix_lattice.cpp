@@ -171,11 +171,11 @@ TEST(matrix_lattice_modular_hermite)
     const std::size_t m {n + below(rng, 4)};
     const std::size_t r {round % 10 == 0 ? n - 1 - below(rng, 3) : n};
     const imatrix     a {random_matrix(rng, m, n, r, round % 3 == 0 ? 40U : 6U)};
-    EXPECT_EQ(hermite_form(a), detail::hermite(a, false).form);
+    EXPECT_EQ(hermite_form(a), detail::hermite(a, false, nullptr).form);
   }
   // A wide matrix (fewer rows than columns) has no full column rank: the classical elimination.
   const imatrix wide {random_matrix(rng, 5, 9, 5, 8)};
-  EXPECT_EQ(hermite_form(wide), detail::hermite(wide, false).form);
+  EXPECT_EQ(hermite_form(wide), detail::hermite(wide, false, nullptr).form);
   // An unlucky prime: the identity with one diagonal entry the first prime is regular, but singular modulo that
   // prime, so the classical elimination serves.
   const algebraical::limb p {detail::word_prime_below(detail::word_prime_start + 1)};
@@ -186,7 +186,7 @@ TEST(matrix_lattice_modular_hermite)
   unlucky[0] = integer {p};
   const imatrix u {8, 8, unlucky, {}};
   EXPECT(detail::independent_rows(u).empty());
-  EXPECT_EQ(hermite_form(u), detail::hermite(u, false).form);
+  EXPECT_EQ(hermite_form(u), detail::hermite(u, false, nullptr).form);
   // A lattice whose determinant is far below the minor's: 2·I and a row of ones.
   constexpr std::size_t width {8};
   std::vector<integer>  sparse(9 * width);
@@ -195,7 +195,7 @@ TEST(matrix_lattice_modular_hermite)
     sparse[(8 * width) + k] = integer {1};
   }
   const imatrix s {9, 8, sparse, {}};
-  EXPECT_EQ(hermite_form(s), detail::hermite(s, false).form);
+  EXPECT_EQ(hermite_form(s), detail::hermite(s, false, nullptr).form);
   // The Smith form, through Hermite forms of 9 × 9 matrices: the product of its diagonal is |det|.
   const imatrix big     {random_matrix(rng, 9, 9, 9, 8)};
   const imatrix smith   {smith_form(big)};

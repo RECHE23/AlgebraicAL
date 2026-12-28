@@ -122,10 +122,12 @@ namespace algebraical {
      *        pivot and zeros below; the pivot is made positive and the rows above are reduced modulo it.
      * \param[in] a         The matrix.
      * \param[in] transform Whether to carry the unimodular transform (the identity's rows, operated on alike).
-     * \return The form and the transform (empty when not carried).
+     * \param[in] stop      Polled at each row of each column.
+     * \return The form and the transform (empty when not carried). \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr unimodular_reduction hermite(const matrix<integer>& a,
-                                                         bool                   transform)
+                                                         bool                   transform,
+                                                         stop_flag              stop)
     {
       const std::size_t m {a.rows()};
       const std::size_t n {a.columns()};
@@ -133,7 +135,9 @@ namespace algebraical {
       integer_rows      u {transform ? identity_rows(m) : integer_rows {.values = {}, .width = 0}};
       std::size_t       r {0};
       for (std::size_t c {0}; c < n && r < m; ++c) {
+        throw_if_stopped(stop);
         for (std::size_t i {r + 1}; i < m; ++i) {
+          throw_if_stopped(stop); // a row can take seconds, once the entries have grown
           if (!h.at(i, c).is_zero()) {
             const integer x {h.at(r, c)};
             const integer y {h.at(i, c)};
@@ -231,10 +235,12 @@ namespace algebraical {
      *        against `R`, so the pivot becomes `g = gcd(pivot, R)` (or `R` itself when the pivot is 0 modulo `R`), and
      *        `R ← R / g`; the rows above reduced at the end.
      * \param[in] a The matrix, of full column rank. \param[in] d A positive multiple of its lattice's determinant.
-     * \return The form.
+     * \param[in] stop Polled at each row of each column. \return The form.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr matrix<integer> modular_hermite(const matrix<integer>& a,
-                                                            const integer&         d)
+                                                            const integer&         d,
+                                                            stop_flag              stop)
     {
       const std::size_t    m {a.rows()};
       const std::size_t    n {a.columns()};
@@ -246,6 +252,7 @@ namespace algebraical {
       }
       for (std::size_t c {0}; c < n; ++c) {
         for (std::size_t i {c + 1}; i < m; ++i) {
+          throw_if_stopped(stop); // a row of entries of the determinant's size can take a tenth of a second
           if (!h.at(i, c).is_zero()) {
             const bezout  e {gcdext(h.at(c, c), h.at(i, c))};
             const integer x {h.at(c, c) / e.gcd};
@@ -269,6 +276,7 @@ namespace algebraical {
       // The rows above each pivot, reduced into [0, pivot).
       for (std::size_t c {0}; c < n; ++c) {
         for (std::size_t i {0}; i < c; ++i) {
+          throw_if_stopped(stop);
           const integer q {div_rem(w[(i * n) + c], w[(c * n) + c], rounding::floor).quotient};
           if (!q.is_zero()) {
             for (std::size_t j {c}; j < n; ++j) {
@@ -736,10 +744,11 @@ namespace algebraical {
    * \brief The Hermite normal form `H` of an integer matrix, the row echelon form of its row lattice: each pivot
    *        positive, the entries above it in `[0, pivot)`, the zero rows last. It is unique: two matrices have one
    *        row lattice exactly when their forms are equal.
-   * \param[in] a The matrix.
-   * \return `H`, of `a`'s shape.
+   * \param[in] a The matrix. \param[in] stop Polled at each row of each column and at each prime of the determinant.
+   * \return `H`, of `a`'s shape. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr matrix<integer> hermite_form(const matrix<integer>& a)
+  [[nodiscard]] constexpr matrix<integer> hermite_form(const matrix<integer>& a,
+                                                       stop_flag              stop = nullptr)
   {
     // The modular method needs n rows independent over Q, found modulo a prime: rank deficient, short or unlucky
     // matrices take the classical elimination.
@@ -751,18 +760,20 @@ namespace algebraical {
           const auto row {std::span {a.entries()}.subspan(i * a.columns(), a.columns())};
           minor.insert(minor.end(), row.begin(), row.end());
         }
-        const integer d {abs(determinant(matrix<integer> {a.columns(), a.columns(), std::move(minor), {}}))};
-        return detail::modular_hermite(a, d);
+        const integer d {abs(determinant(matrix<integer> {a.columns(), a.columns(), std::move(minor), {}}, stop))};
+        return detail::modular_hermite(a, d, stop);
       }
     }
-    return detail::hermite(a, false).form;
+    return detail::hermite(a, false, stop).form;
   }
 
   //! \brief The Hermite normal form and a unimodular `U` with `U · a = H`. \param[in] a The matrix.
-  //! \return `H` and `U`.
-  [[nodiscard]] constexpr unimodular_reduction hermite_with_transform(const matrix<integer>& a)
+  //! \param[in] stop Polled at each row of each column. \return `H` and `U`.
+  //! \throws algebraical::stopped when `stop` is set.
+  [[nodiscard]] constexpr unimodular_reduction hermite_with_transform(const matrix<integer>& a,
+                                                                      stop_flag              stop = nullptr)
   {
-    return detail::hermite(a, true);
+    return detail::hermite(a, true, stop);
   }
 
   //! \brief The nonzero rows of a matrix, in their order (a Hermite form without its zero rows: a basis of its row
@@ -785,16 +796,17 @@ namespace algebraical {
    * \brief The Smith normal form of an integer matrix: diagonal, its entries `d_1 | d_2 | …` nonnegative (the
    *        invariant factors, then zeros), by Hermite forms of the matrix and of its transpose in turn until it is
    *        diagonal, then gcds and lcms of the diagonal's pairs.
-   * \param[in] a The matrix.
-   * \return The form, of `a`'s shape.
+   * \param[in] a The matrix. \param[in] stop Polled as \ref hermite_form polls it.
+   * \return The form, of `a`'s shape. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr matrix<integer> smith_form(const matrix<integer>& a)
+  [[nodiscard]] constexpr matrix<integer> smith_form(const matrix<integer>& a,
+                                                     stop_flag              stop = nullptr)
   {
     // Hermite forms of the rows, then of the columns, in turn: each one already reduced is not formed again.
-    matrix<integer> current {hermite_form(a)};
+    matrix<integer> current {hermite_form(a, stop)};
     bool            columns {false};
     while (!detail::is_diagonal(current)) {
-      current = hermite_form(current.transpose());
+      current = hermite_form(current.transpose(), stop);
       columns = !columns;
     }
     if (columns) {

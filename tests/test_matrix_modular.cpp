@@ -47,13 +47,13 @@ TEST(matrix_modular_against_bareiss)
     for (const std::size_t n : {std::size_t {1}, std::size_t {2}, std::size_t {5}, std::size_t {16}, std::size_t {23},
                                 std::size_t {40}}) {
       const imatrix a {random_square(rng, n, bits)};
-      EXPECT_EQ(detail::multimodular_determinant(a), detail::bareiss(a).determinant);
+      EXPECT_EQ(detail::multimodular_determinant(a, nullptr), detail::bareiss(a, nullptr).determinant);
     }
   }
   // Through determinant: from order 16 the multimodular method, below it Bareiss's; both signs of the result.
   for (int round {0}; round < 6; ++round) {
     const imatrix a {random_square(rng, 17, 20)};
-    EXPECT_EQ(determinant(a), detail::bareiss(a).determinant);
+    EXPECT_EQ(determinant(a), detail::bareiss(a, nullptr).determinant);
   }
 }
 
@@ -79,7 +79,7 @@ TEST(matrix_modular_special)
     permutation[(i * 20) + (((i * 7) + 3) % 20)] = integer {i % 3 == 0 ? -2 : 1};
   }
   const imatrix p {20, 20, permutation, {}};
-  EXPECT_EQ(determinant(p), detail::bareiss(p).determinant);
+  EXPECT_EQ(determinant(p), detail::bareiss(p, nullptr).determinant);
   // Entries that are multiples of the first prime, one negative: their residues are 0.
   const limb           first    {detail::word_prime_below(detail::word_prime_start + 1)};
   std::vector<integer> multiple {entries(16, 10)};
@@ -87,7 +87,7 @@ TEST(matrix_modular_special)
   multiple[0]                           = -prime;
   multiple[(4 * std::size_t {16}) + 9]  = prime * 3;
   const imatrix m {16, 16, multiple, {}};
-  EXPECT_EQ(determinant(m), detail::bareiss(m).determinant);
+  EXPECT_EQ(determinant(m), detail::bareiss(m, nullptr).determinant);
 }
 
 TEST(matrix_modular_words)

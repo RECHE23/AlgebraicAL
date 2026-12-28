@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/stop.hpp"
 #include "../integer/value.hpp"
 #include "../ntheory/multimodular.hpp"
 #include "../ntheory/primes.hpp"
@@ -125,10 +126,11 @@ namespace algebraical::detail {
    * \brief The determinant of a square integer matrix by the multimodular method: modulo the primes below `2^62`, in
    *        decreasing order, joined by the CRT, until their product exceeds `2^(B + 1)` for Hadamard's `B`; then the
    *        residue in `(−M/2, M/2]`.
-   * \param[in] a The matrix, square, at least 1 × 1.
-   * \return The determinant.
+   * \param[in] a The matrix, square, at least 1 × 1. \param[in] stop Polled at each prime.
+   * \return The determinant. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr integer multimodular_determinant(const matrix<integer>& a)
+  [[nodiscard]] constexpr integer multimodular_determinant(const matrix<integer>& a,
+                                                           stop_flag              stop)
   {
     const std::size_t n       {a.rows()};
     const std::size_t bound   {hadamard_bits(a) + 1};
@@ -137,6 +139,7 @@ namespace algebraical::detail {
     std::vector<limb> m;
     limb              prime   {word_prime_start + 1};
     while (product.bit_length() <= bound) {
+      throw_if_stopped(stop);
       prime = word_prime_below(prime);
       const ntheory::detail::modulus64 modulus {prime};
       load_residues(m, a, prime);
@@ -243,10 +246,11 @@ namespace algebraical::detail {
    * \brief The characteristic polynomial of a square integer matrix by the multimodular method: modulo the primes
    *        below `2^62`, by Hessenberg's form, joined by the CRT until their product exceeds `2^(n + B + 1)` for
    *        Hadamard's `B`, each coefficient a sum of at most `2^n` principal minors.
-   * \param[in] a The matrix, square, at least 1 × 1.
-   * \return The coefficients from the constant up, `n + 1` of them.
+   * \param[in] a The matrix, square, at least 1 × 1. \param[in] stop Polled at each prime.
+   * \return The coefficients from the constant up, `n + 1` of them. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<integer> multimodular_charpoly(const matrix<integer>& a)
+  [[nodiscard]] constexpr std::vector<integer> multimodular_charpoly(const matrix<integer>& a,
+                                                                     stop_flag              stop)
   {
     const std::size_t    n       {a.rows()};
     const std::size_t    bound   {hadamard_bits(a) + n + 1};
@@ -255,6 +259,7 @@ namespace algebraical::detail {
     std::vector<limb>    m;
     limb                 prime   {word_prime_start + 1};
     while (product.bit_length() <= bound) {
+      throw_if_stopped(stop);
       prime = word_prime_below(prime);
       const ntheory::detail::modulus64 modulus {prime};
       load_residues(m, a, prime);

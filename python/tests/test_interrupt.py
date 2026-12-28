@@ -8,6 +8,7 @@ import random
 import threading
 import time
 import unittest
+from fractions import Fraction
 
 from algebraical import matrix, mpoly, poly
 
@@ -100,6 +101,42 @@ class TestInterrupt(unittest.TestCase):
         self.interrupted(lambda: mpoly.groebner(katsura(7), order="lex"))
         # Buchberger's algorithm, modulo a prime past 2**62: Katsura-7, seconds.
         self.interrupted(lambda: mpoly.groebner(katsura(7), modulus=2**63 - 25))
+
+    def test_matrices(self):
+        # A-01: each elimination of the matrices, on entries large enough for seconds of work.
+        rng = random.Random(2)
+        big = [[rng.getrandbits(200) for _ in range(200)] for _ in range(200)]
+        wide = [[rng.getrandbits(200) for _ in range(150)] for _ in range(150)]
+        fractions = [[Fraction(rng.randrange(-99, 100), rng.randrange(1, 100)) for _ in range(120)] for _ in range(120)]
+        lattice = [[rng.getrandbits(100) for _ in range(60)] for _ in range(60)]
+        for call in (
+            lambda: matrix.det(big),
+            lambda: matrix.rank(wide),
+            lambda: matrix.rref(fractions),
+            lambda: matrix.kernel(fractions),
+            lambda: matrix.inverse(fractions),
+            lambda: matrix.solve(fractions, [[1]] * 120),
+            lambda: matrix.charpoly(big),
+            lambda: matrix.hermite(lattice),
+            lambda: matrix.hermite_with_transform(lattice),
+            lambda: matrix.smith(lattice),
+        ):
+            self.interrupted(call)
+
+    def test_residue_polynomials_and_powers(self):
+        # A-01: modulo a prime of 300 bits, the roots, the irreducibility test and the square-free decomposition of a
+        # polynomial of degree 3000; the power of a polynomial in four variables.
+        rng = random.Random(3)
+        prime = 2**300 - 153
+        f = [rng.randrange(prime) for _ in range(3000)] + [1]
+        for call in (
+            lambda: poly.roots(f, prime),
+            lambda: poly.is_irreducible(f, prime),
+            lambda: poly.square_free(poly.mul(f, f, prime), prime),
+        ):
+            self.interrupted(call)
+        sum_of_variables = {(1, 0, 0, 0): 1, (0, 1, 0, 0): 1, (0, 0, 1, 0): 1, (0, 0, 0, 1): 1, (0, 0, 0, 0): 1}
+        self.interrupted(lambda: mpoly.power(sum_of_variables, 80))
 
     def test_mpoly_reduce(self):
         # x^3000000 by x − y: three million steps, each of one term; the GIL released, so another thread advances.

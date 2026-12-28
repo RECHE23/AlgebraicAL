@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "../core/error.hpp"
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
@@ -396,16 +397,19 @@ namespace algebraical {
 
   /*!
    * \brief The greatest common divisor over a field, monic, by Euclid's algorithm.
-   * \param[in] a,b The polynomials, over one ring.
+   * \param[in] a,b The polynomials, over one ring. \param[in] stop Polled at each remainder.
    * \return The GCD; zero when both are.
    * \throws std::domain_error when the rings differ or a remainder's leading coefficient is not a unit.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
   [[nodiscard]] constexpr polynomial<R> gcd(polynomial<R> a,
-                                            polynomial<R> b)
+                                            polynomial<R> b,
+                                            stop_flag     stop = nullptr)
   {
     a.same_ring(b);
     while (!b.is_zero()) {
+      algebraical::detail::throw_if_stopped(stop);
       polynomial<R> r {div_rem(a, b).remainder};
       a = std::move(b);
       b = std::move(r);

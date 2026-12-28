@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
@@ -38,11 +39,12 @@ namespace algebraical {
 
     /*!
      * \brief The characteristic polynomial by Berkowitz's algorithm.
-     * \tparam R The entry ring. \param[in] a The matrix, square.
-     * \return The polynomial, over `a`'s ring; 1 for 0 × 0.
+     * \tparam R The entry ring. \param[in] a The matrix, square. \param[in] stop Polled at each product by `A₁`.
+     * \return The polynomial, over `a`'s ring; 1 for 0 × 0. \throws algebraical::stopped when `stop` is set.
      */
     template <ring R>
-    [[nodiscard]] constexpr polynomial<R> berkowitz(const matrix<R>& a)
+    [[nodiscard]] constexpr polynomial<R> berkowitz(const matrix<R>& a,
+                                                    stop_flag        stop)
     {
       const std::size_t     n    {a.rows()};
       const std::vector<R>& e    {a.entries()};
@@ -64,6 +66,7 @@ namespace algebraical {
         }
         // −R · A₁^step · C; A₁ · v is not needed after the last.
         for (std::size_t step {0}; step < m; ++step) {
+          throw_if_stopped(stop);
           R dot {zero};
           for (std::size_t j {0}; j < m; ++j) {
             dot += e[(at * n) + k + j] * v[j];
@@ -97,43 +100,49 @@ namespace algebraical {
    * \brief The characteristic polynomial `det(x·I − A)`, monic of degree `n`, by Berkowitz's algorithm (`O(n⁴)` ring
    *        operations, no division).
    * \tparam R The entry ring.
-   * \param[in] a The matrix, square.
+   * \param[in] a The matrix, square. \param[in] stop Polled at each product of the algorithm's.
    * \return The polynomial, over `a`'s ring; 1 for 0 × 0.
    * \throws std::invalid_argument when it is not square.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <ring R>
-  [[nodiscard]] constexpr polynomial<R> characteristic_polynomial(const matrix<R>& a)
+  [[nodiscard]] constexpr polynomial<R> characteristic_polynomial(const matrix<R>& a,
+                                                                  stop_flag        stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
-    return detail::berkowitz(a);
+    return detail::berkowitz(a, stop);
   }
 
   /*!
    * \brief The characteristic polynomial over the integers: by Berkowitz's algorithm below order 12, by the
    *        multimodular method from it (Hessenberg's form modulo primes below 2^62, joined by the CRT, as many as a
    *        bound of Hadamard's needs: exact, `O(n⁴)` products of words for entries of fixed size).
-   * \param[in] a The matrix, square.
+   * \param[in] a The matrix, square. \param[in] stop Polled at each prime, or each product of Berkowitz's.
    * \return The polynomial; 1 for 0 × 0.
    * \throws std::invalid_argument when it is not square.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial<integer> characteristic_polynomial(const matrix<integer>& a)
+  [[nodiscard]] constexpr polynomial<integer> characteristic_polynomial(const matrix<integer>& a,
+                                                                        stop_flag              stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
     if (a.rows() >= detail::multimodular_charpoly_order) {
-      return polynomial<integer> {detail::multimodular_charpoly(a), a.context()};
+      return polynomial<integer> {detail::multimodular_charpoly(a, stop), a.context()};
     }
-    return detail::berkowitz(a);
+    return detail::berkowitz(a, stop);
   }
 
   /*!
    * \brief The characteristic polynomial over the rationals: with `d` the lcm of the denominators,
    *        `det(x·I − A) = d^−n · det(d·x·I − d·A)`, the integers' polynomial of `d · A` with its `k`-th coefficient
    *        divided by `d^(n−k)`.
-   * \param[in] a The matrix, square.
+   * \param[in] a The matrix, square. \param[in] stop Polled as the integers' polynomial polls it.
    * \return The polynomial; 1 for 0 × 0.
    * \throws std::invalid_argument when it is not square.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial<rational> characteristic_polynomial(const matrix<rational>& a)
+  [[nodiscard]] constexpr polynomial<rational> characteristic_polynomial(const matrix<rational>& a,
+                                                                         stop_flag               stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
     const std::size_t n {a.rows()};
@@ -146,7 +155,7 @@ namespace algebraical {
     for (const rational& x : a.entries()) {
       scaled.push_back(x.numerator() * (d / x.denominator()));
     }
-    const polynomial<integer> p     {characteristic_polynomial(matrix<integer> {n, n, std::move(scaled), {}})};
+    const polynomial<integer> p     {characteristic_polynomial(matrix<integer> {n, n, std::move(scaled), {}}, stop)};
     std::vector<rational>     out(n + 1);
     integer                   power {1};
     for (std::size_t k {n + 1}; k > 0; --k) {

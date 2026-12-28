@@ -120,11 +120,11 @@ TEST(matrix_charpoly_multimodular)
     const unsigned    bits  {static_cast<unsigned>(1 + below(rng, 63))};
     imatrix           a     {wide_matrix(rng, n, bits, rng.below(4))};
     const ipoly       p     {characteristic_polynomial(a)};
-    EXPECT(p == berkowitz(a));
+    EXPECT(p == berkowitz(a, nullptr));
     if (round % 6 == 0) { // entries of about 160 bits, so more primes
       const integer shift {integer {1} << 100U};
       a = shift * a + wide_matrix(rng, n, 60, 0);
-      EXPECT(characteristic_polynomial(a) == berkowitz(a));
+      EXPECT(characteristic_polynomial(a) == berkowitz(a, nullptr));
     }
   }
   const std::size_t n {14};
@@ -161,7 +161,7 @@ TEST(matrix_charpoly_rational)
       entries.emplace_back(static_cast<std::int64_t>(below(rng, 201)) - 100, static_cast<std::int64_t>(1 + below(rng, 12)));
     }
     const matrix<rational> a {n, n, std::move(entries), {}};
-    EXPECT(characteristic_polynomial(a) == algebraical::detail::berkowitz(a));
+    EXPECT(characteristic_polynomial(a) == algebraical::detail::berkowitz(a, nullptr));
   }
   EXPECT(characteristic_polynomial(matrix<rational> {{rational {1, 2}, 1}, {1, rational {1, 3}}}) ==
          (polynomial<rational> {rational {-5, 6}, rational {-5, 6}, 1}));

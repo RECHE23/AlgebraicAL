@@ -30,6 +30,7 @@
 
 #include "../core/error.hpp"
 #include "../core/size.hpp"
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../integer/value.hpp"
 #include "polynomial.hpp"
@@ -824,11 +825,25 @@ namespace algebraical {
     [[nodiscard]] friend constexpr mpolynomial operator*(const mpolynomial& a,
                                                          const mpolynomial& b)
     {
+      return product(a, b, nullptr);
+    }
+
+    /*!
+     * \brief The product, as `a * b` computes it, stoppable.
+     * \param[in] a,b The factors. \param[in] stop Polled at each term of the shorter factor (densely) or of the
+     *            product. \return `a · b`.
+     * \throws std::domain_error when they differ. \throws std::overflow_error when an exponent passes 2^63 − 1.
+     * \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] friend constexpr mpolynomial product(const mpolynomial& a,
+                                                       const mpolynomial& b,
+                                                       stop_flag          stop)
+    {
       a.same_shape(b);
       if (a.term_count() < b.term_count()) {
-        return heap_product(a, b);
+        return heap_product(a, b, stop);
       }
-      return heap_product(b, a);
+      return heap_product(b, a, stop);
     }
 
     //! \brief The product by a coefficient. \param[in] p The polynomial. \param[in] scalar The coefficient.
@@ -851,21 +866,23 @@ namespace algebraical {
 
     /*!
      * \brief A power, by repeated squaring.
-     * \param[in] p The base. \param[in] e The exponent. \return `p^e` (1 for `e = 0`).
-     * \throws std::overflow_error when an exponent passes 2^63 − 1.
+     * \param[in] p The base. \param[in] e The exponent. \param[in] stop Polled in each product, as \ref product
+     *            polls it; none by default. \return `p^e` (1 for `e = 0`).
+     * \throws std::overflow_error when an exponent passes 2^63 − 1. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr mpolynomial pow(const mpolynomial& p,
-                                                   std::uint64_t      e)
+                                                   std::uint64_t      e,
+                                                   stop_flag          stop = nullptr)
     {
       mpolynomial result {constant(p.one(), p.variables_, p.order_)};
       mpolynomial base   {p};
       while (e != 0) {
         if ((e & 1U) != 0) {
-          result *= base;
+          result = product(result, base, stop);
         }
         e >>= 1U;
         if (e != 0) {
-          base *= base;
+          base = product(base, base, stop);
         }
       }
       return result;
@@ -1229,11 +1246,13 @@ namespace algebraical {
      * \brief The product by Johnson's heap. Row `i` pairs the `i`-th term of `a` with the terms of `b` in turn; it
      *        has at most one pending product, `a_i b_j`, whose monomial it keeps, and a row enters the heap when the
      *        row above pops its first product. The heap holds rows, the greatest monomial on top.
-     * \param[in] a The shorter factor. \param[in] b The other. \return `a · b`.
-     * \throws std::overflow_error when an exponent passes 2^63 − 1.
+     * \param[in] a The shorter factor. \param[in] b The other. \param[in] stop Polled as \ref product polls it.
+     * \return `a · b`. \throws std::overflow_error when an exponent passes 2^63 − 1.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] static constexpr mpolynomial heap_product(const mpolynomial& a,
-                                                            const mpolynomial& b)
+                                                            const mpolynomial& b,
+                                                            stop_flag          stop)
     {
       const std::size_t n   {a.variables_};
       mpolynomial       out {n, a.context_, a.order_};
@@ -1247,7 +1266,7 @@ namespace algebraical {
       }
       static_cast<void>(detail::exponent_sum(static_cast<std::uint64_t>(a.total_degree()),
                                              static_cast<std::uint64_t>(b.total_degree())));
-      if (dense_product(a, b, out) || packed_product(a, b, out)) {
+      if (dense_product(a, b, out, stop) || packed_product(a, b, out, stop)) {
         return out;
       }
       const std::size_t          rows {a.term_count()};
@@ -1282,6 +1301,7 @@ namespace algebraical {
       heap.push_back(0);
       std::vector<std::uint64_t> current(n, 0);
       while (!heap.empty()) {
+        detail::throw_if_stopped(stop);
         const std::size_t top              {heap.front()};
         std::copy_n(row_monomial(top).begin(), n, current.begin());
         const std::uint64_t current_degree {pending_degree[top]};
@@ -1319,11 +1339,13 @@ namespace algebraical {
      *        significant, so the cells run in `lex` order (the other orders sort the result). Over the residues the
      *        cells hold the representatives' products as integers, reduced once.
      * \param[in] a,b The factors, nonzero. \param[in,out] out The product, empty on entry.
-     * \return Whether it was computed (false when the box is too large).
+     * \param[in] stop Polled at each term of `a`. \return Whether it was computed (false when the box is too large).
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] static constexpr bool dense_product(const mpolynomial& a,
                                                       const mpolynomial& b,
-                                                      mpolynomial&       out)
+                                                      mpolynomial&       out,
+                                                      stop_flag          stop)
     {
       const std::size_t        n     {a.variables_};
       const std::size_t        work  {detail::checked_product(a.term_count(), b.term_count())};
@@ -1362,6 +1384,7 @@ namespace algebraical {
                                }()};
       std::vector<accumulator> sums(cells, start);
       for (std::size_t i {0}; i < a.term_count(); ++i) {
+        detail::throw_if_stopped(stop);
         const std::size_t base {cell_of(a, i)};
         for (std::size_t j {0}; j < b.term_count(); ++j) {
           if constexpr (residue_ring<R>) {
@@ -1457,11 +1480,14 @@ namespace algebraical {
      *        share one word: the heap then compares and adds words. Each field's greatest value in the product is
      *        at most the sum of its greatest in the factors.
      * \param[in] a The shorter factor, nonzero. \param[in] b The other, nonzero. \param[in,out] out The product,
-     *            empty on entry. \return Whether it was computed (false when the fields do not fit one word).
+     *            empty on entry. \param[in] stop Polled at each term of the product.
+     * \return Whether it was computed (false when the fields do not fit one word).
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] static constexpr bool packed_product(const mpolynomial& a,
                                                        const mpolynomial& b,
-                                                       mpolynomial&       out)
+                                                       mpolynomial&       out,
+                                                       stop_flag          stop)
     {
       const std::size_t          n      {a.variables_};
       const std::size_t          fields {detail::field_count(a.order_, n)};
@@ -1498,6 +1524,7 @@ namespace algebraical {
       std::vector<std::uint64_t> keys;
       std::vector<R>             sums;
       while (!heap.empty()) {
+        detail::throw_if_stopped(stop);
         const std::uint64_t current {heap.front().key};
         R                   sum     {out.zero()};
         while (!heap.empty() && heap.front().key == current) {

@@ -526,7 +526,9 @@ namespace algebraical {
       limb                                               prime    {word_prime_start + 1};
       std::optional<std::vector<mpolynomial<rational>>>  found;
       std::size_t                                        next     {1}; // the count of agreeing primes to try at
-      std::optional<std::pair<std::size_t, std::size_t>> stuck;        // the element and term that failed last
+      std::size_t                                        stuck    {0}; // the element and term that failed last,
+      std::size_t                                        term     {0}; // when one has
+      bool                                               failing  {false};
       while (!found.has_value()) {
         throw_if_stopped(stop);
         prime = word_prime_below(prime);
@@ -548,7 +550,7 @@ namespace algebraical {
           disagree = 0;
           next     = 1;
           last.reset();
-          stuck.reset();
+          failing  = false;
         }
         const ntheory::detail::modulus64 modulus {prime};
         const limb                       inverse {word_inverse(ntheory::detail::residue(sum.product, prime), prime)};
@@ -563,8 +565,8 @@ namespace algebraical {
         next = agree + 1 + (agree / reconstruction_step);
         const integer bound {isqrt(sum.product >> 1U)};
         // The coefficient that failed last: while it does not reconstruct, the others need not be tried.
-        bool whole          {!stuck.has_value() ||
-                             rational_reconstruction(sum.elements[stuck->first][stuck->second].coefficient, sum.product, bound).has_value()};
+        bool whole          {!failing ||
+                             rational_reconstruction(sum.elements[stuck][term].coefficient, sum.product, bound).has_value()};
         std::vector<mpolynomial<rational>> candidate;
         for (std::size_t k {0}; k < sum.elements.size() && whole; ++k) {
           std::size_t                          failed {0};
@@ -574,7 +576,9 @@ namespace algebraical {
             candidate.push_back(std::move(*g));
           }
           else {
-            stuck = std::pair {k, failed};
+            stuck   = k;
+            term    = failed;
+            failing = true;
           }
         }
         if (!whole) {

@@ -1,6 +1,7 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots, the GCDs in several variables and each engine of the Gröbner bases; a null flag never stops anything;
+// complex roots, the GCDs in several variables, each engine of the Gröbner bases and the matrices' eliminations (A-01);
+// a null flag never stops anything;
 // division by zero has its own exception type.
 #include <atomic>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <algebraical/field/gf.hpp>
 #include <algebraical/field/zmod.hpp>
 #include <algebraical/integer/integer.hpp>
+#include <algebraical/matrix/charpoly.hpp>
 #include <algebraical/matrix/lattice.hpp>
 #include <algebraical/ntheory/ecm.hpp>
 #include <algebraical/ntheory/factor.hpp>
@@ -188,4 +190,70 @@ TEST(core_stop_groebner)
                 stopped);
   // A null flag stops nothing.
   EXPECT(algebraical::groebner_basis<rational>(q_lex, nullptr) == q_lex_basis);
+}
+
+TEST(core_stop_matrices)
+{
+  // Each elimination of the matrices at its first column or prime (A-01): determinants, ranks, forms, solutions,
+  // characteristic polynomials, Hermite's and Smith's forms; small (Bareiss, Berkowitz, Hermite by Bézout) and large
+  // (multimodular, modular Hermite).
+  using algebraical::matrix;
+  using algebraical::rational;
+  using algebraical::stopped;
+  namespace detail = algebraical::detail;
+  std::atomic<bool> set {true};
+  const auto        diagonal = [](std::size_t n) {
+                                 matrix<integer> a {n, n};
+                                 for (std::size_t k {0}; k < n; ++k) {
+                                   a.set(k, k, integer {static_cast<std::int64_t>(k + 2)});
+                                   a.set(k, (k + 1) % n, integer {1});
+                                 }
+                                 return a;
+                               };
+  const matrix<integer>  small {diagonal(3)};
+  const matrix<integer>  large {diagonal(20)};
+  const matrix<rational> field {3, 3, {rational {2}, rational {1}, rational {}, rational {}, rational {3}, rational {1},
+                                       rational {1}, rational {}, rational {4}}, {}};
+  EXPECT_THROWS(static_cast<void>(determinant(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(determinant(large, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(rank(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(determinant(field, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(rank(field, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(kernel(field, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(inverse(field, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(characteristic_polynomial(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(characteristic_polynomial(large, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(characteristic_polynomial(field, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(hermite_form(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(hermite_form(large, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(hermite_with_transform(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(smith_form(small, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(detail::modular_hermite(large, integer {1}, &set)), stopped);
+  // A null flag: the same answers as before.
+  EXPECT_EQ(determinant(small, nullptr), determinant(small));
+  EXPECT_EQ(determinant(large, nullptr), detail::bareiss(large, nullptr).determinant);
+}
+
+TEST(core_stop_powers_and_residues)
+{
+  // A-01: the powers of polynomials in several variables, at each term of each product (densely, packed, by the
+  // heap); over GF(p), the square-free decomposition, the roots and the irreducibility test.
+  using algebraical::stopped;
+  using algebraical::zmod;
+  using Q = algebraical::mpolynomial<integer>;
+  std::atomic<bool> set {true};
+  const Q           x   {Q::variable(0, 2)};
+  const Q           y   {Q::variable(1, 2)};
+  const Q           one {Q::constant(integer {1}, 2)};
+  EXPECT_THROWS(static_cast<void>(pow(x + y + one, 3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(pow(x, std::uint64_t {1} << 20U) + y + one, 3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(pow(x, std::uint64_t {1} << 40U) + pow(y, std::uint64_t {1} << 40U) + one, 3, &set)), stopped);
+  EXPECT(pow(x + one, 3, nullptr) == pow(x + one, 3));
+  const integer                          p {7};
+  const algebraical::polynomial<zmod>    f {algebraical::polynomial<zmod>::from_integers({integer {1}, integer {0}, integer {1}}, p)};
+  EXPECT_THROWS(static_cast<void>(algebraical::square_free_decomposition(f, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::roots(f, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::is_irreducible(f, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::roots(algebraical::polynomial<integer> {integer {-2}, integer {0}, integer {1}}, &set)), stopped);
+  EXPECT(algebraical::is_irreducible(f, nullptr));
 }

@@ -60,8 +60,8 @@ namespace algebraical {
   } // namespace detail
 
   /*!
-   * \brief The square-free decomposition over `gf<P>`, as \ref square_free_decomposition(const polynomial<zmod>&)
-   *        gives it modulo `P`.
+   * \brief The square-free decomposition over `gf<P>`, as \ref square_free_decomposition(const polynomial<zmod>&,
+   *        stop_flag) gives it modulo `P`.
    * \param[in] p The polynomial.
    * \return The unit (the leading coefficient) and the monic square-free parts with their multiplicities.
    * \tparam P The characteristic.

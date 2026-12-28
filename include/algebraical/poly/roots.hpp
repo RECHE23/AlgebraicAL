@@ -51,17 +51,19 @@ namespace algebraical {
      * \param[in] f The polynomial, monic, square-free, of degree at least 1, modulo a prime.
      * \param[in] multiplicity The multiplicity to give each root.
      * \param[out] out Receives the roots.
+     * \param[in] stop Polled at each squaring and split. \throws algebraical::stopped when `stop` is set.
      */
     constexpr void modular_roots(const polynomial<zmod>&             f,
                                  std::uint64_t                       multiplicity,
-                                 std::vector<polynomial_root<zmod>>& out)
+                                 std::vector<polynomial_root<zmod>>& out,
+                                 stop_flag                           stop)
     {
       const reducer          r      {make_reducer(f)};
       const polynomial<zmod> x      {polynomial<zmod>::monomial(f.one(), 1)};
-      const polynomial<zmod> linear {gcd(f, power_mod(reduce(x, r), f.context(), r) - x)};
+      const polynomial<zmod> linear {gcd(f, power_mod(reduce(x, r), f.context(), r, stop) - x, stop)};
       if (linear.degree() > 0) {
         std::vector<polynomial<zmod>> factors;
-        equal_degree(linear, 1, factors);
+        equal_degree(linear, 1, factors, stop);
         for (const polynomial<zmod>& linear_factor : factors) {
           out.push_back({.value = -linear_factor.coefficient(0), .multiplicity = multiplicity});
         }
@@ -88,16 +90,19 @@ namespace algebraical {
   /*!
    * \brief The roots over `GF(p)`, with their multiplicities: those of each part of the square-free decomposition,
    *        found without factoring the parts.
-   * \param[in] p The polynomial, nonzero, modulo a prime.
+   * \param[in] p The polynomial, nonzero, modulo a prime. \param[in] stop Polled at each GCD, squaring and
+   *            split; none by default.
    * \return The distinct roots with their multiplicities, by increasing representative in `[0, p)`.
    * \throws std::domain_error when the modulus is not prime or the polynomial is zero.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<polynomial_root<zmod>> roots(const polynomial<zmod>& p)
+  [[nodiscard]] constexpr std::vector<polynomial_root<zmod>> roots(const polynomial<zmod>& p,
+                                                                   stop_flag               stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
     std::vector<polynomial_root<zmod>> out;
-    for (const polynomial_factor<zmod>& part : square_free_decomposition(p).factors) {
-      detail::modular_roots(part.factor, part.multiplicity, out);
+    for (const polynomial_factor<zmod>& part : square_free_decomposition(p, stop).factors) {
+      detail::modular_roots(part.factor, part.multiplicity, out, stop);
     }
     std::ranges::sort(out, {}, [](const polynomial_root<zmod>& root) {
                         return root.value.value();
@@ -107,27 +112,29 @@ namespace algebraical {
 
   /*!
    * \brief The rational roots of an integer polynomial, with their multiplicities, from its factorisation.
-   * \param[in] p The polynomial, nonzero.
+   * \param[in] p The polynomial, nonzero. \param[in] stop Polled as \ref factor polls it; none by default.
    * \return The distinct rational roots with their multiplicities, increasing.
-   * \throws std::domain_error when the polynomial is zero.
+   * \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<polynomial_root<rational>> roots(const polynomial<integer>& p)
+  [[nodiscard]] constexpr std::vector<polynomial_root<rational>> roots(const polynomial<integer>& p,
+                                                                       stop_flag                  stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::linear_roots(factor(p).factors);
+    return detail::linear_roots(factor(p, stop).factors);
   }
 
   /*!
    * \brief The rational roots of a rational polynomial, with their multiplicities, from the factorisation of its
    *        primitive part over the integers.
-   * \param[in] p The polynomial, nonzero.
+   * \param[in] p The polynomial, nonzero. \param[in] stop Polled as \ref factor polls it; none by default.
    * \return The distinct roots with their multiplicities, increasing.
-   * \throws std::domain_error when the polynomial is zero.
+   * \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr std::vector<polynomial_root<rational>> roots(const polynomial<rational>& p)
+  [[nodiscard]] constexpr std::vector<polynomial_root<rational>> roots(const polynomial<rational>& p,
+                                                                       stop_flag                   stop = nullptr)
   {
     detail::require_nonzero(p.is_zero());
-    return detail::linear_roots(factor(detail::integer_part(p)).factors);
+    return detail::linear_roots(factor(detail::integer_part(p), stop).factors);
   }
 } // namespace algebraical
 

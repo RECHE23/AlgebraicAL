@@ -867,9 +867,14 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {Ring::read(a, modulus)};
                                          if (!full) {
-                                           return factorization_of<Ring>(computed(true, [&] {
-                                                                                    return algebraical::square_free_decomposition(x);
-                                                                                  }));
+                                           return factorization_of<Ring>(interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
+                                                                                         if constexpr (std::same_as<typename Ring::type, algebraical::zmod>) {
+                                                                                           return algebraical::square_free_decomposition(x, stop);
+                                                                                         }
+                                                                                         else {
+                                                                                           return algebraical::square_free_decomposition(x);
+                                                                                         }
+                                                                                       }));
                                          }
                                          return factorization_of<Ring>(interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
                                                                                        return algebraical::factor(x, stop);
@@ -886,7 +891,9 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x   {Ring::read(a, modulus)};
-                                         const auto out {computed(true, [&] { return algebraical::roots(x); })};
+                                         const auto out {interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
+                                                                         return algebraical::roots(x, stop);
+                                                                       })};
                                          using Root = typename decltype(out)::value_type;
                                          return list_of(out, [](const Root& root) {
                                                           if constexpr (std::same_as<decltype(root.value), algebraical::zmod>) {
@@ -907,7 +914,9 @@ namespace {
   {
     return translated([&] {
                         const auto x {residue_ring::read(a, modulus)};
-                        return computed(true, [&] { return algebraical::is_irreducible(x); });
+                        return interruptible(may_be_slow(x), [&](algebraical::stop_flag stop) {
+                                               return algebraical::is_irreducible(x, stop);
+                                             });
                       });
   }
 
@@ -991,7 +1000,7 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {matrix_of<Ring>(a, modulus)};
-                                         return Ring::write(computed(heavy(x), [&] { return determinant(x); }));
+                                         return Ring::write(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return determinant(x, stop); }));
                                        });
                       });
   }
@@ -1003,7 +1012,7 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {matrix_of<Ring>(a, modulus)};
-                                         return PyLong_FromSize_t(computed(heavy(x), [&] { return rank(x); }));
+                                         return PyLong_FromSize_t(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return rank(x, stop); }));
                                        });
                       });
   }
@@ -1017,7 +1026,7 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
                                          if constexpr (algebraical::field<typename Ring::type>) {
                                            const auto x    {matrix_of<Ring>(a, modulus)};
-                                           const auto form {computed(heavy(x), [&] { return rref(x); })};
+                                           const auto form {interruptible(heavy(x), [&](algebraical::stop_flag stop) { return rref(x, stop); })};
                                            return tuple_of(owned {rows_of<Ring>(form.reduced)},
                                                            owned {list_of(form.pivots, [](std::size_t c) {
                                                                             return PyLong_FromSize_t(c);
@@ -1039,7 +1048,7 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) -> PyObject* {
                                          if constexpr (algebraical::field<typename Ring::type>) {
                                            const auto x {matrix_of<Ring>(a, modulus)};
-                                           return rows_of<Ring>(computed(heavy(x), [&] { return kernel(x); }));
+                                           return rows_of<Ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return kernel(x, stop); }));
                                          }
                                          else {
                                            throw std::invalid_argument {"matrix: the kernel needs a field"};
@@ -1059,10 +1068,10 @@ namespace {
                                          if constexpr (algebraical::field<typename Ring::type>) {
                                            const auto x {matrix_of<Ring>(a, modulus)};
                                            if (b == Py_None) {
-                                             return rows_of<Ring>(computed(heavy(x), [&] { return inverse(x); }));
+                                             return rows_of<Ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return inverse(x, stop); }));
                                            }
                                            const auto y {matrix_of<Ring>(b, modulus)};
-                                           return rows_of<Ring>(computed(heavy(x), [&] { return solve(x, y); }));
+                                           return rows_of<Ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return solve(x, y, stop); }));
                                          }
                                          else {
                                            throw std::invalid_argument {"matrix: solving needs a field"};
@@ -1080,9 +1089,9 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {matrix_of<Ring>(a, modulus)};
-                                         return coefficients_of<Ring>(computed(heavy(x), [&] {
-                                                                                 return characteristic_polynomial(x);
-                                                                               }));
+                                         return coefficients_of<Ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) {
+                                                                                      return characteristic_polynomial(x, stop);
+                                                                                    }));
                                        });
                       });
   }
@@ -1094,9 +1103,9 @@ namespace {
     return translated([&]() -> PyObject* {
                         const auto x {matrix_of<integer_ring>(a, integer {})};
                         if (!transform) {
-                          return rows_of<integer_ring>(computed(heavy(x), [&] { return algebraical::hermite_form(x); }));
+                          return rows_of<integer_ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return algebraical::hermite_form(x, stop); }));
                         }
-                        const auto out {computed(heavy(x), [&] { return algebraical::hermite_with_transform(x); })};
+                        const auto out {interruptible(heavy(x), [&](algebraical::stop_flag stop) { return algebraical::hermite_with_transform(x, stop); })};
                         return tuple_of(owned {rows_of<integer_ring>(out.form)}, owned {rows_of<integer_ring>(out.transform)});
                       });
   }
@@ -1105,7 +1114,7 @@ namespace {
   {
     return translated([&] {
                         const auto x {matrix_of<integer_ring>(a, integer {})};
-                        return rows_of<integer_ring>(computed(heavy(x), [&] { return algebraical::smith_form(x); }));
+                        return rows_of<integer_ring>(interruptible(heavy(x), [&](algebraical::stop_flag stop) { return algebraical::smith_form(x, stop); }));
                       });
   }
 
@@ -1888,9 +1897,9 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
-                                         return terms_of_mpoly<Ring>(computed(x.term_count() > 1 && e > 2, [&] {
-                                                                                return pow(x, e);
-                                                                              }));
+                                         return terms_of_mpoly<Ring>(interruptible(x.term_count() > 1 && e > 2, [&](algebraical::stop_flag stop) {
+                                                                                     return pow(x, e, stop);
+                                                                                   }));
                                        });
                       });
   }

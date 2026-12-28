@@ -250,20 +250,23 @@ namespace algebraical {
      * \brief The square-free decomposition over `GF(p)` of a monic polynomial: Yun's loop on the factors whose
      *        multiplicity `p` does not divide, then the same on the `p`-th root of what remains, the multiplicities
      *        times `p`.
-     * \param[in] f The polynomial, monic, modulo a prime.
+     * \param[in] f The polynomial, monic, modulo a prime. \param[in] stop Polled at each GCD; none by default.
      * \return The square-free and pairwise coprime monic factors with their multiplicities, by increasing
-     *         multiplicity.
+     *         multiplicity. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::vector<polynomial_factor<zmod>> square_free_modular(polynomial<zmod> f)
+    [[nodiscard]] constexpr std::vector<polynomial_factor<zmod>> square_free_modular(polynomial<zmod> f,
+                                                                                     stop_flag        stop = nullptr)
     {
       std::vector<polynomial_factor<zmod>> out;
       std::uint64_t                        scale {1};
       while (f.degree() > 0) {
-        polynomial<zmod> c {gcd(f, derivative(f))};
+        algebraical::detail::throw_if_stopped(stop);
+        polynomial<zmod> c {gcd(f, derivative(f), stop)};
         polynomial<zmod> w {f / c};
         std::uint64_t    i {1};
         while (w.degree() > 0) {
-          polynomial<zmod> y {gcd(w, c)};
+          algebraical::detail::throw_if_stopped(stop);
+          polynomial<zmod> y {gcd(w, c, stop)};
           polynomial<zmod> z {w / y};
           if (z.degree() > 0) {
             out.push_back({.factor = std::move(z), .multiplicity = i * scale});
@@ -375,13 +378,16 @@ namespace algebraical {
     }
 
     //! \brief `base^e mod m` by squaring. \param[in] base The base, reduced modulo `m`. \param[in] e The exponent.
-    //! \param[in] r The modulus's reducer. \return The power, reduced.
+    //! \param[in] r The modulus's reducer. \param[in] stop Polled at each squaring; none by default.
+    //! \return The power, reduced. \throws algebraical::stopped when `stop` is set.
     [[nodiscard]] constexpr polynomial<zmod> power_mod(const polynomial<zmod>& base,
                                                        const integer&          e,
-                                                       const reducer&          r)
+                                                       const reducer&          r,
+                                                       stop_flag               stop = nullptr)
     {
       polynomial<zmod> out {one_like(base)};
       for (std::size_t i {e.bit_length()}; i > 0; --i) {
+        algebraical::detail::throw_if_stopped(stop);
         out = reduce(out * out, r);
         if (e.test_bit(i - 1)) {
           out = reduce(out * base, r);
@@ -402,16 +408,19 @@ namespace algebraical {
       integer              p;     //!< The characteristic.
     };
 
-    //! \brief The Frobenius table modulo a monic `m`. \param[in] r The modulus's reducer. \return The table.
-    [[nodiscard]] constexpr frobenius_table make_frobenius(const reducer& r)
+    //! \brief The Frobenius table modulo a monic `m`. \param[in] r The modulus's reducer. \param[in] stop Polled
+    //! at each squaring and row; none by default. \return The table. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr frobenius_table make_frobenius(const reducer& r,
+                                                           stop_flag      stop = nullptr)
     {
       const integer&         p     {r.modulus.context()};
       const auto             n     {static_cast<std::size_t>(r.modulus.degree())};
       const polynomial<zmod> x     {reduce(polynomial<zmod>::monomial(r.modulus.one(), 1), r)};
-      const polynomial<zmod> xp    {power_mod(x, p, r)};
+      const polynomial<zmod> xp    {power_mod(x, p, r, stop)};
       frobenius_table        table {.rows = {}, .width = (2 * p.bit_length()) + static_cast<std::size_t>(std::bit_width(n)) + 2, .p = p};
       polynomial<zmod>       row   {one_like(x)};
       for (std::size_t i {0}; i < n; ++i) {
+        algebraical::detail::throw_if_stopped(stop);
         table.rows.push_back(kronecker_pack(values(row), table.width));
         row = reduce(row * xp, r);
       }
@@ -445,7 +454,7 @@ namespace algebraical {
     {
       std::vector<degree_part> out;
       const reducer            r     {make_reducer(f)};
-      const frobenius_table    table {make_frobenius(r)};
+      const frobenius_table    table {make_frobenius(r, stop)};
       const polynomial<zmod>   x     {polynomial<zmod>::monomial(f.one(), 1)};
       polynomial<zmod>         h     {reduce(x, r)};
       polynomial<zmod>         rest  {f};
@@ -454,7 +463,7 @@ namespace algebraical {
         algebraical::detail::throw_if_stopped(stop);
         ++d;
         h = frobenius(h, table);
-        polynomial<zmod> g {gcd(rest, h - x)};
+        polynomial<zmod> g {gcd(rest, h - x, stop)};
         if (g.degree() > 0) {
           rest                    = rest / g;
           out.push_back({.product = std::move(g), .degree = d});
@@ -530,7 +539,7 @@ namespace algebraical {
           else {
             b = power_mod(a, half, r) - one_like(u);
           }
-          polynomial<zmod> g {gcd(u, b)};
+          polynomial<zmod> g {gcd(u, b, stop)};
           if (g.degree() > 0 && g.degree() < u.degree()) {
             pending.push_back(u / g);
             pending.push_back(std::move(g));
@@ -1045,17 +1054,18 @@ namespace algebraical {
   /*!
    * \brief The square-free decomposition over `GF(p)`: `p = unit · Π a_i^i`, the `a_i` square-free, pairwise
    *        coprime and monic; the multiplicities that the characteristic divides come from `p`-th roots.
-   * \param[in] p The polynomial, modulo a prime.
+   * \param[in] p The polynomial, modulo a prime. \param[in] stop Polled at each GCD; none by default.
    * \return The unit (the leading coefficient) and the `a_i` of degree at least 1 with their `i`, by increasing
    *         `i`; the unit zero and no factor for zero.
-   * \throws std::domain_error when the modulus is not prime.
+   * \throws std::domain_error when the modulus is not prime. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr polynomial_factorization<zmod> square_free_decomposition(const polynomial<zmod>& p)
+  [[nodiscard]] constexpr polynomial_factorization<zmod> square_free_decomposition(const polynomial<zmod>& p,
+                                                                                   stop_flag               stop = nullptr)
   {
     detail::require_prime_modulus(p);
     polynomial_factorization<zmod> out {.unit = p.leading(), .factors = {}};
     if (p.degree() > 0) {
-      out.factors = detail::square_free_modular(monic(p));
+      out.factors = detail::square_free_modular(monic(p), stop);
     }
     return out;
   }
@@ -1073,7 +1083,7 @@ namespace algebraical {
   [[nodiscard]] constexpr polynomial_factorization<zmod> factor(const polynomial<zmod>& p,
                                                                 stop_flag               stop = nullptr)
   {
-    const polynomial_factorization<zmod> square_free {square_free_decomposition(p)};
+    const polynomial_factorization<zmod> square_free {square_free_decomposition(p, stop)};
     polynomial_factorization<zmod>       out         {.unit = square_free.unit, .factors = {}};
     for (const polynomial_factor<zmod>& part : square_free.factors) {
       for (polynomial<zmod>& irreducible : detail::factor_square_free_modular(part.factor, stop)) {
@@ -1141,21 +1151,22 @@ namespace algebraical {
   /*!
    * \brief Whether a polynomial is irreducible over `GF(p)`: of degree at least 1, square-free, and one product in
    *        its distinct-degree factorisation, of its own degree.
-   * \param[in] p The polynomial, modulo a prime.
+   * \param[in] p The polynomial, modulo a prime. \param[in] stop Polled at each degree; none by default.
    * \return Whether it is.
-   * \throws std::domain_error when the modulus is not prime.
+   * \throws std::domain_error when the modulus is not prime. \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr bool is_irreducible(const polynomial<zmod>& p)
+  [[nodiscard]] constexpr bool is_irreducible(const polynomial<zmod>& p,
+                                              stop_flag               stop = nullptr)
   {
     detail::require_prime_modulus(p);
     if (p.degree() < 1) {
       return false;
     }
     const polynomial<zmod> f {monic(p)};
-    if (gcd(f, derivative(f)).degree() > 0) {
+    if (gcd(f, derivative(f), stop).degree() > 0) {
       return false;
     }
-    const std::vector<detail::degree_part> parts {detail::distinct_degree(f)};
+    const std::vector<detail::degree_part> parts {detail::distinct_degree(f, stop)};
     return parts.size() == 1 && parts.front().degree == f.degree();
   }
 } // namespace algebraical

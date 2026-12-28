@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../field/ring.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
@@ -76,12 +77,14 @@ namespace algebraical {
     /*!
      * \brief Gauss and Jordan's elimination with pivots taken only in the first `limit` columns; every column is
      *        reduced. \param[in] a The matrix. \param[in] limit The columns that may hold a pivot, at most `a`'s.
-     * \return The reduced form and its pivot columns.
+     * \param[in] stop Polled at each column. \return The reduced form and its pivot columns.
      * \throws std::domain_error over residues when a pivot is not a unit.
+     * \throws algebraical::stopped when `stop` is set.
      */
     template <field R>
     [[nodiscard]] constexpr row_echelon<R> gauss_jordan(const matrix<R>& a,
-                                                        std::size_t      limit)
+                                                        std::size_t      limit,
+                                                        stop_flag        stop)
     {
       const std::size_t        rows    {a.rows()};
       const std::size_t        columns {a.columns()};
@@ -89,6 +92,7 @@ namespace algebraical {
       std::vector<std::size_t> pivots;
       std::size_t              r       {0};
       for (std::size_t c {0}; c < limit && r < rows; ++c) {
+        throw_if_stopped(stop);
         const std::size_t p {detail::pivot_row(m, columns, rows, r, c)};
         if (p < rows) {
           for (std::size_t j {c}; j < columns; ++j) {
@@ -124,10 +128,11 @@ namespace algebraical {
     /*!
      * \brief Bareiss's fraction-free elimination: each step `m[i][j] ← (m[i][j] · p − m[i][c] · m[r][j]) / q`, `p`
      *        the pivot and `q` the previous one, the division exact (the entries are minors of the matrix).
-     * \param[in] a The matrix.
-     * \return Its rank, and its determinant when it is square.
+     * \param[in] a The matrix. \param[in] stop Polled at each column.
+     * \return Its rank, and its determinant when it is square. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr bareiss_result bareiss(const matrix<integer>& a)
+    [[nodiscard]] constexpr bareiss_result bareiss(const matrix<integer>& a,
+                                                   stop_flag              stop)
     {
       const std::size_t    rows     {a.rows()};
       const std::size_t    columns  {a.columns()};
@@ -136,6 +141,7 @@ namespace algebraical {
       integer              sign     {1};
       std::size_t          r        {0};
       for (std::size_t c {0}; c < columns && r < rows; ++c) {
+        throw_if_stopped(stop);
         std::size_t p {r};
         while (p < rows && m[(p * columns) + c].is_zero()) {
           ++p;
@@ -184,63 +190,73 @@ namespace algebraical {
    * \brief The determinant over the integers: by Bareiss's elimination below order 16, by the multimodular method
    *        from it (the determinant modulo primes below 2^62 joined by the CRT, as many as Hadamard's bound needs:
    *        exact, 30 times faster than Bareiss at 200 × 200 with 64-bit entries).
-   * \param[in] a The matrix, square.
+   * \param[in] a The matrix, square. \param[in] stop Polled at each column or prime.
    * \return The determinant; 1 for 0 × 0.
    * \throws std::invalid_argument when it is not square.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr integer determinant(const matrix<integer>& a)
+  [[nodiscard]] constexpr integer determinant(const matrix<integer>& a,
+                                              stop_flag              stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
     if (a.rows() >= detail::multimodular_order) {
-      return detail::multimodular_determinant(a);
+      return detail::multimodular_determinant(a, stop);
     }
-    return detail::bareiss(a).determinant;
+    return detail::bareiss(a, stop).determinant;
   }
 
   //! \brief The rank over the integers (that over the rationals), by Bareiss's elimination. \param[in] a The matrix.
-  //! \return The rank.
-  [[nodiscard]] constexpr std::size_t rank(const matrix<integer>& a)
+  //! \param[in] stop Polled at each column. \return The rank. \throws algebraical::stopped when `stop` is set.
+  [[nodiscard]] constexpr std::size_t rank(const matrix<integer>& a,
+                                           stop_flag              stop = nullptr)
   {
-    return detail::bareiss(a).rank;
+    return detail::bareiss(a, stop).rank;
   }
 
   /*!
    * \brief The reduced row echelon form over a field, by Gauss and Jordan's elimination (the first nonzero entry of a
    *        column as its pivot).
-   * \param[in] a The matrix.
+   * \param[in] a The matrix. \param[in] stop Polled at each column.
    * \return The form and its pivot columns.
    * \throws std::domain_error over residues when a pivot is not a unit.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
-  [[nodiscard]] constexpr row_echelon<R> rref(const matrix<R>& a)
+  [[nodiscard]] constexpr row_echelon<R> rref(const matrix<R>& a,
+                                              stop_flag        stop = nullptr)
   {
-    return detail::gauss_jordan(a, a.columns());
+    return detail::gauss_jordan(a, a.columns(), stop);
   }
 
-  //! \brief The rank over a field. \param[in] a The matrix. \return The rank.
+  //! \brief The rank over a field. \param[in] a The matrix. \param[in] stop Polled at each column. \return The rank.
   //! \throws std::domain_error over residues when a pivot is not a unit.
+  //! \throws algebraical::stopped when `stop` is set.
   template <field R>
-  [[nodiscard]] constexpr std::size_t rank(const matrix<R>& a)
+  [[nodiscard]] constexpr std::size_t rank(const matrix<R>& a,
+                                           stop_flag        stop = nullptr)
   {
-    return rref(a).pivots.size();
+    return rref(a, stop).pivots.size();
   }
 
   /*!
    * \brief The determinant over a field, by Gaussian elimination: the product of the pivots, its sign changed by
    *        each exchange of rows.
-   * \param[in] a The matrix, square.
+   * \param[in] a The matrix, square. \param[in] stop Polled at each column.
    * \return The determinant; 1 for 0 × 0.
    * \throws std::invalid_argument when it is not square.
    * \throws std::domain_error over residues when a pivot is not a unit.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
-  [[nodiscard]] constexpr R determinant(const matrix<R>& a)
+  [[nodiscard]] constexpr R determinant(const matrix<R>& a,
+                                        stop_flag        stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
     const std::size_t n   {a.rows()};
     std::vector<R>    m   {a.entries()};
     R                 out {a.one()};
     for (std::size_t c {0}; c < n; ++c) {
+      detail::throw_if_stopped(stop);
       const std::size_t p {detail::pivot_row(m, n, n, c, c)};
       if (p == n) {
         return a.zero();
@@ -269,14 +285,16 @@ namespace algebraical {
   /*!
    * \brief A basis of the kernel over a field, `{x : A · x = 0}`: one vector per column without a pivot in the
    *        reduced form, 1 there, 0 at the other free columns, minus the form's entries at the pivot columns.
-   * \param[in] a The matrix.
+   * \param[in] a The matrix. \param[in] stop Polled at each column.
    * \return The basis as the columns of a matrix, `columns(a)` rows by the kernel's dimension.
    * \throws std::domain_error over residues when a pivot is not a unit.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
-  [[nodiscard]] constexpr matrix<R> kernel(const matrix<R>& a)
+  [[nodiscard]] constexpr matrix<R> kernel(const matrix<R>& a,
+                                           stop_flag        stop = nullptr)
   {
-    const row_echelon<R>     form {rref(a)};
+    const row_echelon<R>     form {rref(a, stop)};
     const std::size_t        n    {a.columns()};
     std::vector<bool>        pivot(n, false);
     for (const std::size_t c : form.pivots) {
@@ -302,13 +320,16 @@ namespace algebraical {
    * \brief The solution `X` of `A · X = B` for a regular square `A`, by Gauss and Jordan's elimination of `[A | B]`.
    * \param[in] a `A`, square and regular.
    * \param[in] b `B`, of `A`'s row count.
+   * \param[in] stop Polled at each column.
    * \return `X`.
    * \throws std::invalid_argument when `A` is not square or `B`'s row count is not `A`'s.
    * \throws std::domain_error when `A` is singular (over residues, when a pivot is not a unit) or the rings differ.
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
   [[nodiscard]] constexpr matrix<R> solve(const matrix<R>& a,
-                                          const matrix<R>& b)
+                                          const matrix<R>& b,
+                                          stop_flag        stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
     detail::require_product_shape(a.columns(), b.rows());
@@ -326,7 +347,7 @@ namespace algebraical {
       }
     }
     // Pivots in A's columns only: a singular A is said so, whatever B's entries.
-    const row_echelon<R> form {detail::gauss_jordan(matrix<R> {n, n + k, std::move(joined), a.context()}, n)};
+    const row_echelon<R> form {detail::gauss_jordan(matrix<R> {n, n + k, std::move(joined), a.context()}, n, stop)};
     detail::require_regular(form.pivots.size() < n);
     matrix<R> out             {n, k, a.context()};
     for (std::size_t i {0}; i < n; ++i) {
@@ -339,16 +360,18 @@ namespace algebraical {
 
   /*!
    * \brief The inverse of a regular square matrix over a field.
-   * \param[in] a The matrix, square and regular.
+   * \param[in] a The matrix, square and regular. \param[in] stop Polled at each column.
    * \return `A⁻¹`.
    * \throws std::invalid_argument when it is not square.
    * \throws std::domain_error when it is singular (over residues, when a pivot is not a unit).
+   * \throws algebraical::stopped when `stop` is set.
    */
   template <field R>
-  [[nodiscard]] constexpr matrix<R> inverse(const matrix<R>& a)
+  [[nodiscard]] constexpr matrix<R> inverse(const matrix<R>& a,
+                                            stop_flag        stop = nullptr)
   {
     detail::require_square(a.rows(), a.columns());
-    return solve(a, matrix<R>::identity(a.rows(), a.context()));
+    return solve(a, matrix<R>::identity(a.rows(), a.context()), stop);
   }
 } // namespace algebraical
 

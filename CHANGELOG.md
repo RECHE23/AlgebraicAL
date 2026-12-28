@@ -23,6 +23,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **No `ComplexAlgebraic` operation isolates roots with the GIL held** (A-25): an operand was rebuilt from its
   minimal polynomial and index (all its roots isolated, 0.5 s at degree 40) before the computation released the GIL;
   it is now rebuilt inside it.
+- **Ctrl-C stops the matrices, the polynomials modulo a prime and `mpoly.power`** (A-01, continued): `det`, `rank`,
+  `rref`, `kernel`, `inverse`, `solve`, `charpoly`, `hermite`, `hermite_with_transform` and `smith`; `poly.roots`,
+  `poly.is_irreducible`, `poly.square_free` and `poly.factor` modulo a prime; `mpoly.power`. Each ran with the GIL
+  held and the keystroke waited for its end (a 200 × 200 determinant of 200-bit entries, seconds; a Hermite form with
+  its transform of 60 × 60 entries of 100 bits, much longer). They run on a worker thread that polls a stop flag at
+  each row, prime, remainder or term, and stop within a tenth of a second. In C++, the matrix functions, the residue
+  polynomials' roots, irreducibility test and square-free decomposition, the GCD over a field and `pow`/`product` of
+  `mpolynomial` take a `stop_flag`, defaulted to none. `real.exp`, `real.gamma` and the operations of
+  `ComplexAlgebraic` follow in a later release.
 
 ### Changed
 
