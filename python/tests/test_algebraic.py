@@ -2,6 +2,8 @@
 and irrational, mixed with int and Fraction), integer and rational powers and real roots, the hash consistent with Fraction's, the conversions to Ball, float and
 text, and the errors."""
 import math
+import threading
+import time
 from decimal import Decimal
 import unittest
 from fractions import Fraction
@@ -170,6 +172,52 @@ class TestComplexAlgebraic(unittest.TestCase):
         with self.assertRaises(TypeError):
             i ** 0.5  # type: ignore[operator]
         self.assertEqual(i.__eq__([1]), NotImplemented)
+
+    def test_text_from_balls(self):
+        # Text, complex() and is_real() from balls, a rational part recognised exactly, not from the parts' resultants
+        # (seconds at degree 8 before): 2^(1/20)·i, and roots of degree 20 with no rational part, each quickly.
+        z = ComplexAlgebraic.roots([-2] + [0] * 19 + [1])[10]
+        start = time.perf_counter()
+        self.assertEqual(str(z), "0 + 1.0352649238413775e0i")
+        self.assertEqual(complex(z), 1.0352649238413776j)
+        self.assertFalse(z.is_real())
+        w = ComplexAlgebraic.roots([3, -1, 0, 2] + [0] * 16 + [1])[10]
+        self.assertEqual(str(w), "-1.318663628924266e-1 - 1.0793441210095765e0i")
+        self.assertEqual(complex(w), complex(-0.1318663628924266, -1.0793441210095764))
+        self.assertIn("≈ -1.318663629e-1 - 1.079344121e0i", repr(w))
+        self.assertLess(time.perf_counter() - start, 5.0)
+        # Up to degree 4, as the parts give them.
+        for coefficients in ([1, 0, 1], [-2, 0, 0, 1], [9, 0, -2, 0, 1], [5, -4, 1], [1, 1, 1, 1, 1], [-1, 2, -3, 0, 1]):
+            for x in ComplexAlgebraic.roots(coefficients):
+                re, im = x.real, x.imag
+                self.assertEqual(x.is_real(), not im)
+                self.assertEqual(complex(x), complex(float(re), float(im)))
+                if im:
+                    sign, size = (" - ", -im) if im < 0 else (" + ", im)
+                    self.assertEqual(x.to_string(10), re.to_string(10) + sign + size.to_string(10) + "i")
+                else:
+                    self.assertEqual(x.to_string(10), re.to_string(10))
+
+    def test_gil_released(self):
+        # A root of degree 40, its roots isolated again to write it: another thread advances meanwhile.
+        z = ComplexAlgebraic.roots([-2] + [0] * 39 + [1])[3]
+        ticks = [0]
+        done = threading.Event()
+
+        def count():
+            while not done.is_set():
+                ticks[0] += 1
+                time.sleep(0.01)
+
+        counter = threading.Thread(target=count)
+        counter.start()
+        try:
+            seen = ticks[0]
+            self.assertTrue(str(z).startswith("-9.676806913722464e-1 - "))
+            self.assertGreater(ticks[0], seen)
+        finally:
+            done.set()
+            counter.join()
 
     def test_equal_numbers_hash_alike(self):
         # For each pair among int, Fraction, float, Decimal, complex, RealAlgebraic and ComplexAlgebraic: == implies

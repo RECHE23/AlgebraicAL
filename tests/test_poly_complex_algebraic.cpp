@@ -93,6 +93,34 @@ TEST(poly_complex_algebraic_parts)
   EXPECT_THROWS(static_cast<void>(i.to_ball(0)), std::invalid_argument);
 }
 
+TEST(poly_complex_algebraic_text)
+{
+  // Text and doubles from balls, a rational part recognised exactly (A-14): mixed parts, a zero part, a real number.
+  const complex_algebraic i     {complex_algebraic::i()};
+  const real_algebraic    root2 {real_algebraic::roots(ipoly {-2, 0, 1}).back()};
+  const complex_algebraic z     {complex_algebraic {root2} + i};
+  EXPECT(z.to_string() == root2.to_string() + " + 1i" && z.to_string(3) == "1.41e0 + 1i");
+  EXPECT((complex_algebraic {1} - (complex_algebraic {root2} *i)).to_string(5) == "1 - 1.4142e0i");
+  EXPECT((complex_algebraic {root2} *i).to_string(5) == "0 + 1.4142e0i");
+  EXPECT(complex_algebraic {real_algebraic::roots(ipoly {-2, 0, 0, 1}).back()}.to_string(6) == "1.25992e0");
+  EXPECT(z.to_doubles() == (std::pair {1.4142135623730951, 1.0}));
+  EXPECT((complex_algebraic {rational(1, 2)} - (complex_algebraic {3} *i)).to_doubles() == (std::pair {0.5, -3.0}));
+  EXPECT(complex_algebraic {root2}.to_doubles() == (std::pair {1.4142135623730951, 0.0}));
+  // √(2⁸⁰ + 1) + i: the real part 2⁻⁴¹ above 2⁴⁰, which its first ball takes for that integer, then the check rules
+  // out.
+  const integer        n    {integer {1} << 40U};
+  const real_algebraic near {real_algebraic::roots(ipoly {-((n * n) + integer {1}), 0, 1}).back()};
+  EXPECT((complex_algebraic {near} + i).to_string(20) == near.to_string(20) + " + 1i");
+  // √(9/4 + 2⁻¹⁰⁰) and 1 + 2⁻⁵³ + 2⁻¹⁰⁰√2, a hair above a decimal tie and a tie of doubles: the balls refined.
+  const integer        big       {integer {1} << 100U};
+  const real_algebraic tie       {real_algebraic::roots(ipoly {-((integer {9} *big) + integer {4}), 0, integer {4} *big}).back()};
+  EXPECT((complex_algebraic {tie} + i).to_string(1) == "2e0 + 1i");
+  const real_algebraic hair      {root2 * real_algebraic {rational {integer {1}, big}}};
+  const rational       above_one {(integer {1} << 53U) + integer {1}, integer {1} << 53U};
+  EXPECT((complex_algebraic {hair + real_algebraic {above_one}} + i).to_doubles().first == 1.0000000000000002);
+  EXPECT_THROWS(static_cast<void>(i.to_string(0)), std::invalid_argument);
+}
+
 TEST(poly_complex_algebraic_close_roots)
 {
   // Mignotte's x⁵ − 2(2⁴⁰ x − 1)²: two real roots about 2⁻¹³⁹ apart near 2⁻⁴⁰, which 64 bits do not part. The real

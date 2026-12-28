@@ -7,6 +7,31 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Fixed
+
+- **`ComplexAlgebraic` writes and converts itself without resultants** (audit A-14): `str`, `repr` and `complex()`
+  computed the real and imaginary parts as algebraic numbers, a resultant of degree n² each (9.5 s for `repr` at
+  degree 8). They now round balls of the number, refined until each part settles; a rational part (`0` in `0 + 2i`, or
+  the `1` of `√2 + i`) is recognised exactly, its candidate read from a ball (twice the leading coefficient times the
+  part is an algebraic integer) and checked by a GCD of degree n. `is_real()` calls the C++ test of the ball. At
+  degree 20 each takes under 0.1 s. In C++, `complex_algebraic::to_doubles()` gives the two `double`s.
+- **Over a small field, `mpoly.factor` again tries every point, and the other variables** (A-37, a regression of
+  2026.12.22): when the other variables take at most 64 values, the points were to be taken all at once, but the
+  search stopped at the third that served, and the lifting in another variable, given no point to start from, tried
+  none. `x^30 - 1 - y^31 + y` over GF(31), irreducible, went to the recombination of 30 factors (about 6·10^8
+  subsets); each point is now taken until an image is irreducible, here `y^31 - y + 1` at `x = 0`: at once.
+- **No `ComplexAlgebraic` operation isolates roots with the GIL held** (A-25): an operand was rebuilt from its
+  minimal polynomial and index (all its roots isolated, 0.5 s at degree 40) before the computation released the GIL;
+  it is now rebuilt inside it.
+
+### Changed
+
+- **Gröbner bases over Q in lex, 4.3 times faster on large coefficients**: Katsura-7 in lex (1150 primes, coefficients
+  of 21 000 digits) took 361 s, now 83 s. The multimodular method reconstructed every coefficient at each prime (125
+  s of the time); it now tries once the primes have grown by an eighth, and first on the coefficient that failed
+  last. The proof of the change of order summed fractions, a GCD per term (150 s); it sums integers over one
+  denominator (9 s).
+
 ## 2026.12.22 — 2026-12-28
 
 ### Fixed

@@ -1,5 +1,6 @@
 """algebraical.mpoly: sparse multivariate polynomials as dicts, over the integers, the rationals and the residues."""
 import random
+import time
 import unittest
 from fractions import Fraction
 
@@ -130,6 +131,12 @@ class TestMpoly(unittest.TestCase):
         self.assertEqual(mpoly.factor({(3, 0): 1, (0, 1): 2}, 3), (1, [({(3, 0): 1, (0, 1): 2}, 1)]))
         with self.assertRaises(ValueError):
             mpoly.factor({(1, 0): 1, (0, 1): 1}, 6)
+        # The audit's A-37 over GF(31), irreducible: x^30 - 1 at every y (30 factors, 6·10^8 subsets to recombine),
+        # y^31 - y + 1 at x = 0, found by taking each of the 31 points.
+        artin = {(30, 0): 1, (0, 0): 30, (0, 31): 30, (0, 1): 1}
+        start = time.perf_counter()
+        self.assertEqual(mpoly.factor(artin, 31), (1, [(artin, 1)]))
+        self.assertLess(time.perf_counter() - start, 10.0)
 
     def test_against_sympy(self):
         try:

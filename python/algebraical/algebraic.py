@@ -366,7 +366,7 @@ class ComplexAlgebraic:
 
     def is_real(self) -> bool:
         """Whether the number is real."""
-        return not self.imag
+        return bool(_algebraical.complex_algebraic_is_real(self._value))
 
     def conjugate(self) -> "ComplexAlgebraic":
         """Return the complex conjugate."""
@@ -397,7 +397,7 @@ class ComplexAlgebraic:
         return f"ComplexAlgebraic(root {self.index} of {self.minimal_polynomial} ≈ {self.to_string(10)})"
 
     def __complex__(self) -> complex:
-        return complex(float(self.real), float(self.imag))
+        return complex(*_algebraical.complex_algebraic_doubles(self._value))
 
     def __bool__(self) -> bool:
         return self._value[0] != [0, 1]

@@ -1140,8 +1140,9 @@ namespace algebraical {
      *        coefficient in `x_v` does not vanish there and the image is square-free. Of \ref point_count such
      *        points the one with the fewest factors is kept, at once when it is irreducible; none after \ref
      *        field_attempts draws without one (the field too small for the degrees). When there are no more points
-     *        than draws (\ref point_space), each is taken once, in order, whatever the round: over GF(2) in two
-     *        variables there are two, and each image may be of high degree.
+     *        than draws (\ref point_space), every one is taken, once, in order, whatever the round, until an image is
+     *        irreducible: over GF(2) in two variables there are two, and each image may be of high degree; over
+     *        GF(23), `x² − y` splits at `y = 1, 2, 3, 4` and not at 5.
      * \param[in] f The polynomial, square-free and separable in `x_v`. \param[in] v The main variable.
      * \param[in] round The round: the origin first in round 0, the random values seeded by it.
      * \param[in] stop Polled at each point. \return The point and its image's factors.
@@ -1151,14 +1152,15 @@ namespace algebraical {
                                                          std::uint64_t round,
                                                          stop_flag     stop)
     {
-      const zpoly                        lead  {leading_in(f, v)};
-      const zmod                         zero  {f.zero()};
-      field_evaluation                   best  {.point = {}, .factors = {}};
-      std::size_t                        found {0};
-      std::uint64_t                      state {round};
-      const std::optional<std::uint64_t> all   {point_space(f)};
-      const std::uint64_t                p     {all.has_value() ? f.context().to<std::uint64_t>() : 0}; // a word then
-      for (std::uint64_t attempt {0}; found < point_count && attempt < all.value_or(field_attempts); ++attempt) {
+      const zpoly                        lead   {leading_in(f, v)};
+      const zmod                         zero   {f.zero()};
+      field_evaluation                   best   {.point = {}, .factors = {}};
+      std::size_t                        found  {0};
+      std::uint64_t                      state  {round};
+      const std::optional<std::uint64_t> all    {point_space(f)};
+      const std::uint64_t                p      {all.has_value() ? f.context().to<std::uint64_t>() : 0}; // a word then
+      const std::size_t                  wanted {all.has_value() ? std::numeric_limits<std::size_t>::max() : point_count};
+      for (std::uint64_t attempt {0}; found < wanted && attempt < all.value_or(field_attempts); ++attempt) {
         throw_if_stopped(stop);
         std::vector<zmod> point (f.variables(), zero);
         std::uint64_t     digits {attempt};
@@ -1196,7 +1198,7 @@ namespace algebraical {
         }
         ++found;
         if (best.factors.size() == 1) {
-          found = point_count;
+          found = wanted;
         }
       }
       return best;
@@ -1311,10 +1313,12 @@ namespace algebraical {
     };
 
     /*!
-     * \brief Wang's lifting over a prime field with `lc` imposed on every factor, at a point given, then at the points
-     *        of up to \ref field_rounds rounds more, tried again at each with fewer factors than the kept one.
+     * \brief Wang's lifting over a prime field with `lc` imposed on every factor, at a point given (or that of \ref
+     *        field_point's round 0), then at the points of up to \ref field_rounds rounds more, tried again at each
+     *        with fewer factors than the kept one; no round more when every point is taken in each (\ref
+     *        point_space).
      * \param[in] f The polynomial, square-free, separable and primitive in `x_v`, monic. \param[in] v The main
-     *            variable. \param[in] start The point given, or one without factors to start from the rounds.
+     *            variable. \param[in] start The point given, or one without factors for round 0's.
      * \param[in] stop Polled at each point and degree. \return The point kept and, when the lifting ended with no
      *         error, the factors, of the same number as its image's.
      */
@@ -1336,6 +1340,9 @@ namespace algebraical {
       // Images split further over a small field than the polynomial does, and the lifting then fails: more points,
       // the lifting tried again at each with fewer factors (a point without any counts as one with ever more).
       field_lifting out {.best = std::move(start), .lifted = std::nullopt};
+      if (out.best.factors.empty()) {
+        out.best = field_point(f, v, 0, stop);
+      }
       if (!out.best.factors.empty()) {
         out.lifted = lift(out.best);
       }

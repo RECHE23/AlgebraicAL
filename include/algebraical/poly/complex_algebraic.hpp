@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -156,6 +157,158 @@ namespace algebraical {
         keep();
       }
       return std::move(pool.at(0));
+    }
+
+    /*!
+     * \brief Whether the real (or imaginary) part is the rational `m`: the roots of the minimal polynomial `f` with
+     *        that part are `m + it` (or `t + im`) for the real roots `t` of `gcd(A, B)`, where `f(m + ix) = A + iB`
+     *        (or `f(x + im)`), `A` and `B` rational; each is found among `f`'s roots by its ball (it is one of them,
+     *        so the refinement ends), and the number is one of them or not.
+     * \param[in] imaginary Whether the imaginary part. \param[in] m The rational. \return Whether.
+     */
+    [[nodiscard]] constexpr bool has_part(bool            imaginary,
+                                          const rational& m) const
+    {
+      using qpoly = polynomial<rational>;
+      const polynomial<integer> f        {minimal_polynomial()};
+      const qpoly               variable {rational {}, rational {1}};
+      qpoly                     re       {m};
+      qpoly                     im       {variable};
+      if (imaginary) {
+        re = variable;
+        im = qpoly {m};
+      }
+      qpoly a {rational {}};
+      qpoly b {rational {}};
+      for (std::size_t k {f.coefficients().size()}; k > 0; --k) { // Horner's over Q(i): (A + iB)(re + i·im) + c
+        const qpoly next_a {(a * re) - (b * im) + qpoly {rational {f.coefficients()[k - 1]}}};
+        b = (a * im) + (b * re);
+        a = next_a;
+      }
+      const std::vector<complex_algebraic> all {roots_of_factor(f)};
+      return std::ranges::any_of(real_algebraic::roots(gcd(a, b)), [&](const real_algebraic& t) {
+                                   std::vector<complex_algebraic> pool {all};
+                                   std::size_t                    bits {base_precision};
+                                   const auto                     keep = [&] {
+                                                                           real::ball         known {m, bits};
+                                                                           real::ball         found {t.to_ball(bits)};
+                                                                           if (imaginary) {
+                                                                             std::swap(known, found);
+                                                                           }
+                                                                           const real::complex_ball target {std::move(known), std::move(found)};
+                                                                           std::erase_if(pool, [&target](const complex_algebraic& c) { return !overlaps(c.ball_, target); });
+                                                                         };
+                                   keep();
+                                   while (pool.size() > 1) {
+                                     for (complex_algebraic& c : pool) {
+                                       c.refine();
+                                     }
+                                     bits *= 2;
+                                     keep();
+                                   }
+                                   return pool.at(0).index_ == index_;
+                                 });
+    }
+
+    /*!
+     * \brief The real or imaginary part when rational, found without the resultants of \ref real and \ref
+     *        imaginary. `2·lc·Re z` (`lc` the minimal polynomial's leading coefficient) is an algebraic integer, so
+     *        an integer when rational, which a ball of it tells (and as `2·lc·Im z`); it is then checked exactly
+     *        (\ref has_part).
+     * \param[in] imaginary Whether the imaginary part (else the real one). \return The part, or nothing when
+     *            irrational.
+     */
+    [[nodiscard]] constexpr std::optional<rational> rational_part(bool imaginary) const
+    {
+      if (imaginary && is_real()) {
+        return rational {};
+      }
+      if (is_rational()) {
+        return to_rational();
+      }
+      if (is_real()) {
+        return std::nullopt;
+      }
+      const integer          scale     {minimal_polynomial().coefficients().back() * integer {2}};
+      std::size_t            precision {base_precision};
+      std::optional<integer> candidate;
+      bool                   none      {false};
+      while (!candidate.has_value() && !none) {
+        const real::complex_ball b    {to_ball(precision)};
+        real::ball               part {b.real()};
+        if (imaginary) {
+          part = b.imaginary();
+        }
+        part = part * real::ball {scale, precision};
+        const integer low  {part.lower(precision).to_integer(real::rounding_mode::toward_positive)};
+        const integer high {part.upper(precision).to_integer(real::rounding_mode::toward_negative)};
+        none = low > high;
+        if (low == high) {
+          candidate = low;
+        }
+        precision *= 2;
+      }
+      if (none) {
+        return std::nullopt;
+      }
+      rational value {std::move(candidate).value(), scale};
+      if (has_part(imaginary, value)) {
+        return value;
+      }
+      return std::nullopt;
+    }
+
+    /*!
+     * \brief A part in text: a rational as `p/q`, an irrational correctly rounded to `digits` significant digits, as
+     *        \ref real_algebraic::to_string writes them; from balls, refined until the digits settle.
+     * \param[in] imaginary Whether the imaginary part. \param[in] digits The digits, at least 1. \return The text.
+     */
+    [[nodiscard]] constexpr std::string part_text(bool        imaginary,
+                                                  std::size_t digits) const
+    {
+      const std::optional<rational> exact {rational_part(imaginary)};
+      if (exact.has_value()) {
+        return exact->to_string();
+      }
+      std::size_t precision {(digits * 4) + 16};
+      real::ball  part      {part_ball(imaginary, precision)};
+      while (part.lower(precision).to_string(digits) != part.upper(precision).to_string(digits)) {
+        precision *= 2;
+        part       = part_ball(imaginary, precision);
+      }
+      return part.lower(precision).to_string(digits);
+    }
+
+    /*!
+     * \brief A part as the nearest `double`: exact for a rational, else from balls refined until both ends round
+     *        alike (an irrational is never halfway between two doubles).
+     * \param[in] imaginary Whether the imaginary part. \return The double.
+     */
+    [[nodiscard]] constexpr double part_double(bool imaginary) const
+    {
+      const std::optional<rational> exact {rational_part(imaginary)};
+      if (exact.has_value()) {
+        return exact->to_double();
+      }
+      std::size_t precision {base_precision};
+      real::ball  part      {part_ball(imaginary, precision)};
+      while (part.lower(precision).to_double() != part.upper(precision).to_double()) {
+        precision *= 2;
+        part       = part_ball(imaginary, precision);
+      }
+      return part.lower(precision).to_double();
+    }
+
+    //! \brief A ball of a part. \param[in] imaginary Whether the imaginary part. \param[in] precision Its bits.
+    //! \return It.
+    [[nodiscard]] constexpr real::ball part_ball(bool        imaginary,
+                                                 std::size_t precision) const
+    {
+      const real::complex_ball b {to_ball(precision)};
+      if (imaginary) {
+        return b.imaginary();
+      }
+      return b.real();
     }
 
     //! \brief The polynomial `x^n f(1 / x)` of an irreducible `f` with `f(0) ≠ 0`, irreducible too.
@@ -395,24 +548,37 @@ namespace algebraical {
 
     /*!
      * \brief The number in text, `re + im i` (or `re - im i`, or `re` alone when real), each part as \ref
-     *        real_algebraic::to_string writes it.
+     *        real_algebraic::to_string writes it, without the resultants of \ref real and \ref imaginary, from
+     *        balls, a rational part recognised exactly.
      * \param[in] digits The significant digits of an irrational part, at least 1. \return The text.
      * \throws std::invalid_argument when `digits` is 0.
      */
     [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17) const
     {
-      std::string out {real().to_string(digits)};
+      if (digits == 0) {
+        throw std::invalid_argument {"complex_algebraic: at least one digit"};
+      }
+      std::string out {part_text(false, digits)};
       if (is_real()) {
         return out;
       }
-      const real_algebraic im {imaginary()};
-      if (im.sign() < 0) {
-        out += " - " + (-im).to_string(digits) + "i";
+      const std::string im {part_text(true, digits)};
+      if (im.front() == '-') {
+        out += " - " + im.substr(1) + "i";
       }
       else {
-        out += " + " + im.to_string(digits) + "i";
+        out += " + " + im + "i";
       }
       return out;
+    }
+
+    /*!
+     * \brief The nearest `double`s to the real and imaginary parts, without \ref real and \ref imaginary.
+     * \return The two.
+     */
+    [[nodiscard]] constexpr std::pair<double, double> to_doubles() const
+    {
+      return {part_double(false), part_double(true)};
     }
 
     //! \brief Equality, exact: the same minimal polynomial and the same index. \param[in] a,b The numbers.

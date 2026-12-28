@@ -336,6 +336,8 @@ TEST(poly_multivariate_factor_prime_fields)
     // fails at every round of points, and in y succeeds, its image irreducible at x = 0.
     const auto [x, y, z, one] {three(3)};
     EXPECT(shape((x * x) - pow(y, 3) + y - one) == (std::vector<std::size_t> {3, 1}));
+    // In y from no point (the audit's A-37: no round when the points are few, so nothing was tried).
+    EXPECT(mf::field_lift((x * x) - pow(y, 3) + y - one, 1, {.point = {}, .factors = {}}, nullptr).lifted.has_value());
     // Beside x + y: in y, both factors.
     EXPECT(shape(((x * x) - pow(y, 3) + y - one) * (x + y)) == (std::vector<std::size_t> {1, 1, 3, 1}));
   }
@@ -361,6 +363,22 @@ TEST(poly_multivariate_factor_prime_fields)
     const mf::field_evaluation first  {mf::field_point(split, 0, 0, nullptr)};
     const mf::field_lifting    lifted {mf::field_lift(split, 0, first, nullptr)};
     EXPECT(first.factors.size() == 2 && lifted.best.factors.size() == 1 && lifted.lifted.has_value());
+  }
+  {
+    // Few points (A-37), each taken: x² − y over GF(23) splits at y = 1, 2, 3, 4, the first three that serve, and not
+    // at 5. x^30 − 1 − y^31 + y over GF(31), irreducible: x^30 − 1 at every y, 30 factors, and the lifting in x
+    // fails; in y, y^31 − y + 1 (irreducible, Artin and Schreier's) at x = 0 (the recombination of 30 factors before).
+    const integer              m      {23};
+    const zmod                 unit   {integer {1}, m};
+    const Z                    square {Z::from_terms(2, {{.exponents = {2, 0}, .coefficient = unit}, {.exponents = {0, 1}, .coefficient = -unit}}, m)};
+    const mf::field_evaluation at     {mf::field_point(square, 0, 0, nullptr)};
+    EXPECT(at.factors.size() == 1 && (at.point.at(1) == zmod {integer {5}, m}));
+    const integer q                   {31};
+    const zmod    one                 {integer {1}, q};
+    const Z       artin               {Z::from_terms(2, {{.exponents = {30, 0}, .coefficient = one}, {.exponents = {0, 0}, .coefficient = -one},
+                                                       {.exponents = {0, 31}, .coefficient = -one}, {.exponents = {0, 1}, .coefficient = one}},
+                                                     q)};
+    EXPECT(shape(artin) == (std::vector<std::size_t> {31, 1}));
   }
   {
     // The Kronecker substitution's degree overflows a word; passes the bound, 2^20 (1024 · 1025).

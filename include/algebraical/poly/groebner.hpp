@@ -352,18 +352,21 @@ namespace algebraical {
      * \brief An element over the rationals from its values modulo the product, if each reconstructs: a value times
      *        the denominators' lcm so far, when small, else by \ref rational_reconstruction.
      * \param[in] terms The element's terms. \param[in] product The modulus. \param[in] bound `⌊√(product/2)⌋`.
-     * \param[in] like A polynomial of the variables and order. \return The element, or nothing.
+     * \param[in] like A polynomial of the variables and order. \param[out] failed The term that did not
+     *             reconstruct, when none is returned. \return The element, or nothing.
      */
     [[nodiscard]] constexpr std::optional<mpolynomial<rational>> reconstruct_element(
       std::span<const monomial_term<integer>> terms,
       const integer&                          product,
       const integer&                          bound,
-      const mpolynomial<rational>&            like)
+      const mpolynomial<rational>&            like,
+      std::size_t&                            failed)
     {
       integer                               denominator {1};
       std::vector<monomial_term<rational>>  out;
-      for (const monomial_term<integer>& t : terms) {
-        integer scaled {(t.coefficient * denominator) % product};
+      for (std::size_t j {0}; j < terms.size(); ++j) {
+        const monomial_term<integer>& t      {terms[j]};
+        integer                       scaled {(t.coefficient * denominator) % product};
         balance(scaled, product);
         std::optional<rational> c;
         if (abs(scaled) <= bound) {
@@ -372,6 +375,7 @@ namespace algebraical {
         else {
           c = rational_reconstruction(t.coefficient, product, bound);
           if (!c.has_value()) {
+            failed = j;
             return std::nullopt;
           }
           denominator = lcm(denominator, c->denominator());
@@ -493,10 +497,17 @@ namespace algebraical {
       return holds;
     }
 
+    //! \brief The growth, as a fraction `1/8` of the agreeing primes, between two reconstructions of
+    //!        \ref multimodular_basis, at most an eighth more primes than needed.
+    inline constexpr std::size_t reconstruction_step {8};
+
     /*!
      * \brief A reduced basis over the rationals by the multimodular method: its images modulo the primes below
      *        `2^62`, combined while their leading monomials agree (on a change, the majority wins: unlucky primes are
-     *        finitely many), reconstructed, and returned once a reconstruction repeats and is proven.
+     *        finitely many), reconstructed, and returned once a reconstruction repeats and is proven. A
+     *        reconstruction costs the square of the product's size per coefficient, so it is tried only once the
+     *        primes have grown by an eighth (\ref reconstruction_step), and first on the coefficient that failed
+     *        last: Katsura-7 in lex needs 1150 primes, and reconstructing at each took 125 s.
      * \param[in] like A polynomial of the basis's variables and order. \param[in] image_of The image modulo a prime,
      *            nonempty, its elements sorted alike, or nothing when the prime does not serve. \param[in] proven
      *            Whether a candidate is the basis. \param[in] stop A flag that stops it, polled at each prime.
@@ -508,12 +519,14 @@ namespace algebraical {
                                                                                   Proof                        proven,
                                                                                   stop_flag                    stop = nullptr)
     {
-      combined_basis                                    sum      {.elements = {}, .product = integer {1}};
-      std::size_t                                       agree    {0};
-      std::size_t                                       disagree {0};
-      std::optional<std::vector<mpolynomial<rational>>> last;
-      limb                                              prime    {word_prime_start + 1};
-      std::optional<std::vector<mpolynomial<rational>>> found;
+      combined_basis                                     sum      {.elements = {}, .product = integer {1}};
+      std::size_t                                        agree    {0};
+      std::size_t                                        disagree {0};
+      std::optional<std::vector<mpolynomial<rational>>>  last;
+      limb                                               prime    {word_prime_start + 1};
+      std::optional<std::vector<mpolynomial<rational>>>  found;
+      std::size_t                                        next     {1}; // the count of agreeing primes to try at
+      std::optional<std::pair<std::size_t, std::size_t>> stuck;        // the element and term that failed last
       while (!found.has_value()) {
         throw_if_stopped(stop);
         prime = word_prime_below(prime);
@@ -533,7 +546,9 @@ namespace algebraical {
           sum      = {.elements = std::vector<std::vector<monomial_term<integer>>>(image->size()), .product = integer {1}};
           agree    = 0;
           disagree = 0;
+          next     = 1;
           last.reset();
+          stuck.reset();
         }
         const ntheory::detail::modulus64 modulus {prime};
         const limb                       inverse {word_inverse(ntheory::detail::residue(sum.product, prime), prime)};
@@ -542,14 +557,24 @@ namespace algebraical {
         }
         sum.product *= integer {prime};
         ++agree;
-        const integer                      bound {isqrt(sum.product >> 1U)};
+        if (agree < next) {
+          continue;
+        }
+        next = agree + 1 + (agree / reconstruction_step);
+        const integer bound {isqrt(sum.product >> 1U)};
+        // The coefficient that failed last: while it does not reconstruct, the others need not be tried.
+        bool whole          {!stuck.has_value() ||
+                             rational_reconstruction(sum.elements[stuck->first][stuck->second].coefficient, sum.product, bound).has_value()};
         std::vector<mpolynomial<rational>> candidate;
-        bool                               whole {true};
         for (std::size_t k {0}; k < sum.elements.size() && whole; ++k) {
-          std::optional<mpolynomial<rational>> g {reconstruct_element(sum.elements[k], sum.product, bound, like)};
+          std::size_t                          failed {0};
+          std::optional<mpolynomial<rational>> g      {reconstruct_element(sum.elements[k], sum.product, bound, like, failed)};
           whole = g.has_value();
           if (whole) {
             candidate.push_back(std::move(*g));
+          }
+          else {
+            stuck = std::pair {k, failed};
           }
         }
         if (!whole) {
@@ -723,6 +748,30 @@ namespace algebraical {
       return index;
     }
 
+    //! \brief A vector of rationals as integers over one denominator.
+    struct integral_form
+    {
+      std::vector<integer> values;      //!< The entries times the denominator.
+      integer              denominator; //!< The lcm of the entries' denominators.
+    };
+
+    /*!
+     * \brief A vector of rationals over the lcm of its denominators.
+     * \param[in] form The vector. \return Its entries times that lcm, and the lcm.
+     */
+    [[nodiscard]] constexpr integral_form integral(std::span<const rational> form)
+    {
+      integral_form out {.values = {}, .denominator = integer {1}};
+      for (const rational& c : form) {
+        out.denominator = lcm(out.denominator, c.denominator());
+      }
+      out.values.reserve(form.size());
+      for (const rational& c : form) {
+        out.values.push_back(c.numerator() * (out.denominator / c.denominator()));
+      }
+      return out;
+    }
+
     /*!
      * \brief Whether a candidate is the reduced Gröbner basis in another order of the ideal `I` a zero-dimensional
      *        reduced basis generates, its terms standard for its leading monomials: these leave as many standard
@@ -759,20 +808,32 @@ namespace algebraical {
       std::vector<fglm::monomial>        known;
       std::vector<std::vector<rational>> forms;
       bool                               inside {true};
+      // Over the integers: each element times its denominators' lcm, each form times its own, the sum over the lcm
+      // of those; no GCD in the sum (Katsura-7's lex coefficients have 21 000 digits: as fractions, 150 s).
       for (std::size_t k {0}; k < candidate.size() && inside; ++k) {
         throw_if_stopped(stop);
-        const mpolynomial<rational>& g                       {candidate[k]};
-        std::vector<rational>        sum(dimension, rational {});
+        const mpolynomial<rational>& g        {candidate[k]};
+        integer                      scale    {1}; // the lcm of g's denominators
+        integer                      common   {1}; // the lcm of the forms' denominators
+        std::vector<integral_form>   terms;
         for (std::size_t t {0}; t < g.term_count(); ++t) {
+          scale = lcm(scale, g.coefficient(t).denominator());
           const std::span<const std::uint64_t> x  {g.exponents(t)};
           const std::size_t                    at {exact_form(exact, order, fglm::monomial(x.begin(), x.end()), known, forms)};
+          terms.push_back(integral(forms[at]));
+          common = lcm(common, terms.back().denominator);
+        }
+        std::vector<integer> sum(dimension);
+        for (std::size_t t {0}; t < g.term_count(); ++t) {
+          const rational& c      {g.coefficient(t)};
+          const integer   factor {c.numerator() * (scale / c.denominator()) * (common / terms[t].denominator)};
           for (std::size_t j {0}; j < dimension; ++j) {
-            if (!forms[at][j].is_zero()) {
-              sum[j] += g.coefficient(t) * forms[at][j];
+            if (!terms[t].values[j].is_zero()) {
+              sum[j] += factor * terms[t].values[j];
             }
           }
         }
-        inside = std::ranges::all_of(sum, [](const rational& c) { return c.is_zero(); });
+        inside = std::ranges::all_of(sum, [](const integer& c) { return c.is_zero(); });
       }
       return inside;
     }
