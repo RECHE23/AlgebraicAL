@@ -7,6 +7,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Fixed
+
+- **Over GF(2) and the smallest fields, `mpoly.factor` tries each product of equal factors once** (A-42): when no
+  point serves, Kronecker's substitution factors `f(t, t^b_1, …)` in one variable and recombines its factors; a factor
+  repeated `m` times (a power of `t` divides it as soon as `f` has no constant term) was taken as `m` distinct ones,
+  each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
+  `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
+  it takes 0.05 s.
+
 ## 2026.12.23 — 2026-12-29
 
 ### Fixed
