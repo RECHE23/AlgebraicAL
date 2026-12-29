@@ -711,10 +711,13 @@ the whole result. The truncation now requires the smaller operand's leading bit 
 `|a ± b| > |a| / 2`), and the fuzzer draws such operands, longer and lower, nearly cancelling.
 
 Balls (`ball`) carry a proven error bound through a computation, Arb's way: a midpoint of the requested precision and
-a radius of 32 bits, every operation of the radius rounded upward. The four operations take the midpoint from the two
-directed roundings of the exact result (their distance, 0 when it is exact, joins the radius, so exact arithmetic
-stays exact) and add the propagated radii: `|m| s + |n| r + r s` for a product,
-`(|m| s + |n| r) / (|n| (|n| − s))` for a quotient. A function takes its correctly rounded value at the midpoint, half
+a radius of 32 bits, every operation of the radius rounded upward. A sum and a product round the midpoint once, to
+nearest, and add half a unit of its last place unless the rounding was exact, which the exponents tell, the
+mantissas being odd: an exact product keeps the sum of the factors' exponents, an exact sum of unequal exponents the
+lesser one, a sum of equal exponents is exact when both mantissas fit (otherwise the term is kept: wider, never
+wrong); so exact arithmetic stays exact, at half the cost of the two directed roundings that the quotient and the
+square root still take (their distance, 0 when exact, joins the radius). Then the propagated radii join:
+`|m| s + |n| r + r s` for a product, `(|m| s + |n| r) / (|n| (|n| − s))` for a quotient. A function takes its correctly rounded value at the midpoint, half
 a unit of its last place, and the radius times a bound of `|f'|` over the ball, computed at 32 bits from the ball's
 smallest or largest magnitude (`e^(m + r)`, `1 / (m − r)`, `1 / (1 + μ²)`, `1 / √(1 − M²)`, `cosh M`, …); `tan` is the
 quotient of the sine's and cosine's balls. A ball that meets a pole or leaves a domain (a divisor holding 0, a

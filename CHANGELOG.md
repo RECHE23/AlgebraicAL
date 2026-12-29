@@ -46,6 +46,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   s of the time); it now tries once the primes have grown by an eighth, and first on the coefficient that failed
   last. The proof of the change of order summed fractions, a GCD per term (150 s); it sums integers over one
   denominator (9 s).
+- **`ball` sums and products round their midpoint once**, to nearest, with half a unit of its last place as error
+  unless the rounding was exact (which the exponents tell), not twice, downward and upward: at 128 bits a sum costs
+  456 ns instead of 785, a product 1.2 µs instead of 1.6 (`+`, `*` of `Ball` alike), and the rounding's share of the
+  radius is half what it was. The midpoint can differ in its last bit from before (nearest, no longer downward).
 
 ## 2026.12.22 — 2026-12-28
 

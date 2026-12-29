@@ -106,6 +106,19 @@ TEST(real_ball_arithmetic)
   const ball b {bigfloat {integer {3}}, two_to(-1)};
   EXPECT((a * b).radius() == bigfloat {rational(15, 8)} && (a + b).radius() == bigfloat {rational(3, 4)});
   EXPECT(sub(a, b, p).midpoint() == bigfloat {integer {-1}});
+  // A midpoint rounded to nearest carries half a unit of its last place, read off the exponents: 7 at 2 bits is 8
+  // ± 2, whether alone or beside a zero; 7 + 5, of equal exponents but wider than 2 bits, keeps the error term
+  // though 12 fits; 1 + 2^-3 at 2 bits is 1 ± 1/4 (unequal exponents, the lesser one lost).
+  const ball zero  {};
+  const ball seven {integer {7}, 3};
+  EXPECT(add(zero, seven, 2).midpoint() == bigfloat {integer {8}} && add(zero, seven, 2).radius() == bigfloat {integer {2}});
+  EXPECT(add(seven, zero, 2).radius() == bigfloat {integer {2}} && add(zero, seven, 3).is_exact());
+  EXPECT(add(seven, ball(integer {5}, 3), 2).contains(bigfloat {integer {12}}) && !add(seven, ball(integer {5}, 3), 2).is_exact());
+  EXPECT(add(seven, ball(integer {5}, 3), 4).is_exact() && add(seven, ball(integer {1}, 3), 3).is_exact());
+  const ball eighth {two_to(-3), bigfloat {}};
+  EXPECT(add(ball(integer {1}, 2), eighth, 2).radius() == two_to(-2) && add(ball(integer {1}, 2), eighth, 4).is_exact());
+  EXPECT(mul(seven, seven, 3).contains(bigfloat {integer {49}}) && !mul(seven, seven, 3).is_exact() && mul(seven, seven, 6).is_exact());
+  EXPECT(mul(zero, seven, 2).is_exact() && mul(zero, seven, 2).midpoint().is_zero());
   // (2 ± 1/4) / (3 ± 1/2) holds every quotient of the corners.
   const ball q {a / b};
   for (const rational& corner : {rational(7, 10), rational(9, 10), rational(7, 14), rational(9, 14)}) {

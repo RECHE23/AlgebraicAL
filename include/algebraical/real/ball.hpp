@@ -75,6 +75,49 @@ namespace algebraical::real {
     }
 
     /*!
+     * \brief Whether `x + y`, rounded to nearest as `sum`, was exact; read off the exponents, mantissas being odd:
+     *        with a zero term, `sum` kept the other's exponent; with unequal exponents, the exact sum has its last
+     *        bit at the lesser one, which `sum` keeps only when exact; with equal ones, the exact sum is even and
+     *        fits when both mantissas do. Wider mantissas of equal exponents answer false, which costs the error
+     *        term of an exact sum, not soundness.
+     * \param[in] x,y The terms, finite. \param[in] sum Their sum rounded to nearest. \param[in] precision Its
+     *        precision.
+     * \return Whether `sum` is exactly `x + y`.
+     */
+    [[nodiscard]] constexpr bool exact_sum(const bigfloat& x,
+                                           const bigfloat& y,
+                                           const bigfloat& sum,
+                                           std::size_t     precision)
+    {
+      if (sum.is_zero()) { // nearest never rounds a nonzero sum to 0
+        return true;
+      }
+      if (x.is_zero()) {   // no reference chosen by `?:`: MSVC evaluates it wrongly during compilation
+        return sum.exponent() == y.exponent();
+      }
+      if (y.is_zero()) {
+        return sum.exponent() == x.exponent();
+      }
+      if (x.exponent() != y.exponent()) {
+        return sum.exponent() == std::min(x.exponent(), y.exponent());
+      }
+      return std::max(x.mantissa().bit_length(), y.mantissa().bit_length()) <= precision;
+    }
+
+    /*!
+     * \brief Whether `x · y`, rounded to nearest as `product`, was exact: the exact product of odd mantissas is odd,
+     *        so that `product` keeps the sum of the exponents only when exact.
+     * \param[in] x,y The factors, finite. \param[in] product Their product rounded to nearest.
+     * \return Whether `product` is exactly `x · y`.
+     */
+    [[nodiscard]] constexpr bool exact_product(const bigfloat& x,
+                                               const bigfloat& y,
+                                               const bigfloat& product)
+    {
+      return product.is_zero() || product.exponent() == x.exponent() + y.exponent();
+    }
+
+    /*!
      * \brief Whether `|x − y| + b ≤ c`: decided at 64 bits (rounded outward, then inward) unless it is too close to
      *        call, then exactly in rationals.
      * \param[in] x,y The values, finite. \param[in] b A term, finite. \param[in] c The bound, finite.
@@ -303,8 +346,8 @@ namespace algebraical::real {
       if (!x.is_finite() || !y.is_finite()) {
         return indeterminate(precision);
       }
-      ball out {enclosing(add(x.midpoint_, y.midpoint_, precision, rounding_mode::toward_negative),
-                          add(x.midpoint_, y.midpoint_, precision, rounding_mode::toward_positive))};
+      const bigfloat sum {add(x.midpoint_, y.midpoint_, precision)};
+      ball           out {nearest(sum, precision, detail::exact_sum(x.midpoint_, y.midpoint_, sum, precision))};
       out.radius_ = detail::up_add(out.radius_, detail::up_add(x.radius_, y.radius_));
       return out;
     }
@@ -335,8 +378,8 @@ namespace algebraical::real {
       if (!x.is_finite() || !y.is_finite()) {
         return indeterminate(precision);
       }
-      ball           out        {enclosing(mul(x.midpoint_, y.midpoint_, precision, rounding_mode::toward_negative),
-                                           mul(x.midpoint_, y.midpoint_, precision, rounding_mode::toward_positive))};
+      const bigfloat product    {mul(x.midpoint_, y.midpoint_, precision)};
+      ball           out        {nearest(product, precision, detail::exact_product(x.midpoint_, y.midpoint_, product))};
       const bigfloat propagated {detail::up_add(
                                    detail::up_add(detail::up_mul(detail::magnitude(x.midpoint_), y.radius_),
                                                   detail::up_mul(detail::magnitude(y.midpoint_), x.radius_)),
@@ -457,6 +500,23 @@ namespace algebraical::real {
     }
 
   private:
+
+    /*!
+     * \brief The ball of a value rounded to nearest: it, and half a unit of its last place unless it was exact.
+     * \param[in] value The value. \param[in] precision Its precision. \param[in] exact Whether it was exact.
+     * \return It.
+     */
+    [[nodiscard]] static constexpr ball nearest(const bigfloat& value,
+                                                std::size_t     precision,
+                                                bool            exact)
+    {
+      ball out {};
+      out.midpoint_ = value;
+      if (!exact) {
+        out.radius_ = detail::rounding_error(value, precision);
+      }
+      return out;
+    }
 
     /*!
      * \brief The ball of a value from its two directed roundings: the lower one, and their distance as the radius
