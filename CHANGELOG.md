@@ -30,6 +30,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
   it takes 0.05 s.
 
+### Changed
+
+- **The multimodular Gröbner basis over Q confirms a candidate at the next prime** (A-38): after a reconstruction
+  that succeeded it waited, like after one that failed, for an eighth more primes before the repeat that confirms it,
+  so that it used up to about a quarter more primes than needed. A basis of 42 primes took 49; it takes 43.
+
 ## 2026.12.23 — 2026-12-29
 
 ### Fixed
