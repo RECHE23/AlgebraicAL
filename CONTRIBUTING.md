@@ -26,7 +26,7 @@ python3 -m venv .venv && .venv/bin/pip install sympy python-flint mpmath gmpy2
 Then, from `AlgebraicAL/`:
 
 ```sh
-make check-commit   # before each commit: format, version, each header alone, Doxygen, coverage at 100 % on every dimension
+make check-commit   # before each commit: format, layers, version, each header alone, Doxygen, coverage at 100 % on every dimension
 make check-push     # before each push: the above, workflows, pins, CI's Doxygen, MISRA, lint, the static_asserts under
                     # both compilers, the suite under GCC 14, on a 1 MiB stack and under ASan + UBSan, a short fuzzing
 make check-release  # before a release: the above and the long fuzzing
@@ -65,7 +65,7 @@ make check-release  # before a release: the above and the long fuzzing
 - **Comments state constraints, not history.** Say why the code must be as it is (a bound, a compiler's behaviour, a
   measured cost); the history belongs in the commit message.
 - **A change that can break code** is listed under **Breaking** in `CHANGELOG.md` and held for a month's first
-  release.
+  release ([RELEASING.md](RELEASING.md): the versions, the cadence, the stable surface and the correctness record).
 
 ## Reporting
 
