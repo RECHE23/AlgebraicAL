@@ -33,6 +33,7 @@
 #define ALGEBRAICAL_POLY_MULTIVARIATE_FACTOR_HPP
 
 #include <algorithm>
+#include <numeric>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -439,6 +440,47 @@ namespace algebraical {
         subset[j] = subset[j - 1] + 1;
       }
       return true;
+    }
+
+    /*!
+     * \brief The next way to take `size` factors from groups of equal ones, `counts[i] ≤ limits[i]` of group `i`, in
+     *        decreasing lexicographic order from the greedy one: each sub-multiset once, where \ref next_subset would
+     *        take one of `m` equal factors in `C(m, k)` ways.
+     * \param[in,out] counts How many of each group, `size` in all. \param[in] limits The groups' sizes.
+     * \return Whether there was a next one; `counts` is left as it was when not.
+     */
+    [[nodiscard]] constexpr bool next_counts(std::vector<std::size_t>&       counts,
+                                             const std::vector<std::size_t>& limits)
+    {
+      std::size_t taken {0};
+      std::size_t room  {0};
+      for (std::size_t i {counts.size()}; i > 0; --i) {
+        if (counts[i - 1] > 0 && room > taken) {
+          --counts[i - 1];
+          std::size_t left {taken + 1};
+          for (std::size_t j {i}; j < counts.size(); ++j) {
+            counts[j]  = std::min(limits[j], left);
+            left      -= counts[j];
+          }
+          return true;
+        }
+        taken += counts[i - 1];
+        room  += limits[i - 1];
+      }
+      return false;
+    }
+
+    //! \brief The first counts of \ref next_counts, the first groups filled. \param[in] limits The groups' sizes.
+    //! \param[in] size How many in all, at most their sum. \return The counts.
+    [[nodiscard]] constexpr std::vector<std::size_t> first_counts(const std::vector<std::size_t>& limits,
+                                                                  std::size_t                     size)
+    {
+      std::vector<std::size_t> counts (limits.size());
+      for (std::size_t i {0}; i < limits.size(); ++i) {
+        counts[i]  = std::min(limits[i], size);
+        size      -= counts[i];
+      }
+      return counts;
     }
 
     //! \brief The images, monic, of a point's factors modulo a prime. \param[in] chosen The point.
@@ -1368,9 +1410,12 @@ namespace algebraical {
         }
         dense[static_cast<std::size_t>(e)] = f.coefficient(k);
       }
+      // Equal factors are one group, each of its sub-multisets tried once: a power of t alone can count dozens.
       std::vector<polynomial<zmod>> left;
-      for (const polynomial_factor<zmod>& g : factor(polynomial<zmod> {std::move(dense), f.context()}, stop).factors) {
-        left.insert(left.end(), g.multiplicity, g.factor);
+      std::vector<std::size_t>      limits;
+      for (polynomial_factor<zmod>& g : factor(polynomial<zmod> {std::move(dense), f.context()}, stop).factors) {
+        left.push_back(std::move(g.factor));
+        limits.push_back(g.multiplicity);
       }
       // The polynomial whose substitution is g, each exponent's digits in the weights' bases.
       const auto back = [&](const polynomial<zmod>& g) {
@@ -1386,32 +1431,37 @@ namespace algebraical {
                           }
                           return gcd_normal(zpoly::from_terms(n, terms, f.context(), f.order()));
                         };
-      zpoly       rest {f};
-      std::size_t size {1};
-      while (2 * size <= left.size()) {
-        std::vector<std::size_t> subset (size);
-        for (std::size_t k {0}; k < size; ++k) {
-          subset[k] = k;
-        }
-        bool found {false};
-        bool more  {true};
+      zpoly       rest  {f};
+      std::size_t total {std::accumulate(limits.begin(), limits.end(), std::size_t {0})};
+      std::size_t size  {1};
+      while (2 * size <= total) {
+        std::vector<std::size_t> counts {first_counts(limits, size)};
+        bool                     found  {false};
+        bool                     more   {true};
         while (!found && more) {
           throw_if_stopped(stop);
           polynomial<zmod> product {polynomial<zmod>::monomial(f.one(), 0)};
-          for (const std::size_t i : subset) {
-            product = product * left[i];
+          for (std::size_t i {0}; i < left.size(); ++i) {
+            for (std::size_t k {0}; k < counts[i]; ++k) {
+              product = product * left[i];
+            }
           }
           const zpoly h {back(product)};
           if (std::optional<zpoly> quotient {divide_if_exact(rest, h)}) {
             out.push_back(h);
-            rest = std::move(*quotient);
-            for (std::size_t k {subset.size()}; k > 0; --k) {
-              left.erase(left.begin() + static_cast<std::ptrdiff_t>(subset[k - 1]));
+            rest   = std::move(*quotient);
+            total -= size;
+            for (std::size_t i {left.size()}; i > 0; --i) {
+              limits[i - 1] -= counts[i - 1];
+              if (limits[i - 1] == 0) {
+                left.erase(left.begin() + static_cast<std::ptrdiff_t>(i - 1));
+                limits.erase(limits.begin() + static_cast<std::ptrdiff_t>(i - 1));
+              }
             }
             found = true;
           }
           else {
-            more = next_subset(subset, left.size());
+            more = next_counts(counts, limits);
           }
         }
         if (!found) {
