@@ -65,6 +65,12 @@ jobs:
       deps: '[]'
       runner-mode: hosted
       enable-windows: true
+      # The annotations against the runtime surface (mypy.stubtest, pinned), on CPython 3.14 with the GIL only.
+      test-cmd: >-
+        if python -c 'import sys; sys.exit(not (sys.version_info[:2] == (3, 14) and sys._is_gil_enabled()))'; then
+        python -m pip install --quiet mypy==2.5.0 &&
+        python -m mypy.stubtest algebraical --allowlist python/stubtest_allowlist.txt || exit 1; fi;
+        python -m unittest discover -s python/tests
 
   # The cp311 abi3 wheels release.yml publishes, built and tested by cibuildwheel on every push: Linux (both libcs,
   # both architectures), 32-bit Windows and Intel macOS; release.yml builds the rest of its matrix weekly.

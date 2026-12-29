@@ -41,7 +41,7 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
+        headers-alone constexpr-check python python-test stubtest fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
         check-pins check-layers version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
@@ -65,6 +65,7 @@ help:
 	@echo "  make format-check    Uncrustify, dry run, non-zero on a difference"
 	@echo "  make doc             API reference (Doxygen, every warning fatal)"
 	@echo "  make typecheck       The Python package under mypy --strict"
+	@echo "  make stubtest       The annotations against the built extension (mypy.stubtest)"
 	@echo "  make doc-check       The same under CI's Doxygen 1.9.8 (Docker)"
 	@echo "  make fuzz            Every fuzz/<layer>.py against its driver, briefly (ITERATIONS=, SEED=)"
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
@@ -248,6 +249,11 @@ python:
 python-test: python
 	$(PYRUN) -m unittest discover -s python/tests
 
+# The package's annotations against what it holds at run time (mypy.stubtest, on the extension built in place); the
+# exceptions, each with its reason, are in python/stubtest_allowlist.txt.
+stubtest: python
+	$(PYRUN) -m mypy.stubtest algebraical --allowlist python/stubtest_allowlist.txt
+
 # The package's annotations under mypy --strict, the stub of the extension included (the extension need not be built).
 typecheck:
 	$(PYRUN) -m mypy --strict python/algebraical
@@ -363,7 +369,7 @@ clean:
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
 QUALITY_COMMIT   := format-check check-layers version-check headers-alone doc coverage-gate
-QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
+QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test stubtest fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk
 
