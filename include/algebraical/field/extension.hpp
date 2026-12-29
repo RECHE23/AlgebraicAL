@@ -123,7 +123,8 @@ namespace algebraical {
       for (std::size_t i {0}; i < k; ++i) {
         if (p <= limb {0xFFFFFFFFU}) { // products below 2^64, sums below 2^33; a product costs no more than a test
           for (std::size_t j {0}; j < k; ++j) {
-            s[i + j] = (s[i + j] + ((x[i] * y[j]) % p)) % p;
+            // p is a modulus64's value, at least 2: the analyzer loses it through a field moved from.
+            s[i + j] = (s[i + j] + ((x[i] * y[j]) % p)) % p; // NOLINT(clang-analyzer-core.DivideZero)
           }
         }
         else {
