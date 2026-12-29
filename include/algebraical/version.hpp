@@ -25,9 +25,9 @@
 //! \brief The month of the release.
 #define ALGEBRAICAL_VERSION_MINOR 12
 //! \brief The release's rank in its month.
-#define ALGEBRAICAL_VERSION_PATCH 22
+#define ALGEBRAICAL_VERSION_PATCH 23
 //! \brief The version as text, `"MAJOR.MINOR.PATCH"`.
-#define ALGEBRAICAL_VERSION_STRING "2026.12.22"
+#define ALGEBRAICAL_VERSION_STRING "2026.12.23"
 //! \brief The version as one number, `MAJOR · 10000 + MINOR · 100 + PATCH`, for comparisons.
 #define ALGEBRAICAL_VERSION_NUMBER \
         ((ALGEBRAICAL_VERSION_MAJOR * 10000) + (ALGEBRAICAL_VERSION_MINOR * 100) + ALGEBRAICAL_VERSION_PATCH)

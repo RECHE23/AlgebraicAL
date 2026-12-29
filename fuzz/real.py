@@ -11,7 +11,9 @@ their round trip), doubles of every kind (subnormal, near the overflow, ties bet
 ±2^61 for the range errors. The elementary functions are checked against mpmath past the precision, bracketed, and
 rounded by each mode; the balls by containment (exact values of the four operations at the operands' corners and
 midpoints, mpmath's bounds of the functions at the ends, the midpoint and an interior point of the argument's ball),
-the radius of an exact operand, and indeterminate answers only where a pole or a domain's edge allows them.
+the radius of an exact operand, and indeterminate answers only where a pole or a domain's edge allows them. The
+intervals of two doubles by containment too: exact values at the operands' bounds and at interior points, bounds
+never NaN nor subnormal, no wider than a few ulps for single doubles, the whole line only for a divisor holding 0.
 
 The campaign is a pure function of --seed. A disagreement prints the seed, the case number and the operation line,
 then exits with status 1:
@@ -815,7 +817,125 @@ def parse_value(t):
     return fin(m.startswith("-"), abs(int(m)), int(e))
 
 
+def random_double(rng):
+    """A double of every kind: normal across the whole range, subnormal, near 1, near the overflow, 0, and the edges
+    ±DBL_MIN and ±DBL_MAX themselves."""
+    roll = rng.random()
+    if roll < 0.1:
+        return 0.0
+    if roll < 0.14:
+        return rng.choice([2.0 ** -1022, -(2.0 ** -1022), sys.float_info.max, -sys.float_info.max])
+    if roll < 0.2:
+        f = struct.unpack(">d", (rng.getrandbits(52) or 1).to_bytes(8, "big"))[0]  # subnormal
+    elif roll < 0.3:
+        f = 1.0 + rng.getrandbits(52) * 2.0 ** -52 * rng.choice([1, 2 ** -40])
+    elif roll < 0.4:
+        f = math.ldexp(1.0 + rng.getrandbits(52) * 2.0 ** -52, rng.randint(1000, 1023))
+    elif roll < 0.55:
+        f = math.ldexp(1.0 + rng.getrandbits(52) * 2.0 ** -52, rng.randint(-1022, -1000))
+    else:
+        f = math.ldexp(1.0 + rng.getrandbits(52) * 2.0 ** -52, rng.randint(-60, 60))
+    return -f if rng.random() < 0.5 else f
+
+
+def double_hex(f):
+    return struct.pack(">d", f).hex()
+
+
+def hex_double(t):
+    return struct.unpack(">d", bytes.fromhex(t))[0]
+
+
+def random_bounds(rng):
+    """Ordered bounds: a single double, two near each other, two of any kind, or an infinite end."""
+    a = random_double(rng)
+    roll = rng.random()
+    if roll < 0.25:
+        b = a
+    elif roll < 0.4:
+        b = a + abs(a) * rng.choice([2.0 ** -50, 2.0 ** -20, 1.0]) if a != 0 else 2.0 ** -1000
+    else:
+        b = random_double(rng)
+    a, b = min(a, b), max(a, b)
+    if rng.random() < 0.05:
+        a = -math.inf
+    if rng.random() < 0.05:
+        b = math.inf
+    return a, b
+
+
+def interior(rng, a, b):
+    """Exact points of [a, b]: its finite ends and interior rationals."""
+    lo = Fraction(a) if math.isfinite(a) else (Fraction(b) - 2 ** 1100 if math.isfinite(b) else Fraction(-(2 ** 1100)))
+    hi = Fraction(b) if math.isfinite(b) else lo + 2 ** 1100
+    points = [lo, hi] + [lo + (hi - lo) * Fraction(rng.randint(1, 999), 1000) for _ in range(2)]
+    return points
+
+
+def interval_case(rng):
+    f = rng.choice(["add", "sub", "mul", "mul", "div", "div", "sqrt", "sqrt", "square", "abs"])
+    a, b = random_bounds(rng)
+    if f == "sqrt" and rng.random() < 0.7:
+        a, b = abs(a) * rng.choice([1, -(2.0 ** -40)]), abs(b) + abs(a)
+        a, b = min(a, b), max(a, b)
+        a = 0.0 if a == math.inf else a
+    line = f"interval {f} {double_hex(a)} {double_hex(b)}"
+    c = d = None
+    if f in ("add", "sub", "mul", "div"):
+        c, d = random_bounds(rng)
+        line += f" {double_hex(c)} {double_hex(d)}"
+    return line, ("interval", f, a, b, c, d, [interior(rng, a, b), interior(rng, c, d) if c is not None else []])
+
+
+def check_interval(expected, got):
+    _, f, a, b, c, d, (xs, ys) = expected
+    if f == "sqrt" and b <= -(2.0 ** -1022):
+        return got == "error: domain"
+    if f == "sqrt" and b < 0:  # a subnormal upper bound, entered as 0: the root of [a, 0]
+        return got == f"{double_hex(0.0)} {double_hex(0.0)}"
+    if got.startswith("error") or got.startswith("parse"):
+        return False
+    lo, hi = (hex_double(t) for t in got.split())
+    if math.isnan(lo) or math.isnan(hi) or lo > hi or lo == math.inf or hi == -math.inf:
+        return False
+    if any(v != 0 and math.isfinite(v) and abs(v) < 2.0 ** -1022 for v in (lo, hi)):
+        return False
+    if f == "div" and c <= 0 <= d:
+        return lo == -math.inf and hi == math.inf
+    if f in ("sqrt", "square", "abs") and lo < 0:
+        return False
+
+    def holds(q):
+        return (lo == -math.inf or Fraction(lo) <= q) and (hi == math.inf or q <= Fraction(hi))
+
+    images = []
+    for x in xs:
+        if f == "sqrt":
+            if x >= 0:  # √x lies in [lo, hi] when lo² ≤ x ≤ hi²
+                if not ((lo <= 0 or Fraction(lo) ** 2 <= x) and (hi == math.inf or x <= Fraction(hi) ** 2)):
+                    return False
+        elif f == "square":
+            images.append(x * x)
+        elif f == "abs":
+            images.append(abs(x))
+        else:
+            for y in ys:
+                images.append({"add": x + y, "sub": x - y, "mul": x * y}.get(f) if f != "div" else x / y)
+    if not all(holds(q) for q in images):
+        return False
+    # A single double in, a few ulps out: the width bounded when the answer is normal and finite.
+    def plain(v):  # a double the interval holds exactly: not subnormal, not infinite
+        return v == 0 or (math.isfinite(v) and abs(v) >= 2.0 ** -1022)
+
+    single = a == b and plain(a) and (c is None or (c == d and plain(c)))
+    if single and images and math.isfinite(lo) and math.isfinite(hi) and abs(images[0]) > 2.0 ** -1000:
+        return Fraction(hi) - Fraction(lo) <= abs(images[0]) * Fraction(1, 2 ** 49)
+    return True
+
+
 def make_case(rng):
+    if rng.random() < 0.08:
+        return interval_case(rng)
     if rng.random() < 0.15:
         return ball_case(rng)
     if rng.random() < 0.25:
@@ -933,6 +1053,8 @@ def check(expected, got):
         return reference is None or reference == got
     if expected[0] == "ball":
         return check_ball(expected, got)
+    if expected[0] == "interval":
+        return check_interval(expected, got)
     if expected[0] == "double":
         return expected[1] == got if expected[1] is not None else got[3:] != "0000000000000" and got[:3] in ("7ff", "fff")
     if expected[0] == "either":

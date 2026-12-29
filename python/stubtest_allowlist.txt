@@ -1,0 +1,3 @@
+# mypy.stubtest's exceptions, one per line with its reason.
+# A Literal alias is a typing._LiteralGenericAlias at run time, which stubtest compares with the union it stands for.
+algebraical.real.Rounding

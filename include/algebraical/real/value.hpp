@@ -453,7 +453,13 @@ namespace algebraical::real {
             out = 0.0;
           }
           else if (detail::top(rounded) <= largest) {
-            out = rounded.magnitude.to_double() * power_of_two(rounded.exponent);
+            // Below 2^-1022 the unit is itself subnormal, read as 0 under a denormals-are-zero mode: by two normal
+            // powers.
+            constexpr std::int64_t least_normal {-1022};
+            constexpr std::int64_t lift         {64};
+            const double           significand  {rounded.magnitude.to_double()};
+            out = rounded.exponent < least_normal ? (significand * power_of_two(rounded.exponent + lift)) * power_of_two(-lift)
+                                                  : significand * power_of_two(rounded.exponent);
           }
         }
       }

@@ -41,7 +41,7 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
+        headers-alone constexpr-check python python-test stubtest fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
         check-pins check-layers fast-math-check version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
@@ -65,6 +65,7 @@ help:
 	@echo "  make format-check    Uncrustify, dry run, non-zero on a difference"
 	@echo "  make doc             API reference (Doxygen, every warning fatal)"
 	@echo "  make typecheck       The Python package under mypy --strict"
+	@echo "  make stubtest       The annotations against the built extension (mypy.stubtest)"
 	@echo "  make doc-check       The same under CI's Doxygen 1.9.8 (Docker)"
 	@echo "  make fuzz            Every fuzz/<layer>.py against its driver, briefly (ITERATIONS=, SEED=)"
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
@@ -151,11 +152,14 @@ coverage: coverage-build
 # The tests' static_asserts are the compile-time half of the suite: each test file compiled (not linked) by both
 # compilers at -O0, with the default constant-evaluation limits, so that a computation that only fits the limits of one
 # compiler, or only under optimisation, fails here. `make test` builds them too, with one compiler.
+# On macOS Clang compiles against libc++, whose containers take more steps: twice its default there (CMakeLists.txt).
 CONSTEXPR_CXX ?= clang++ g++-14
+CONSTEXPR_CLANG_FLAGS := $(if $(filter Darwin,$(shell uname -s)),-fconstexpr-steps=2097152)
 constexpr-check:
 	@status=0; for c in $(CONSTEXPR_CXX); do \
+	   case $$c in *clang*) limits="$(CONSTEXPR_CLANG_FLAGS)";; *) limits="";; esac; \
 	   for f in $(wildcard tests/$(TESTS)); do \
-	     $$c $(CXXSTD) -O0 $(WARNINGS) -fsyntax-only $(INCLUDES) -I$(SCIFORGE_INCLUDE) $$f \
+	     $$c $(CXXSTD) -O0 $$limits $(WARNINGS) -fsyntax-only $(INCLUDES) -I$(SCIFORGE_INCLUDE) $$f \
 	       || { echo "constexpr-check: $$f fails under $$c"; status=1; }; \
 	   done; \
 	 done; \
@@ -213,7 +217,7 @@ lint-gate:
 misra:
 	@[ -f $(SCIFORGE_LINT)/misra.mk ] || { echo "misra: SciForge's lint is not at $(SCIFORGE_LINT) (set SCIFORGE_LINT)"; exit 1; }
 	@mkdir -p $(BUILD)
-	@printf '%s\n' '#include <algebraical/algebraical.hpp>' \
+	@printf '%s\n' '#include <algebraical/algebraical.hpp>' '#include <algebraical/real/interval.hpp>' \
 	  'int main() { try { const algebraical::integer f {algebraical::factorial(25)}; return f.is_even() ? 0 : 1; } catch (...) { return 2; } }' \
 	  > $(BUILD)/misra_tu.cpp
 	@$(MISRA_TIDY_CHECK)
@@ -260,6 +264,11 @@ python:
 
 python-test: python
 	$(PYRUN) -m unittest discover -s python/tests
+
+# The package's annotations against what it holds at run time (mypy.stubtest, on the extension built in place); the
+# exceptions, each with its reason, are in python/stubtest_allowlist.txt.
+stubtest: python
+	$(PYRUN) -m mypy.stubtest algebraical --allowlist python/stubtest_allowlist.txt
 
 # The package's annotations under mypy --strict, the stub of the extension included (the extension need not be built).
 typecheck:
@@ -376,7 +385,7 @@ clean:
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
 QUALITY_COMMIT   := format-check check-layers version-check headers-alone fast-math-check doc coverage-gate
-QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
+QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test stubtest fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk
 

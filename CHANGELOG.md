@@ -22,6 +22,34 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   standard older than C++20. `make release-bump` writes it and `make version-check` compares it with
   pyproject.toml. The README names the compilers CI tests (GCC 14, Clang 18 and 21, MSVC of Visual Studio 2022), not
   older ones it never built with.
+- **`real::interval`, an enclosure of two `double`s** (`real/interval.hpp`), for error bounds that fit the `double`
+  range, 55 to 110 times cheaper than a ball of 128 bits: `+ − × ÷` (4.0, 14, 25 ns), `sqrt` (40 ns), `square`, `abs`,
+  `hull`; each bound moved one ulp outward, right in every rounding mode; the whole line for a divisor holding 0;
+  never a NaN nor a subnormal bound, so that the flush-to-zero modes a library built with `-ffast-math` may set leave
+  it right (`subnormals_flushed()` tells); exact from `double`, outward from `rational` and `ball`, to `ball`;
+  `constexpr`. The header refuses to compile under `-ffast-math`, `/fp:fast` or the x87's wider evaluation. Checked
+  against exact rationals by `fuzz/real.py` (300 000 interval cases, a third of them at the ends of the `double`
+  range), and with the processor's flush-to-zero and denormals-are-zero modes set in a test.
+
+### Fixed
+
+- **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
+  denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
+  normal result came out 0. `real::interval::enclosing` relies on them.
+- **Over GF(2) and the smallest fields, `mpoly.factor` tries each product of equal factors once** (A-42): when no
+  point serves, Kronecker's substitution factors `f(t, t^b_1, …)` in one variable and recombines its factors; a factor
+  repeated `m` times (a power of `t` divides it as soon as `f` has no constant term) was taken as `m` distinct ones,
+  each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
+  `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
+  it takes 0.05 s.
+
+### Changed
+
+- The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
+  weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
+  campaign without its having compared anything.
+
+## 2026.12.23 — 2026-12-29
 
 ### Fixed
 
@@ -76,9 +104,6 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   456 ns instead of 785, a product 1.2 µs instead of 1.6 (`+`, `*` of `Ball` alike), and the rounding's share of the
   radius is half what it was. The midpoint can differ in its last bit from before (nearest, no longer downward).
 - `mpoly.factor` writes each factor's text once to sort them, not at each comparison (A-27).
-- The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
-  weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
-  campaign without its having compared anything.
 
 ## 2026.12.22 — 2026-12-28
 

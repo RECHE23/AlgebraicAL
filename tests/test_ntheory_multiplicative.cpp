@@ -40,7 +40,7 @@ namespace {
                  const integer& n)
   {
     const std::vector<nt::congruence> system {{a, m}, {b, n}};
-    return nt::crt(system)->residue;
+    return nt::crt(system).value().residue;
   }
 } // namespace
 
