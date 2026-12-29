@@ -324,6 +324,8 @@ check-pins:
 check-layers:
 	python3 tools/check_layers.py
 
+VERSION_HEADER := include/algebraical/version.hpp
+
 # pyproject.toml is the single source of the version: `make release` bumps it and __init__.py, CMakeLists.txt and
 # setup.py derive it. Asserts the two literals agree and that CMake still derives (a literal there would go stale).
 version-check:
@@ -334,13 +336,22 @@ version-check:
 	 if [ "$$py" != "$$ini" ]; then echo "version-check: DRIFT pyproject=$$py vs __init__=$$ini"; exit 1; fi; \
 	 if [ -n "$$lit" ]; then echo "version-check: CMakeLists.txt hardcodes VERSION $$lit (must derive from pyproject.toml = $$py)"; exit 1; fi; \
 	 if ! grep -q 'file(READ.*pyproject\.toml' CMakeLists.txt; then echo "version-check: CMakeLists.txt must derive its version from pyproject.toml"; exit 1; fi; \
-	 echo "version-check: $$py (pyproject = __init__ = CMake-derived)"
+	 hpp=$$(sed -nE 's/^#define ALGEBRAICAL_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)$$/\2/p' $(VERSION_HEADER) | paste -sd. -); \
+	 str=$$(sed -nE 's/^#define ALGEBRAICAL_VERSION_STRING "([0-9.]*)"$$/\1/p' $(VERSION_HEADER)); \
+	 if [ "$$py" != "$$hpp" ] || [ "$$py" != "$$str" ]; then echo "version-check: DRIFT pyproject=$$py vs version.hpp=$$hpp \"$$str\""; exit 1; fi; \
+	 echo "version-check: $$py (pyproject = __init__ = version.hpp = CMake-derived)"
 
 # The version `make release` (SciForge's make/release.mk, below) writes.
 release-bump:
 	@test -n "$(VERSION)" || { echo "release-bump: VERSION= is required"; exit 1; }
 	@sed -i.bak -E "s/^version = \".*\"/version = \"$(VERSION)\"/" pyproject.toml && rm -f pyproject.toml.bak
 	@sed -i.bak -E "s/^__version__ = \".*\"/__version__ = \"$(VERSION)\"/" python/algebraical/__init__.py && rm -f python/algebraical/__init__.py.bak
+	@v="$(VERSION)"; major=$${v%%.*}; rest=$${v#*.}; minor=$${rest%%.*}; patch=$${rest#*.}; \
+	 sed -E -e "s/^(#define ALGEBRAICAL_VERSION_MAJOR) [0-9]+$$/\1 $$major/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_MINOR) [0-9]+$$/\1 $$minor/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_PATCH) [0-9]+$$/\1 $$patch/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_STRING) \"[0-9.]*\"$$/\1 \"$$v\"/" $(VERSION_HEADER) > $(VERSION_HEADER).tmp \
+	 && mv $(VERSION_HEADER).tmp $(VERSION_HEADER)
 
 clean:
 	rm -rf $(BUILD) dist ./*.egg-info python/*.egg-info python/algebraical/*.so python/algebraical/*.pyd
@@ -355,7 +366,7 @@ QUALITY_RELEASE  := fuzz-long
 
 # The calendar release every SciForge project cuts (the sibling checkout's make/release.mk): CHANGELOG.md's
 # Unreleased section becomes the release's, CI green on the commit tagged.
-RELEASE_FILES      := pyproject.toml python/algebraical/__init__.py
+RELEASE_FILES      := pyproject.toml python/algebraical/__init__.py include/algebraical/version.hpp
 RELEASE_CI         := ci.yml
 # ci.yml's paths-ignore: a HEAD changed in those paths alone is judged by ci.yml's run before it.
 RELEASE_CI_IGNORED := *.md docs/*

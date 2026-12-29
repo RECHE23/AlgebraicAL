@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can
+  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`), and an `#error` under a
+  standard older than C++20. `make release-bump` writes it and `make version-check` compares it with
+  pyproject.toml. The README names the compilers CI tests (GCC 14, Clang 18 and 21, MSVC of Visual Studio 2022), not
+  older ones it never built with.
+
 ### Fixed
 
 - **`ComplexAlgebraic` writes and converts itself without resultants** (audit A-14): `str`, `repr` and `complex()`
