@@ -306,16 +306,20 @@ namespace algebraical::real {
       const auto             terms         {static_cast<std::uint64_t>((working / bits_per_term) + 2)};
       const chudnovsky_split shorter       {chudnovsky(0, terms, stop)};
       const chudnovsky_split last          {chudnovsky(terms, terms + 1, stop)};
-      const integer          longer_q      {shorter.q * last.q};
-      const integer          longer_t      {(last.q * shorter.t) + (shorter.p * last.t)};
+      algebraical::detail::throw_if_stopped(stop);
+      const integer longer_q               {shorter.q * last.q};
+      const integer longer_t               {(last.q * shorter.t) + (shorter.p * last.t)};
       // π lies between the two partial sums' values. The last term has the sign (−1)^terms; when it adds to T, the
       // longer sum is the larger T and the smaller value: q_s · t_l − q_l · t_s = q_s · p_s · t_last, p and q positive.
-      if (last.t.is_negative()) {
-        return bracket {.lower = chudnovsky_value(shorter.q, shorter.t, working, false),
-                        .upper = chudnovsky_value(longer_q, longer_t, working, true)};
-      }
-      return bracket {.lower = chudnovsky_value(longer_q, longer_t, working, false),
-                      .upper = chudnovsky_value(shorter.q, shorter.t, working, true)};
+      // Each value is a square root, a product and a quotient of `working` bits: polled between them.
+      const bool shorter_below {last.t.is_negative()};
+      algebraical::detail::throw_if_stopped(stop);
+      const bigfloat lower     {shorter_below ? chudnovsky_value(shorter.q, shorter.t, working, false)
+                                          : chudnovsky_value(longer_q, longer_t, working, false)};
+      algebraical::detail::throw_if_stopped(stop);
+      return bracket {.lower = lower,
+                      .upper = shorter_below ? chudnovsky_value(longer_q, longer_t, working, true)
+                                             : chudnovsky_value(shorter.q, shorter.t, working, true)};
     }
 
     /*!

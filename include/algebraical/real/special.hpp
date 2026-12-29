@@ -1207,8 +1207,8 @@ namespace algebraical::real {
       return ball::indeterminate(precision);
     }
     const ball one {bigfloat {integer {1}}};
-    return div(ball::pi(inner), mul(sin(mul(ball::pi(inner), x, inner), inner, stop), gamma(sub(one, x, inner), inner, stop),
-                                    inner), precision);
+    return div(ball::pi(inner, stop), mul(sin(mul(ball::pi(inner, stop), x, inner), inner, stop), gamma(sub(one, x, inner), inner, stop),
+                                          inner), precision);
   }
 
   /*!

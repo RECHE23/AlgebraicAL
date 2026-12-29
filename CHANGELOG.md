@@ -27,16 +27,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   numbers** (A-01, continued): `det`, `rank`, `rref`, `kernel`, `inverse`, `solve`, `charpoly`, `hermite`,
   `hermite_with_transform` and `smith`; `poly.roots`, `poly.is_irreducible`, `poly.square_free` and `poly.factor` modulo
   a prime; `mpoly.power`; every elementary and special function of `real`, of a `BigFloat` or of a `Ball`, and `pi` and
-  `log_two`; the arithmetic, powers and roots of `RealAlgebraic` and `ComplexAlgebraic`, their `roots`,
+  `log_two`, of either; the arithmetic, powers and roots of `RealAlgebraic` and `ComplexAlgebraic`, their `roots`,
   `ComplexAlgebraic.from_index`, `conjugate`, `real` and `imag`. Ctrl-C waited for each to end (a 200 × 200 determinant
   of 200-bit entries, seconds; a Hermite form with its transform of 60 × 60 entries of 100 bits, much longer; `exp` at a
   million bits, 75 s; `gamma` at 20 000 bits, 14 s; the sum or the product of two complex algebraic numbers of degree 8,
-  19 s). They run on a worker thread that polls a stop flag at each row, prime, remainder, term, round of Ziv's loop or
-  point of a resultant, and stop within a tenth of a second. In C++, the matrix functions, the residue polynomials'
-  roots, irreducibility test and square-free decomposition, the GCD over a field, `pow`/`product` of `mpolynomial`, the
-  functions of `real` (after the rounding mode) and `roots`, `reciprocal`, `pow`, `root`, `conj`, `from_index`,
-  `to_real`, `real` and `imaginary` of the algebraic numbers take a `stop_flag`, defaulted to none; `sum` and `product`,
-  new, are `+` and `*` with one.
+  19 s). They run on a worker thread that polls a stop flag at each row, prime, remainder, squaring, term, round of
+  Ziv's loop or point of a resultant, and stop within a tenth of a second; the functions of `real` only past 1024 bits
+  or on huge exponents, and the arithmetic, `sqrt` and `round` of `real` never, a thread costing more than they do. In
+  C++, the matrix functions, the residue polynomials' roots, irreducibility test and square-free decomposition, the GCD
+  over a field, `pow`/`product` of `mpolynomial`, the functions of `real` (after the rounding mode), `ball::pi`,
+  `ball::log_two`, and `roots`, `reciprocal`, `pow`, `root`, `conj`, `from_index`, `to_real`, `real` and `imaginary` of
+  the algebraic numbers take a `stop_flag`, defaulted to none; `sum` and `product`, new, are `+` and `*` with one.
 
 ### Changed
 

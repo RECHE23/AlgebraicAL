@@ -38,8 +38,8 @@ def swinnerton_dyer(primes):
 
 
 class TestInterrupt(unittest.TestCase):
-    def interrupted(self, call):
-        timer = threading.Timer(0.3, _thread.interrupt_main)
+    def interrupted(self, call, delay=0.3):
+        timer = threading.Timer(delay, _thread.interrupt_main)
         start = time.monotonic()
         timer.start()
         with self.assertRaises(KeyboardInterrupt):
@@ -136,6 +136,14 @@ class TestInterrupt(unittest.TestCase):
             lambda: poly.square_free(poly.mul(f, f, prime), prime),
         ):
             self.interrupted(call)
+        # The 3000 roots 1, ..., 3000: the power that splits them, a second as long as the first, polls too.
+        linear = [[-i, 1] for i in range(1, 3001)]
+        while len(linear) > 1:
+            linear = [poly.mul(linear[i], linear[i + 1], prime) if i + 1 < len(linear) else linear[i]
+                      for i in range(0, len(linear), 2)]
+        split = linear[0]
+        for delay in (0.3, 1.5, 3.0):
+            self.interrupted(lambda: poly.roots(split, prime), delay)
         sum_of_variables = {(1, 0, 0, 0): 1, (0, 1, 0, 0): 1, (0, 0, 1, 0): 1, (0, 0, 0, 1): 1, (0, 0, 0, 0): 1}
         self.interrupted(lambda: mpoly.power(sum_of_variables, 80))
 
@@ -154,6 +162,8 @@ class TestInterrupt(unittest.TestCase):
             lambda: real.atanh(y, bits),
             lambda: real.erf(y, bits),
             lambda: real.pi(20_000_000),
+            lambda: real.Ball.pi(20_000_000),
+            lambda: real.Ball.log_two(5_000_000),
             lambda: real.gamma(g, 20_000),
             lambda: real.lgamma(-g, 20_000),
             lambda: real.digamma(g, 20_000),

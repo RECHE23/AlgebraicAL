@@ -1181,6 +1181,13 @@ namespace {
     return name == "add" || name == "sub" || name == "mul" || name == "div";
   }
 
+  // The operations computed by a series, the only ones a stop flag reaches: the constants and the functions but the
+  // square root and the rounding. The others, past the threshold, only release the GIL: a thread costs more.
+  bool series(const std::string& name)
+  {
+    return !binary(name) && name != "sqrt" && name != "round";
+  }
+
   bool constant(const std::string& name)
   {
     return name == "pi" || name == "log_two";
@@ -1381,14 +1388,16 @@ namespace {
                           b = real_of(y);
                         }
                         const bool slow {precision > heavy_precision || heavy(a) || heavy(b)};
-                        // Past the threshold on a worker thread that Ctrl-C stops; below it here, the GIL released for
-                        // the special functions alone.
-                        return real_tuple(slow ? interruptible(true,
-                                                               [&](algebraical::stop_flag stop) {
-                                                                 return real_operation(name, a, b, precision, r, stop);
-                                                               })
-                                          : computed(special(name),
-                                                     [&] { return real_operation(name, a, b, precision, r, nullptr); }));
+                        // Past the threshold, a series runs on a worker thread that Ctrl-C stops; the rest, and below
+                        // it the special functions, here with the GIL released.
+                        if (slow && series(name)) {
+                          return real_tuple(interruptible(true, [&](algebraical::stop_flag stop) {
+                                                            return real_operation(name, a, b, precision, r, stop);
+                                                          }));
+                        }
+                        return real_tuple(computed(slow || special(name), [&] {
+                                                     return real_operation(name, a, b, precision, r, nullptr);
+                                                   }));
                       });
   }
 
@@ -1548,10 +1557,10 @@ namespace {
                       algebraical::stop_flag stop)
   {
     if (name == "pi") {
-      return ball::pi(p);
+      return ball::pi(p, stop);
     }
     if (name == "log_two") {
-      return ball::log_two(p);
+      return ball::log_two(p, stop);
     }
     if (name == "add") {
       return add(a, b, p);
@@ -1585,14 +1594,16 @@ namespace {
                           b = ball_of(y);
                         }
                         const bool slow {precision > heavy_precision || heavy(a.midpoint()) || heavy(b.midpoint())};
-                        // Past the threshold on a worker thread that Ctrl-C stops; below it here, the GIL released for
-                        // the special functions alone.
-                        return ball_tuple(slow ? interruptible(true,
-                                                               [&](algebraical::stop_flag stop) {
-                                                                 return ball_operation(name, a, b, precision, stop);
-                                                               })
-                                          : computed(special(name),
-                                                     [&] { return ball_operation(name, a, b, precision, nullptr); }));
+                        // Past the threshold, a series runs on a worker thread that Ctrl-C stops; the rest, and below
+                        // it the special functions, here with the GIL released.
+                        if (slow && series(name)) {
+                          return ball_tuple(interruptible(true, [&](algebraical::stop_flag stop) {
+                                                            return ball_operation(name, a, b, precision, stop);
+                                                          }));
+                        }
+                        return ball_tuple(computed(slow || special(name), [&] {
+                                                     return ball_operation(name, a, b, precision, nullptr);
+                                                   }));
                       });
   }
 

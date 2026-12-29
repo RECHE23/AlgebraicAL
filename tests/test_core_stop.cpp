@@ -298,9 +298,12 @@ TEST(core_stop_reals)
   EXPECT_THROWS(static_cast<void>(real::exp(b, 200, &set)), stopped);
   EXPECT_THROWS(static_cast<void>(real::gamma(b, 200, &set)), stopped);
   EXPECT_THROWS(static_cast<void>(real::erf(b, 200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real::ball::pi(200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real::ball::log_two(200, &set)), stopped);
   // A null flag: the same answers as before.
   EXPECT(real::exp(x, 200, nearest, nullptr) == real::exp(x, 200));
   EXPECT(real::gamma(g, 200, nearest, nullptr) == real::gamma(g, 200));
+  EXPECT(real::ball::pi(200, nullptr).midpoint() == real::ball::pi(200).midpoint());
 }
 
 TEST(core_stop_algebraic_numbers)

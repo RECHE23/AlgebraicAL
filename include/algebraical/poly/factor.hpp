@@ -502,7 +502,8 @@ namespace algebraical {
      * \param[in] f The polynomial, monic, the product of distinct irreducibles of degree `d`, modulo a prime.
      * \param[in] d The degree of its factors.
      * \param[out] out Receives the irreducible factors, monic.
-     * \param[in] stop A flag that stops it, polled at each split tried; none by default.
+     * \param[in] stop A flag that stops it, polled at each split tried, each squaring of the power and each term of
+     *            the trace; none by default.
      * \throws algebraical::stopped when `stop` is set.
      */
     constexpr void equal_degree(const polynomial<zmod>&        f,
@@ -532,12 +533,13 @@ namespace algebraical {
           if (two) {
             polynomial<zmod> square {a};
             for (std::int64_t i {1}; i < d; ++i) {
+              algebraical::detail::throw_if_stopped(stop);
               square = reduce(square * square, r);
               b     += square;
             }
           }
           else {
-            b = power_mod(a, half, r) - one_like(u);
+            b = power_mod(a, half, r, stop) - one_like(u);
           }
           polynomial<zmod> g {gcd(u, b, stop)};
           if (g.degree() > 0 && g.degree() < u.degree()) {

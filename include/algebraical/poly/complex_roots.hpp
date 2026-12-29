@@ -111,7 +111,7 @@ namespace algebraical {
       const std::int64_t spread             {static_cast<std::int64_t>(f.front().bit_length()) -
                                              static_cast<std::int64_t>(f.back().bit_length())};
       const std::int64_t             k      {(spread >= 0 ? spread + (degree / 2) : spread - (degree / 2)) / degree};
-      const real::bigfloat           step   {div(mul(real::pi(w), real::bigfloat {integer {2}}, w),
+      const real::bigfloat           step   {div(mul(real::pi(w, real::rounding_mode::nearest_even, stop), real::bigfloat {integer {2}}, w),
                                                  real::bigfloat {integer {degree}}, w)};
       const real::bigfloat           offset {real::bigfloat::from_parts(integer {1}, -2)};
       std::vector<complex_point>     out;

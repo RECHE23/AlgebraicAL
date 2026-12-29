@@ -180,17 +180,21 @@ namespace algebraical::real {
       return out;
     }
 
-    //! \brief π. \param[in] precision The precision. \return A ball of it.
-    [[nodiscard]] static constexpr ball pi(std::size_t precision = default_precision)
+    //! \brief π. \param[in] precision The precision. \param[in] stop Polled by the series at each term; null for
+    //! none. \return A ball of it. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] static constexpr ball pi(std::size_t precision = default_precision,
+                                           stop_flag   stop      = nullptr)
     {
-      const bigfloat value {real::pi(precision)};
+      const bigfloat value {real::pi(precision, rounding_mode::nearest_even, stop)};
       return ball {value, detail::rounding_error(value, precision)};
     }
 
-    //! \brief ln 2. \param[in] precision The precision. \return A ball of it.
-    [[nodiscard]] static constexpr ball log_two(std::size_t precision = default_precision)
+    //! \brief ln 2. \param[in] precision The precision. \param[in] stop Polled by the series at each term; null for
+    //! none. \return A ball of it. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] static constexpr ball log_two(std::size_t precision = default_precision,
+                                                stop_flag   stop      = nullptr)
     {
-      const bigfloat value {real::log_two(precision)};
+      const bigfloat value {real::log_two(precision, rounding_mode::nearest_even, stop)};
       return ball {value, detail::rounding_error(value, precision)};
     }
 
