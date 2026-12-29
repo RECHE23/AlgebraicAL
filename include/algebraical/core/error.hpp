@@ -6,6 +6,8 @@
 #ifndef ALGEBRAICAL_CORE_ERROR_HPP
 #define ALGEBRAICAL_CORE_ERROR_HPP
 
+#include "config.hpp"
+
 #include <stdexcept>
 
 namespace algebraical {

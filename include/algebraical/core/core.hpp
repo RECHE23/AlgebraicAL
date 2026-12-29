@@ -6,6 +6,7 @@
 #ifndef ALGEBRAICAL_CORE_CORE_HPP
 #define ALGEBRAICAL_CORE_CORE_HPP
 
+#include "config.hpp"
 #include "error.hpp"
 #include "freeze.hpp"
 #include "limb.hpp"

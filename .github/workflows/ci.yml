@@ -122,6 +122,8 @@ jobs:
         run: make -C AlgebraicAL constexpr-check CONSTEXPR_CXX="clang++-21 g++-14"
       - name: Each header alone
         run: make -C AlgebraicAL headers-alone HEADERS_ALONE_CXX="clang++-21 g++-14"
+      - name: The refusal of -ffast-math and -ffinite-math-only
+        run: make -C AlgebraicAL fast-math-check HEADERS_ALONE_CXX="clang++-21 g++-14"
       - name: The suite
         run: make -C AlgebraicAL test CXX=clang++-21
       - name: The suite on a 1 MiB stack (a Windows thread's)

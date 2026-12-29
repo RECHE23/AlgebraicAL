@@ -13,6 +13,8 @@
 #ifndef ALGEBRAICAL_CORE_LIMB_HPP
 #define ALGEBRAICAL_CORE_LIMB_HPP
 
+#include "config.hpp"
+
 #include <bit>
 #include <cstddef>
 #include <cstdint>

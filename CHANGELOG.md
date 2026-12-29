@@ -7,6 +7,14 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Breaking
+
+- **The library refuses `-ffast-math`, `-ffinite-math-only` and `/fp:fast`**, in every header (`core/config.hpp`,
+  which the core includes): they let the compiler reassociate and contract `double` operations and assume no infinity
+  or NaN, under which a bound, a conversion from a `double` or a test of NaN can come out wrong unseen. A build that passes one of them now stops with `#error`; drop the flag, or confine
+  it to translation units that do not include AlgebraicAL. `make fast-math-check` proves the refusal under each
+  compiler.
+
 ### Added
 
 - **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can

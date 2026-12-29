@@ -42,7 +42,7 @@ export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
         headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
-        check-pins check-layers version-check release-bump actionlint clean always
+        check-pins check-layers fast-math-check version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
 
@@ -72,6 +72,7 @@ help:
 	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
 	@echo "  make check-layers    Headers include only their layer or lower ones, without a cycle"
+	@echo "  make fast-math-check -ffast-math and -ffinite-math-only refused"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit    Before each commit: format, headers, doc, coverage at 100 %"
 	@echo "  make check-push      Before each push: the above, both compilers, sanitizers, lint, MISRA, fuzz"
@@ -159,6 +160,21 @@ constexpr-check:
 	   done; \
 	 done; \
 	 [ $$status -eq 0 ] && echo "constexpr-check: $(words $(wildcard tests/$(TESTS))) test files under $(CONSTEXPR_CXX)"; \
+	 exit $$status
+
+# The modes the library refuses (core/config.hpp): algebraical.hpp must fail to compile under -ffast-math and under
+# -ffinite-math-only, with the library's own message, under each compiler; a refusal that stopped firing fails here.
+fast-math-check:
+	@status=0; for c in $(HEADERS_ALONE_CXX); do \
+	   for flag in -ffast-math -ffinite-math-only; do \
+	     if out=$$(printf '#include <algebraical/algebraical.hpp>\n' | $$c $(CXXSTD) $$flag -fsyntax-only $(INCLUDES) -x c++ - 2>&1); \
+	     then echo "fast-math-check: $$c $$flag compiles algebraical.hpp"; status=1; \
+	     else case "$$out" in *"AlgebraicAL needs IEEE 754 arithmetic"*) ;; \
+	       *) echo "fast-math-check: $$c $$flag fails, but not on the library's refusal:"; echo "$$out" | head -5; status=1 ;; esac; \
+	     fi; \
+	   done; \
+	 done; \
+	 [ $$status -eq 0 ] && echo "fast-math-check: -ffast-math and -ffinite-math-only refused under $(HEADERS_ALONE_CXX)"; \
 	 exit $$status
 
 # Each public header compiles alone, under Clang and GCC 14, with the tests' warnings: a consumer may include only
@@ -359,7 +375,7 @@ clean:
 
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
-QUALITY_COMMIT   := format-check check-layers version-check headers-alone doc coverage-gate
+QUALITY_COMMIT   := format-check check-layers version-check headers-alone fast-math-check doc coverage-gate
 QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk
