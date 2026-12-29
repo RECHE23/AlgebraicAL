@@ -29,6 +29,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
   `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
   it takes 0.05 s.
+- The 2026.12.23 entry of the series lifting (A-17) gave "before" times that were not those of 2026.12.22 (A-45).
+  Measured on the wheels of both releases, through `mpoly.factor`, best of three: `x² − y^1000`, 1.5 s to 0.5 s;
+  `x² − y^2000`, 10 s to 1.95 s (not 8 s to 0.44 s, nor past 120 s to 1.75 s).
 
 ### Changed
 
