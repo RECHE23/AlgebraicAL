@@ -64,10 +64,11 @@ namespace algebraical {
     {}
 
     //! \brief The roots of an irreducible polynomial. \param[in] f The polynomial, irreducible, primitive, its
-    //! leading coefficient positive. \return Them, by index.
-    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_factor(const polynomial<integer>& f)
+    //! leading coefficient positive. \param[in] stop Polled in the isolation. \return Them, by index.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_factor(const polynomial<integer>& f,
+                                                                                  stop_flag                  stop = nullptr)
     {
-      std::vector<complex_root>      found {complex_roots(f, base_precision)};
+      std::vector<complex_root>      found {complex_roots(f, base_precision, stop)};
       std::vector<complex_algebraic> out;
       out.reserve(found.size());
       for (std::size_t k {0}; k < found.size(); ++k) {
@@ -77,12 +78,13 @@ namespace algebraical {
     }
 
     //! \brief The roots of every irreducible factor of a polynomial. \param[in] p The polynomial, nonzero.
-    //! \return Them, factor by factor.
-    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_all(const polynomial<integer>& p)
+    //! \param[in] stop Polled in the factorisation and the isolation. \return Them, factor by factor.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots_of_all(const polynomial<integer>& p,
+                                                                               stop_flag                  stop = nullptr)
     {
       std::vector<complex_algebraic> out;
-      for (const polynomial_factor<integer>& part : factor(p).factors) {
-        for (complex_algebraic& z : roots_of_factor(part.factor)) {
+      for (const polynomial_factor<integer>& part : factor(p, stop).factors) {
+        for (complex_algebraic& z : roots_of_factor(part.factor, stop)) {
           out.push_back(std::move(z));
         }
       }
@@ -136,11 +138,13 @@ namespace algebraical {
      * \brief The one candidate whose ball meets the operation's ball: those that miss it are dropped, the others and
      *        the operands refined, until one is left (the result's ball always meets it).
      * \param[in] pool The candidates. \param[in] op The operation. \param[in] x,y The operands. \return The result.
+     * \param[in] stop Polled at each refinement.
      */
     [[nodiscard]] static constexpr complex_algebraic select(std::vector<complex_algebraic> pool,
                                                             operation                      op,
                                                             complex_algebraic              x,
-                                                            complex_algebraic              y)
+                                                            complex_algebraic              y,
+                                                            stop_flag                      stop = nullptr)
     {
       real::complex_ball bounds {enclosure(op, x, y)};
       const auto         keep = [&] {
@@ -149,10 +153,10 @@ namespace algebraical {
       keep();
       while (pool.size() > 1) {
         for (complex_algebraic& c : pool) {
-          c.refine();
+          c.refine(stop);
         }
-        x.refine();
-        y.refine();
+        x.refine(stop);
+        y.refine(stop);
         bounds = enclosure(op, x, y);
         keep();
       }
@@ -409,20 +413,24 @@ namespace algebraical {
     /*!
      * \brief The distinct complex roots of an integer polynomial: factor by factor, as its factorisation orders them,
      *        each factor's as \ref complex_roots orders them at 64 bits.
-     * \param[in] p The polynomial, nonzero. \return The roots. \throws std::domain_error when it is zero.
+     * \param[in] p The polynomial, nonzero. \param[in] stop Polled in the factorisation and the isolation.
+     * \return The roots. \throws std::domain_error when it is zero. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<integer>& p)
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<integer>& p,
+                                                                        stop_flag                  stop = nullptr)
     {
       detail::require_nonzero(p.is_zero());
-      return roots_of_all(p);
+      return roots_of_all(p, stop);
     }
 
     //! \brief The distinct complex roots of a rational polynomial (those of its primitive part over the integers).
-    //! \param[in] p The polynomial, nonzero. \return The roots. \throws std::domain_error when it is zero.
-    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<rational>& p)
+    //! \param[in] p The polynomial, nonzero. \param[in] stop Polled as for an integer polynomial. \return The roots.
+    //! \throws std::domain_error when it is zero. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] static constexpr std::vector<complex_algebraic> roots(const polynomial<rational>& p,
+                                                                        stop_flag                   stop = nullptr)
     {
       detail::require_nonzero(p.is_zero());
-      return roots_of_all(detail::integer_part(p));
+      return roots_of_all(detail::integer_part(p), stop);
     }
 
     /*!
@@ -430,15 +438,18 @@ namespace algebraical {
      *        storage and transport).
      * \param[in] minimal The polynomial, irreducible (not checked; its content and the sign of its leading
      *            coefficient are divided out). \param[in] index The index, below its degree.
+     * \param[in] stop Polled in the isolation of the roots.
      * \return The number. \throws std::domain_error when the polynomial is constant or the index past its roots.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] static constexpr complex_algebraic from_index(const polynomial<integer>& minimal,
-                                                                std::size_t                index)
+                                                                std::size_t                index,
+                                                                stop_flag                  stop = nullptr)
     {
       if (minimal.degree() < 1) {
         throw std::domain_error {"complex_algebraic: a constant minimal polynomial"};
       }
-      std::vector<complex_algebraic> all {roots_of_factor(detail::positive_leading(primitive_part(minimal)))};
+      std::vector<complex_algebraic> all {roots_of_factor(detail::positive_leading(primitive_part(minimal)), stop)};
       if (index >= all.size()) {
         throw std::domain_error {"complex_algebraic: an index past the roots"};
       }
@@ -493,14 +504,15 @@ namespace algebraical {
     /*!
      * \brief The number as a real algebraic number: the real root of its minimal polynomial whose interval's ball
      *        meets its own, both refined until one does.
-     * \return It. \throws std::domain_error when the number is not real.
+     * \param[in] stop Polled in the isolation and at each refinement.
+     * \return It. \throws std::domain_error when the number is not real. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr real_algebraic to_real() const
+    [[nodiscard]] constexpr real_algebraic to_real(stop_flag stop = nullptr) const
     {
       if (!is_real()) {
         throw std::domain_error {"complex_algebraic: not real"};
       }
-      std::vector<real_algebraic> pool {real_algebraic::roots(minimal_polynomial())};
+      std::vector<real_algebraic> pool {real_algebraic::roots(minimal_polynomial(), stop)};
       complex_algebraic           z    {*this};
       const auto                  keep = [&] {
                                            std::erase_if(pool, [&](const real_algebraic& r) {
@@ -509,7 +521,7 @@ namespace algebraical {
                                          };
       keep();
       while (pool.size() > 1) {
-        z.refine();
+        z.refine(stop);
         keep();
       }
       return std::move(pool.at(0));
@@ -528,22 +540,25 @@ namespace algebraical {
       return z.ball_;
     }
 
-    //! \brief The real part. \return `(z + z̄) / 2` (`z` itself when real), as a real algebraic number.
-    [[nodiscard]] constexpr real_algebraic real() const
+    //! \brief The real part. \param[in] stop Polled as \ref sum polls it. \return `(z + z̄) / 2` (`z` itself when
+    //! real), as a real algebraic number. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr real_algebraic real(stop_flag stop = nullptr) const
     {
       if (is_real()) {
-        return to_real();
+        return to_real(stop);
       }
-      return ((*this + conj(*this)) * complex_algebraic {rational {1, 2}}).to_real();
+      return product(sum(*this, conj(*this, stop), stop), complex_algebraic {rational {1, 2}}, stop).to_real(stop);
     }
 
-    //! \brief The imaginary part. \return `(z − z̄) · (−i / 2)` (0 when `z` is real), as a real algebraic number.
-    [[nodiscard]] constexpr real_algebraic imaginary() const
+    //! \brief The imaginary part. \param[in] stop Polled as \ref sum polls it. \return `(z − z̄) · (−i / 2)` (0
+    //! when `z` is real), as a real algebraic number. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr real_algebraic imaginary(stop_flag stop = nullptr) const
     {
       if (is_real()) {
         return real_algebraic {};
       }
-      return ((*this - conj(*this)) * (i() * complex_algebraic {rational {-1, 2}})).to_real();
+      const complex_algebraic difference {sum(*this, product(conj(*this, stop), complex_algebraic {-1}, stop), stop)};
+      return product(difference, product(i(), complex_algebraic {rational {-1, 2}}, stop), stop).to_real(stop);
     }
 
     /*!
@@ -595,33 +610,46 @@ namespace algebraical {
       return x * complex_algebraic {-1};
     }
 
-    //! \brief The conjugate. \param[in] x The number. \return `x̄`, a root of the same polynomial.
-    [[nodiscard]] friend constexpr complex_algebraic conj(const complex_algebraic& x)
+    //! \brief The conjugate. \param[in] x The number. \param[in] stop Polled in the isolation and at each
+    //! refinement. \return `x̄`, a root of the same polynomial. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] friend constexpr complex_algebraic conj(const complex_algebraic& x,
+                                                          stop_flag                stop = nullptr)
     {
       if (x.is_real()) {
         return x;
       }
-      return select(roots_of_factor(x.minimal_), operation::conjugate, x, complex_algebraic {});
+      return select(roots_of_factor(x.minimal_, stop), operation::conjugate, x, complex_algebraic {}, stop);
     }
 
-    //! \brief The reciprocal. \return `1 / x`. \throws algebraical::division_by_zero when `x` is zero.
-    [[nodiscard]] constexpr complex_algebraic reciprocal() const
+    //! \brief The reciprocal. \param[in] stop Polled as \ref conj polls it. \return `1 / x`.
+    //! \throws algebraical::division_by_zero when `x` is zero. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr complex_algebraic reciprocal(stop_flag stop = nullptr) const
     {
       if (is_rational()) {
         return complex_algebraic {rational {1} / to_rational()};
       }
-      return select(roots_of_factor(reversed(minimal_)), operation::reciprocal, *this, complex_algebraic {});
+      return select(roots_of_factor(reversed(minimal_), stop), operation::reciprocal, *this, complex_algebraic {}, stop);
+    }
+
+    //! \brief The sum. \param[in] a,b The addends. \param[in] stop Polled at each point of the resultants, in the
+    //! factorisation and the isolation of their roots, and at each refinement. \return `a + b`.
+    //! \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] friend constexpr complex_algebraic sum(const complex_algebraic& a,
+                                                         const complex_algebraic& b,
+                                                         stop_flag                stop)
+    {
+      if (a.is_rational() && b.is_rational()) {
+        return complex_algebraic {a.to_rational() + b.to_rational()};
+      }
+      return select(roots_of_all(detail::sum_polynomial(a.minimal_polynomial(), b.minimal_polynomial(), stop), stop),
+                    operation::sum, a, b, stop);
     }
 
     //! \brief The sum. \param[in] a,b The addends. \return `a + b`.
     [[nodiscard]] friend constexpr complex_algebraic operator+(const complex_algebraic& a,
                                                                const complex_algebraic& b)
     {
-      if (a.is_rational() && b.is_rational()) {
-        return complex_algebraic {a.to_rational() + b.to_rational()};
-      }
-      return select(roots_of_all(detail::sum_polynomial(a.minimal_polynomial(), b.minimal_polynomial())), operation::sum, a,
-                    b);
+      return sum(a, b, nullptr);
     }
 
     //! \brief The difference. \param[in] a,b The operands. \return `a − b`.
@@ -631,9 +659,11 @@ namespace algebraical {
       return a + (-b);
     }
 
-    //! \brief The product. \param[in] a,b The factors. \return `a · b`.
-    [[nodiscard]] friend constexpr complex_algebraic operator*(const complex_algebraic& a,
-                                                               const complex_algebraic& b)
+    //! \brief The product. \param[in] a,b The factors. \param[in] stop Polled as \ref sum polls it.
+    //! \return `a · b`. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] friend constexpr complex_algebraic product(const complex_algebraic& a,
+                                                             const complex_algebraic& b,
+                                                             stop_flag                stop)
     {
       if (a.is_rational() && b.is_rational()) {
         return complex_algebraic {a.to_rational() * b.to_rational()};
@@ -644,8 +674,15 @@ namespace algebraical {
       if (b.is_rational() && b.to_rational().is_zero()) {
         return b;
       }
-      return select(roots_of_all(detail::product_polynomial(a.minimal_polynomial(), b.minimal_polynomial())),
-                    operation::product, a, b);
+      return select(roots_of_all(detail::product_polynomial(a.minimal_polynomial(), b.minimal_polynomial(), stop), stop),
+                    operation::product, a, b, stop);
+    }
+
+    //! \brief The product. \param[in] a,b The factors. \return `a · b`.
+    [[nodiscard]] friend constexpr complex_algebraic operator*(const complex_algebraic& a,
+                                                               const complex_algebraic& b)
+    {
+      return product(a, b, nullptr);
     }
 
     //! \brief The quotient. \param[in] a,b The operands. \return `a / b`.
@@ -660,14 +697,17 @@ namespace algebraical {
      * \brief An integer power, by \ref power (the reciprocal's for a negative `k`).
      * \param[in] x The base. \param[in] k The exponent; `0^0` is 1. \return `x^k`.
      * \throws algebraical::division_by_zero when `x` is zero and `k` negative.
+     * \param[in] stop Polled as \ref sum polls it.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr complex_algebraic pow(const complex_algebraic& x,
-                                                         std::int64_t             k)
+                                                         std::int64_t             k,
+                                                         stop_flag                stop = nullptr)
     {
       if (k < 0) {
-        return power(x.reciprocal(), 0U - static_cast<std::uint64_t>(k));
+        return power(x.reciprocal(stop), 0U - static_cast<std::uint64_t>(k), stop);
       }
-      return power(x, static_cast<std::uint64_t>(k));
+      return power(x, static_cast<std::uint64_t>(k), stop);
     }
 
   private:
@@ -676,9 +716,11 @@ namespace algebraical {
      * \brief A natural power: a rational's power; otherwise the constant `y^e mod f` when it is one, else a root of
      *        the square-free part of the characteristic polynomial of `x^e` (\ref detail::power_polynomial).
      * \param[in] x The base. \param[in] e The exponent. \return `x^e`.
+     * \param[in] stop Polled as \ref sum polls it.
      */
     [[nodiscard]] static constexpr complex_algebraic power(const complex_algebraic& x,
-                                                           std::uint64_t            e)
+                                                           std::uint64_t            e,
+                                                           stop_flag                stop)
     {
       if (x.is_rational()) {
         const rational r {x.to_rational()};
@@ -688,19 +730,19 @@ namespace algebraical {
       if (residue.degree() == 0) {
         return complex_algebraic {residue.coefficient(0)};
       }
-      return select(roots_of_factor(detail::power_polynomial(x.minimal_, residue)), operation::power, x,
-                    complex_algebraic {integer {e}});
+      return select(roots_of_factor(detail::power_polynomial(x.minimal_, residue, stop), stop), operation::power, x,
+                    complex_algebraic {integer {e}}, stop);
     }
 
     //! \brief Narrows the ball: the roots at twice the bits, the one ball that meets the current one kept (the bits
-    //!        doubled again while more than one does).
-    constexpr void refine()
+    //!        doubled again while more than one does). \param[in] stop Polled in the isolation.
+    constexpr void refine(stop_flag stop = nullptr)
     {
       std::vector<real::complex_ball> meeting;
       while (meeting.size() != 1) {
         precision_ = real::detail::checked_precision(2 * precision_);
         meeting.clear();
-        for (complex_root& r : complex_roots(minimal_polynomial(), precision_)) {
+        for (complex_root& r : complex_roots(minimal_polynomial(), precision_, stop)) {
           if (overlaps(r.value, ball_)) {
             meeting.push_back(std::move(r.value));
           }

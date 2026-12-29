@@ -1,6 +1,6 @@
 """Ctrl-C stops the long computations of the polynomial, lattice, matrix, multivariate and real layers (GCDs, Gröbner
-bases, normal forms, eliminations, series): past a size test the work runs on a thread of its own that polls a stop
-flag, so the keystroke (simulated by interrupt_main) ends it at once."""
+bases, normal forms, eliminations, series) and the algebraic numbers: past a size test the work runs on a thread of
+its own that polls a stop flag, so the keystroke (simulated by interrupt_main) ends it at once."""
 
 import _thread
 import math
@@ -11,6 +11,7 @@ import unittest
 from fractions import Fraction
 
 from algebraical import matrix, mpoly, poly, real
+from algebraical.algebraic import ComplexAlgebraic, RealAlgebraic
 
 
 def swinnerton_dyer(primes):
@@ -158,6 +159,28 @@ class TestInterrupt(unittest.TestCase):
             lambda: real.digamma(g, 20_000),
             lambda: real.exp(real.Ball(x, 0, bits), bits),
             lambda: real.gamma(real.Ball(g, 2**-100, 20_000), 20_000),
+        ):
+            self.interrupted(call)
+
+    def test_algebraic_numbers(self):
+        # A-01: sums, products and quotients of algebraic numbers, of degree 20 (seconds: resultants of degree 400,
+        # their factorisation and the isolation of their roots) or complex of degree 8 (seconds to tens of seconds);
+        # the roots of a polynomial of degree 128.
+        def eisenstein(degree, p):
+            return [-p, -p] + [0] * (degree - 2) + [1]
+
+        a, b = RealAlgebraic.roots(eisenstein(20, 2))[-1], RealAlgebraic.roots(eisenstein(20, 3))[-1]
+        z, w = ComplexAlgebraic.from_index(eisenstein(8, 2), 2), ComplexAlgebraic.from_index(eisenstein(8, 3), 3)
+        sd = swinnerton_dyer([2, 3, 5, 7, 11, 13, 17])
+        for call in (
+            lambda: a + b,
+            lambda: a * b,
+            lambda: a / b,
+            lambda: RealAlgebraic.roots(sd),
+            lambda: z + w,
+            lambda: z * w,
+            lambda: (z + 1).real,
+            lambda: ComplexAlgebraic.roots(sd),
         ):
             self.interrupted(call)
 

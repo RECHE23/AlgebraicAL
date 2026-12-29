@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -36,12 +37,15 @@ namespace algebraical {
      * \brief The polynomial of degree below `n` through `(t, values[t])` for `t = 0, …, n − 1`, by Newton's divided
      *        differences over the rationals, then scaled to a primitive integer polynomial.
      * \param[in] values The values, `n` of them, not all zero. \return The polynomial, primitive.
+     * \param[in] stop Polled at each column of the differences.
      */
-    [[nodiscard]] constexpr polynomial<integer> interpolate(const std::vector<integer>& values)
+    [[nodiscard]] constexpr polynomial<integer> interpolate(const std::vector<integer>& values,
+                                                            stop_flag                   stop = nullptr)
     {
       const std::size_t     n {values.size()};
       std::vector<rational> differences(values.begin(), values.end());
       for (std::size_t k {1}; k < n; ++k) {
+        algebraical::detail::throw_if_stopped(stop);
         for (std::size_t i {n - 1}; i >= k; --i) {
           differences[i] = (differences[i] - differences[i - 1]) / rational {integer {static_cast<std::uint64_t>(k)}};
         }
@@ -65,34 +69,40 @@ namespace algebraical {
      * \brief A polynomial whose roots are the sums `α + β` of a root of `f` and one of `g`: `res_y(f(y), g(x − y))`,
      *        interpolated from its `m·n + 1` values at `x = 0, …, m·n`.
      * \param[in] f,g The polynomials, of degree at least 1. \return It, primitive.
+     * \param[in] stop Polled at each point.
      */
     [[nodiscard]] constexpr polynomial<integer> sum_polynomial(const polynomial<integer>& f,
-                                                               const polynomial<integer>& g)
+                                                               const polynomial<integer>& g,
+                                                               stop_flag                  stop = nullptr)
     {
       const auto           count {static_cast<std::size_t>(f.degree() * g.degree()) + 1};
       std::vector<integer> values;
       values.reserve(count);
       for (std::size_t t {0}; t < count; ++t) {
+        algebraical::detail::throw_if_stopped(stop);
         const polynomial<integer> shifted {compose(g, polynomial<integer> {integer {static_cast<std::uint64_t>(t)},
                                                                            integer {-1}})};
         values.push_back(resultant(f, shifted));
       }
-      return interpolate(values);
+      return interpolate(values, stop);
     }
 
     /*!
      * \brief A polynomial whose roots are the products `α·β` of a root of `f` and one of `g`, which has no root 0:
      *        `res_y(f(y), y^n g(x / y))`, interpolated from its values at `x = 0, …, m·n`.
      * \param[in] f,g The polynomials, of degree at least 1, `g(0) ≠ 0`. \return It, primitive.
+     * \param[in] stop Polled at each point.
      */
     [[nodiscard]] constexpr polynomial<integer> product_polynomial(const polynomial<integer>& f,
-                                                                   const polynomial<integer>& g)
+                                                                   const polynomial<integer>& g,
+                                                                   stop_flag                  stop = nullptr)
     {
       const auto           n     {static_cast<std::size_t>(g.degree())};
       const auto           count {(static_cast<std::size_t>(f.degree()) * n) + 1};
       std::vector<integer> values;
       values.reserve(count);
       for (std::size_t t {0}; t < count; ++t) {
+        algebraical::detail::throw_if_stopped(stop);
         // y^n g(t / y) = Σ g_i t^i y^(n − i).
         std::vector<integer> scaled(n + 1);
         integer              power {1};
@@ -102,7 +112,7 @@ namespace algebraical {
         }
         values.push_back(resultant(f, polynomial<integer> {std::move(scaled)}));
       }
-      return interpolate(values);
+      return interpolate(values, stop);
     }
 
     /*!
@@ -131,9 +141,11 @@ namespace algebraical {
      *        over `Q(α)`, a power of its minimal polynomial: its square-free part.
      * \param[in] f The polynomial. \param[in] r `y^k mod f`, of degree at least 1.
      * \return The minimal polynomial, primitive, its leading coefficient positive.
+     * \param[in] stop Polled at each point.
      */
     [[nodiscard]] constexpr polynomial<integer> power_polynomial(const polynomial<integer>&  f,
-                                                                 const polynomial<rational>& r)
+                                                                 const polynomial<rational>& r,
+                                                                 stop_flag                   stop = nullptr)
     {
       integer scale {1};
       for (const rational& c : r.coefficients()) {
@@ -148,11 +160,12 @@ namespace algebraical {
       std::vector<integer> values;
       values.reserve(count);
       for (std::size_t t {0}; t < count; ++t) {
+        algebraical::detail::throw_if_stopped(stop);
         std::vector<integer> h {lowered};
         h[0] += scale * integer {static_cast<std::uint64_t>(t)};
         values.push_back(resultant(f, polynomial<integer> {std::move(h)}));
       }
-      const polynomial<integer> p {interpolate(values)};
+      const polynomial<integer> p {interpolate(values, stop)};
       return positive_leading(*divide_if_exact(p, gcd(p, derivative(p))));
     }
 
@@ -222,8 +235,10 @@ namespace algebraical {
      * \brief The real roots of an irreducible polynomial as candidates: its root when linear, else its isolated
      *        roots with the sign on the left of each (never 0: an irrational root never sits at a dyadic end).
      * \param[in] factor The polynomial, irreducible, of degree at least 1. \return The candidates.
+     * \param[in] stop Polled at each node of the isolation.
      */
-    [[nodiscard]] static constexpr std::vector<candidate> candidates(const polynomial<integer>& factor)
+    [[nodiscard]] static constexpr std::vector<candidate> candidates(const polynomial<integer>& factor,
+                                                                     stop_flag                  stop = nullptr)
     {
       std::vector<candidate> out;
       if (factor.degree() == 1) {
@@ -232,7 +247,7 @@ namespace algebraical {
         return out;
       }
       std::vector<detail::isolated_root> found;
-      detail::isolate_square_free(factor.coefficients(), 0, found);
+      detail::isolate_square_free(factor.coefficients(), 0, found, stop);
       for (detail::isolated_root& r : found) {
         r.left_sign            = detail::sign_at(factor.coefficients(), r.c, r.e);
         out.push_back({.factor = factor, .root = std::move(r), .point = false, .value = rational {}});
@@ -242,11 +257,13 @@ namespace algebraical {
 
     //! \brief The real roots of every irreducible factor of a polynomial as candidates. \param[in] p The polynomial,
     //!        nonzero. \return The candidates.
-    [[nodiscard]] static constexpr std::vector<candidate> candidates_of_all(const polynomial<integer>& p)
+    //! \param[in] stop Polled in the factorisation and the isolation.
+    [[nodiscard]] static constexpr std::vector<candidate> candidates_of_all(const polynomial<integer>& p,
+                                                                            stop_flag                  stop = nullptr)
     {
       std::vector<candidate> out;
-      for (const polynomial_factor<integer>& part : factor(p).factors) {
-        for (candidate& c : candidates(part.factor)) {
+      for (const polynomial_factor<integer>& part : factor(p, stop).factors) {
+        for (candidate& c : candidates(part.factor, stop)) {
           out.push_back(std::move(c));
         }
       }
@@ -331,11 +348,13 @@ namespace algebraical {
      *        both its interval and the enclosure).
      * \param[in] pool The candidates. \param[in] op The operation. \param[in] x,y The operands.
      * \return The result.
+     * \param[in] stop Polled at each round of refinements.
      */
     [[nodiscard]] static constexpr real_algebraic select(std::vector<candidate> pool,
                                                          operation              op,
                                                          real_algebraic         x,
-                                                         real_algebraic         y)
+                                                         real_algebraic         y,
+                                                         stop_flag              stop = nullptr)
     {
       std::pair<rational, rational> bounds {enclosure(op, x, y)};
       const auto                    keep = [&] {
@@ -349,6 +368,7 @@ namespace algebraical {
                                            };
       keep();
       while (pool.size() > 1) {
+        algebraical::detail::throw_if_stopped(stop);
         for (candidate& c : pool) {
           if (!c.point) {
             detail::refine(c.factor.coefficients(), c.root);
@@ -364,22 +384,27 @@ namespace algebraical {
 
     //! \brief `x + r` for an irrational `x` and a rational `r`: a root of `f(x − r)`. \param[in] x,r The addends.
     //! \return The sum.
+    //! \param[in] stop Polled as \ref select polls it.
     [[nodiscard]] static constexpr real_algebraic shifted(const real_algebraic& x,
-                                                          const rational&       r)
+                                                          const rational&       r,
+                                                          stop_flag             stop)
     {
-      return select(candidates(detail::substitute(x.minimal_, rational {1}, -r)), operation::sum, x, real_algebraic {r});
+      return select(candidates(detail::substitute(x.minimal_, rational {1}, -r), stop), operation::sum, x,
+                    real_algebraic {r}, stop);
     }
 
     //! \brief `r · x` for an irrational `x` and a rational `r`: a root of `f(x / r)`, or 0. \param[in] x,r The
     //!        factors. \return The product.
+    //! \param[in] stop Polled as \ref select polls it.
     [[nodiscard]] static constexpr real_algebraic scaled(const real_algebraic& x,
-                                                         const rational&       r)
+                                                         const rational&       r,
+                                                         stop_flag             stop)
     {
       if (r.is_zero()) {
         return real_algebraic {};
       }
-      return select(candidates(detail::substitute(x.minimal_, rational {1} / r, rational {})), operation::product, x,
-                    real_algebraic {r});
+      return select(candidates(detail::substitute(x.minimal_, rational {1} / r, rational {}), stop), operation::product, x,
+                    real_algebraic {r}, stop);
     }
 
     //! \brief The lower end of a candidate's interval, its value when rational. \param[in] c The candidate.
@@ -406,9 +431,11 @@ namespace algebraical {
      * \brief `x^k` for a natural `k`: a rational's power; for an irrational, the constant `y^k mod f` when it is
      *        one, else the root of \ref detail::power_polynomial that the interval's powers meet alone.
      * \param[in] x The number. \param[in] k The power. \return `x^k`, with `0^0 = 1`.
+     * \param[in] stop Polled at each point and each refinement.
      */
     [[nodiscard]] static constexpr real_algebraic power(const real_algebraic& x,
-                                                        std::uint64_t         k)
+                                                        std::uint64_t         k,
+                                                        stop_flag             stop)
     {
       if (x.is_rational()) {
         return real_algebraic {power_of(x.value_, k)};
@@ -417,7 +444,8 @@ namespace algebraical {
       if (r.degree() == 0) {
         return real_algebraic {r.coefficient(0)};
       }
-      return select(candidates(detail::power_polynomial(x.minimal_, r)), operation::power, x, real_algebraic {k});
+      return select(candidates(detail::power_polynomial(x.minimal_, r, stop), stop), operation::power, x, real_algebraic {k},
+                    stop);
     }
 
     /*!
@@ -429,10 +457,12 @@ namespace algebraical {
      *        root of `x`'s minimal polynomial), so all are refined.
      * \param[in] pool The candidates. \param[in] x The number, nonzero, positive for an even `n`.
      * \param[in] n The degree. \return The root.
+     * \param[in] stop Polled at each round of refinements.
      */
     [[nodiscard]] static constexpr real_algebraic root_select(std::vector<candidate> pool,
                                                               real_algebraic         x,
-                                                              std::uint64_t          n)
+                                                              std::uint64_t          n,
+                                                              stop_flag              stop)
     {
       const bool even {(n & 1U) == 0};
       const auto keep = [&] {
@@ -447,6 +477,7 @@ namespace algebraical {
                         };
       keep();
       while (pool.size() > 1) {
+        algebraical::detail::throw_if_stopped(stop);
         for (candidate& c : pool) {
           detail::refine(c.factor.coefficients(), c.root);
         }
@@ -512,15 +543,16 @@ namespace algebraical {
     /*!
      * \brief The distinct real roots of an integer polynomial, increasing (from its factorisation: a linear factor's
      *        root is rational, the others' are isolated).
-     * \param[in] p The polynomial, nonzero. \return The roots.
-     * \throws std::domain_error when the polynomial is zero.
+     * \param[in] p The polynomial, nonzero. \param[in] stop Polled in the factorisation and the isolation.
+     * \return The roots. \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] static constexpr std::vector<real_algebraic> roots(const polynomial<integer>& p)
+    [[nodiscard]] static constexpr std::vector<real_algebraic> roots(const polynomial<integer>& p,
+                                                                     stop_flag                  stop = nullptr)
     {
       detail::require_nonzero(p.is_zero());
       std::vector<real_algebraic> out;
-      for (const polynomial_factor<integer>& part : factor(p).factors) {
-        for (candidate& c : candidates(part.factor)) {
+      for (const polynomial_factor<integer>& part : factor(p, stop).factors) {
+        for (candidate& c : candidates(part.factor, stop)) {
           out.push_back(from(std::move(c)));
         }
       }
@@ -529,11 +561,13 @@ namespace algebraical {
     }
 
     //! \brief The distinct real roots of a rational polynomial, increasing. \param[in] p The polynomial, nonzero.
-    //! \return The roots. \throws std::domain_error when the polynomial is zero.
-    [[nodiscard]] static constexpr std::vector<real_algebraic> roots(const polynomial<rational>& p)
+    //! \param[in] stop Polled in the factorisation and the isolation. \return The roots.
+    //! \throws std::domain_error when the polynomial is zero. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] static constexpr std::vector<real_algebraic> roots(const polynomial<rational>& p,
+                                                                     stop_flag                   stop = nullptr)
     {
       detail::require_nonzero(p.is_zero());
-      return roots(detail::integer_part(p));
+      return roots(detail::integer_part(p), stop);
     }
 
     /*!
@@ -732,8 +766,9 @@ namespace algebraical {
       return real_algebraic {std::move(mirrored), std::move(r)};
     }
 
-    //! \brief The reciprocal. \return `1 / x`. \throws algebraical::division_by_zero when `x` is zero.
-    [[nodiscard]] constexpr real_algebraic reciprocal() const
+    //! \brief The reciprocal. \param[in] stop Polled as \ref sum polls it. \return `1 / x`.
+    //! \throws algebraical::division_by_zero when `x` is zero. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr real_algebraic reciprocal(stop_flag stop = nullptr) const
     {
       if (is_rational()) {
         return real_algebraic {rational {1} / value_};
@@ -741,24 +776,35 @@ namespace algebraical {
       // x^n f(1 / x), irreducible; 1 / (l, u) once the interval excludes 0.
       std::vector<integer> c {minimal_.coefficients()};
       std::ranges::reverse(c);
-      return select(candidates(detail::positive_leading(polynomial<integer> {std::move(c)})), operation::reciprocal,
-                    *this, real_algebraic {});
+      return select(candidates(detail::positive_leading(polynomial<integer> {std::move(c)}), stop), operation::reciprocal,
+                    *this, real_algebraic {}, stop);
+    }
+
+    //! \brief The sum. \param[in] a,b The addends. \param[in] stop Polled at each point of the resultants, in the
+    //! factorisation and the isolation of their roots, and at each refinement. \return `a + b`.
+    //! \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] friend constexpr real_algebraic sum(const real_algebraic& a,
+                                                      const real_algebraic& b,
+                                                      stop_flag             stop)
+    {
+      if (a.is_rational() && b.is_rational()) {
+        return real_algebraic {a.value_ + b.value_};
+      }
+      if (a.is_rational()) {
+        return shifted(b, a.value_, stop);
+      }
+      if (b.is_rational()) {
+        return shifted(a, b.value_, stop);
+      }
+      return select(candidates_of_all(detail::sum_polynomial(a.minimal_, b.minimal_, stop), stop), operation::sum, a, b,
+                    stop);
     }
 
     //! \brief The sum. \param[in] a,b The addends. \return `a + b`.
     [[nodiscard]] friend constexpr real_algebraic operator+(const real_algebraic& a,
                                                             const real_algebraic& b)
     {
-      if (a.is_rational() && b.is_rational()) {
-        return real_algebraic {a.value_ + b.value_};
-      }
-      if (a.is_rational()) {
-        return shifted(b, a.value_);
-      }
-      if (b.is_rational()) {
-        return shifted(a, b.value_);
-      }
-      return select(candidates_of_all(detail::sum_polynomial(a.minimal_, b.minimal_)), operation::sum, a, b);
+      return sum(a, b, nullptr);
     }
 
     //! \brief The difference. \param[in] a,b The operands. \return `a − b`.
@@ -768,45 +814,60 @@ namespace algebraical {
       return a + (-b);
     }
 
-    //! \brief The product. \param[in] a,b The factors. \return `a · b`.
-    [[nodiscard]] friend constexpr real_algebraic operator*(const real_algebraic& a,
-                                                            const real_algebraic& b)
+    //! \brief The product. \param[in] a,b The factors. \param[in] stop Polled as \ref sum polls it.
+    //! \return `a · b`. \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] friend constexpr real_algebraic product(const real_algebraic& a,
+                                                          const real_algebraic& b,
+                                                          stop_flag             stop)
     {
       if (a.is_rational() && b.is_rational()) {
         return real_algebraic {a.value_ * b.value_};
       }
       if (a.is_rational()) {
-        return scaled(b, a.value_);
+        return scaled(b, a.value_, stop);
       }
       if (b.is_rational()) {
-        return scaled(a, b.value_);
+        return scaled(a, b.value_, stop);
       }
-      return select(candidates_of_all(detail::product_polynomial(a.minimal_, b.minimal_)), operation::product, a, b);
+      return select(candidates_of_all(detail::product_polynomial(a.minimal_, b.minimal_, stop), stop), operation::product,
+                    a, b, stop);
+    }
+
+    //! \brief The product. \param[in] a,b The factors. \return `a · b`.
+    [[nodiscard]] friend constexpr real_algebraic operator*(const real_algebraic& a,
+                                                            const real_algebraic& b)
+    {
+      return product(a, b, nullptr);
     }
 
     /*!
      * \brief An integer power. \param[in] x The base. \param[in] k The exponent; `0^0` is 1.
+     * \param[in] stop Polled as \ref sum polls it.
      * \return `x^k`, by `y^|k| mod f` and a resultant (the reciprocal's for a negative `k`).
      * \throws algebraical::division_by_zero when `x` is zero and `k` negative.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr real_algebraic pow(const real_algebraic& x,
-                                                      std::int64_t          k)
+                                                      std::int64_t          k,
+                                                      stop_flag             stop = nullptr)
     {
       if (k < 0) {
-        return power(x.reciprocal(), 0U - static_cast<std::uint64_t>(k));
+        return power(x.reciprocal(stop), 0U - static_cast<std::uint64_t>(k), stop);
       }
-      return power(x, static_cast<std::uint64_t>(k));
+      return power(x, static_cast<std::uint64_t>(k), stop);
     }
 
     /*!
      * \brief The real `n`-th root: for an odd `n` the one real root of `y^n = x`, for an even `n` the nonnegative
      *        one; a root of `f(y^n)`, `f` the minimal polynomial, whose factors give the candidates.
-     * \param[in] x The number. \param[in] n The degree, at least 1. \return `x^(1/n)`.
+     * \param[in] x The number. \param[in] n The degree, at least 1. \param[in] stop Polled as \ref sum polls it. \return `x^(1/n)`.
      * \throws std::domain_error when `n` is 0, or `n` even and `x` negative.
      * \throws std::length_error when `f(y^n)` has more coefficients than a `std::vector` can hold.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr real_algebraic root(const real_algebraic& x,
-                                                       std::uint64_t         n)
+                                                       std::uint64_t         n,
+                                                       stop_flag             stop = nullptr)
     {
       if (n == 0) {
         throw std::domain_error {"real_algebraic: a root of degree 0"};
@@ -828,19 +889,21 @@ namespace algebraical {
       for (std::uint64_t i {0}; i <= d; ++i) {
         c[static_cast<std::size_t>(i * n)] = f.coefficient(static_cast<std::size_t>(i));
       }
-      return root_select(candidates_of_all(polynomial<integer> {std::move(c)}), x, n);
+      return root_select(candidates_of_all(polynomial<integer> {std::move(c)}, stop), x, n, stop);
     }
 
     /*!
      * \brief A rational power, `(x^(1/q))^p` for `e = p / q` in lowest terms.
-     * \param[in] x The base. \param[in] e The exponent. \return `x^e`.
+     * \param[in] x The base. \param[in] e The exponent. \param[in] stop Polled as \ref sum polls it. \return `x^e`.
      * \throws std::domain_error when `q` is even and `x` negative. \throws algebraical::division_by_zero when `x`
      *         is zero and `e` negative. \throws std::out_of_range when `p` or `q` does not fit 64 bits.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr real_algebraic pow(const real_algebraic& x,
-                                                      const rational&       e)
+                                                      const rational&       e,
+                                                      stop_flag             stop = nullptr)
     {
-      return pow(root(x, e.denominator().to<std::uint64_t>()), e.numerator().to<std::int64_t>());
+      return pow(root(x, e.denominator().to<std::uint64_t>(), stop), e.numerator().to<std::int64_t>(), stop);
     }
 
     //! \brief The quotient. \param[in] a,b The operands. \return `a / b`.

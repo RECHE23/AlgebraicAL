@@ -1,7 +1,8 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots, the GCDs in several variables, each engine of the Gröbner bases, the matrices' eliminations and the
-// functions of the reals and their balls (A-01); a null flag never stops anything;
+// complex roots, the GCDs in several variables, each engine of the Gröbner bases, the matrices' eliminations, the
+// functions of the reals and their balls, and the arithmetic of algebraic numbers (A-01); a null flag never stops
+// anything;
 // division by zero has its own exception type.
 #include <atomic>
 #include <memory>
@@ -24,6 +25,8 @@
 #include <algebraical/ntheory/multiplicative.hpp>
 #include <algebraical/ntheory/primes.hpp>
 #include <algebraical/ntheory/qs.hpp>
+#include <algebraical/poly/algebraic.hpp>
+#include <algebraical/poly/complex_algebraic.hpp>
 #include <algebraical/poly/functions.hpp>
 #include <algebraical/poly/groebner.hpp>
 #include <algebraical/poly/multivariate_gcd.hpp>
@@ -298,4 +301,52 @@ TEST(core_stop_reals)
   // A null flag: the same answers as before.
   EXPECT(real::exp(x, 200, nearest, nullptr) == real::exp(x, 200));
   EXPECT(real::gamma(g, 200, nearest, nullptr) == real::gamma(g, 200));
+}
+
+TEST(core_stop_algebraic_numbers)
+{
+  // A-01: the arithmetic of real and complex algebraic numbers, at each point of its resultants, in the factorisation
+  // and the isolation of their roots, and at each refinement.
+  using algebraical::complex_algebraic;
+  using algebraical::rational;
+  using algebraical::real_algebraic;
+  using algebraical::stopped;
+  using P = algebraical::polynomial<integer>;
+  std::atomic<bool>    set   {true};
+  const P              two   {integer {-2}, integer {}, integer {1}};
+  const P              three {integer {-3}, integer {}, integer {1}};
+  const real_algebraic a     {real_algebraic::roots(two).back()};
+  const real_algebraic b     {real_algebraic::roots(three).back()};
+  const rational       half  {1, 2};
+  EXPECT_THROWS(static_cast<void>(real_algebraic::roots(two, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real_algebraic::roots(algebraical::polynomial<rational> {rational {-2}, rational {}, rational {1}}, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(sum(a, b, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(sum(a, real_algebraic {half}, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(product(a, b, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(product(a, real_algebraic {half}, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(a.reciprocal(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(a, 3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(a, -3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(root(a, 3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(a, rational {2, 3}, &set)), stopped);
+  EXPECT(sum(a, b, nullptr) == a + b);
+  EXPECT(product(a, b, nullptr) == a * b);
+  const P                 circle {integer {1}, integer {}, integer {1}};
+  const complex_algebraic z      {complex_algebraic::roots(circle).front()};
+  const complex_algebraic w      {complex_algebraic::roots(two).front()};
+  EXPECT_THROWS(static_cast<void>(complex_algebraic::roots(circle, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(complex_algebraic::roots(algebraical::polynomial<rational> {rational {1}, rational {}, rational {1}}, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(complex_algebraic::from_index(circle, 0, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(sum(z, w, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(product(z, w, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.reciprocal(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(conj(z, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(z, 3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(pow(z, -3, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.real(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.imaginary(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(w.to_real(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(w.real(&set)), stopped);
+  EXPECT(sum(z, w, nullptr) == z + w);
+  EXPECT(z.imaginary(nullptr) == real_algebraic {z.imaginary()});
 }

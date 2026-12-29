@@ -2028,10 +2028,10 @@ namespace {
     return translated([&] {
                         if (ring == 0) {
                           const auto x {integer_ring::read(a, integer {})};
-                          return list_of(computed(true, [&] { return real_algebraic::roots(x); }), algebraic_tuple);
+                          return list_of(interruptible(true, [&](algebraical::stop_flag stop) { return real_algebraic::roots(x, stop); }), algebraic_tuple);
                         }
                         const auto x {rational_ring::read(a, integer {})};
-                        return list_of(computed(true, [&] { return real_algebraic::roots(x); }), algebraic_tuple);
+                        return list_of(interruptible(true, [&](algebraical::stop_flag stop) { return real_algebraic::roots(x, stop); }), algebraic_tuple);
                       });
   }
 
@@ -2047,35 +2047,36 @@ namespace {
                         if (y != Py_None) {
                           b = algebraic_of(y);
                         }
-                        return algebraic_tuple(computed(true, [&] {
-                                                          if (name == "neg") {
-                                                            return -a;
-                                                          }
-                                                          if (name == "inv") {
-                                                            return a.reciprocal();
-                                                          }
-                                                          if (name == "add") {
-                                                            return a + b;
-                                                          }
-                                                          if (name == "sub") {
-                                                            return a - b;
-                                                          }
-                                                          if (name == "mul") {
-                                                            return a * b;
-                                                          }
-                                                          if (name == "div") {
-                                                            return a / b;
-                                                          }
-                                                          // The exponent and the degree cross as integers.
-                                                          if (name == "pow") {
-                                                            return pow(a, b.to_rational().numerator().to<std::int64_t>());
-                                                          }
-                                                          if (name == "root") {
-                                                            return root(a, b.to_rational().numerator().to<std::uint64_t>());
-                                                          }
-                                                          throw std::invalid_argument {"algebraic: unknown operation " +
-                                                                                       name};
-                                                        }));
+                        // Two rationals add at once; anything else may take long, on a worker thread that Ctrl-C stops.
+                        return algebraic_tuple(interruptible(!(a.is_rational() && b.is_rational()), [&](algebraical::stop_flag stop) {
+                                                               if (name == "neg") {
+                                                                 return -a;
+                                                               }
+                                                               if (name == "inv") {
+                                                                 return a.reciprocal(stop);
+                                                               }
+                                                               if (name == "add") {
+                                                                 return sum(a, b, stop);
+                                                               }
+                                                               if (name == "sub") {
+                                                                 return sum(a, -b, stop);
+                                                               }
+                                                               if (name == "mul") {
+                                                                 return product(a, b, stop);
+                                                               }
+                                                               if (name == "div") {
+                                                                 return product(a, b.reciprocal(stop), stop);
+                                                               }
+                                                               // The exponent and the degree cross as integers.
+                                                               if (name == "pow") {
+                                                                 return pow(a, b.to_rational().numerator().to<std::int64_t>(), stop);
+                                                               }
+                                                               if (name == "root") {
+                                                                 return root(a, b.to_rational().numerator().to<std::uint64_t>(), stop);
+                                                               }
+                                                               throw std::invalid_argument {"algebraic: unknown operation " +
+                                                                                            name};
+                                                             }));
                       });
   }
 
@@ -2131,9 +2132,9 @@ namespace {
     algebraical::polynomial<integer> minimal;
     std::size_t                      index {};
 
-    [[nodiscard]] complex_algebraic make() const
+    [[nodiscard]] complex_algebraic make(algebraical::stop_flag stop = nullptr) const
     {
-      return complex_algebraic::from_index(minimal, index);
+      return complex_algebraic::from_index(minimal, index, stop);
     }
   };
 
@@ -2159,10 +2160,10 @@ namespace {
     return translated([&] {
                         if (ring == 0) {
                           const auto x {integer_ring::read(a, integer {})};
-                          return list_of(computed(true, [&] { return complex_algebraic::roots(x); }), complex_algebraic_tuple);
+                          return list_of(interruptible(true, [&](algebraical::stop_flag stop) { return complex_algebraic::roots(x, stop); }), complex_algebraic_tuple);
                         }
                         const auto x {rational_ring::read(a, integer {})};
-                        return list_of(computed(true, [&] { return complex_algebraic::roots(x); }), complex_algebraic_tuple);
+                        return list_of(interruptible(true, [&](algebraical::stop_flag stop) { return complex_algebraic::roots(x, stop); }), complex_algebraic_tuple);
                       });
   }
 
@@ -2186,39 +2187,39 @@ namespace {
                         if (y != Py_None) {
                           in_b = complex_algebraic_of(y);
                         }
-                        return complex_algebraic_tuple(computed(true, [&] {
-                                                                  complex_algebraic a {in_a.make()};
-                                                                  if (name == "same") { // made, so checked
-                                                                    return a;
-                                                                  }
-                                                                  const complex_algebraic b {in_b.make()};
-                                                                  if (name == "neg") {
-                                                                    return -a;
-                                                                  }
-                                                                  if (name == "inv") {
-                                                                    return a.reciprocal();
-                                                                  }
-                                                                  if (name == "conj") {
-                                                                    return conj(a);
-                                                                  }
-                                                                  if (name == "add") {
-                                                                    return a + b;
-                                                                  }
-                                                                  if (name == "sub") {
-                                                                    return a - b;
-                                                                  }
-                                                                  if (name == "mul") {
-                                                                    return a * b;
-                                                                  }
-                                                                  if (name == "div") {
-                                                                    return a / b;
-                                                                  }
-                                                                  if (name == "pow") {
-                                                                    return pow(a, b.to_rational().numerator().to<std::int64_t>());
-                                                                  }
-                                                                  throw std::invalid_argument {"complex algebraic: unknown operation " +
-                                                                                               name};
-                                                                }));
+                        return complex_algebraic_tuple(interruptible(true, [&](algebraical::stop_flag stop) {
+                                                                       complex_algebraic a {in_a.make(stop)};
+                                                                       if (name == "same") { // made, so checked
+                                                                         return a;
+                                                                       }
+                                                                       const complex_algebraic b {in_b.make(stop)};
+                                                                       if (name == "neg") {
+                                                                         return product(a, complex_algebraic {-1}, stop);
+                                                                       }
+                                                                       if (name == "inv") {
+                                                                         return a.reciprocal(stop);
+                                                                       }
+                                                                       if (name == "conj") {
+                                                                         return conj(a, stop);
+                                                                       }
+                                                                       if (name == "add") {
+                                                                         return sum(a, b, stop);
+                                                                       }
+                                                                       if (name == "sub") {
+                                                                         return sum(a, product(b, complex_algebraic {-1}, stop), stop);
+                                                                       }
+                                                                       if (name == "mul") {
+                                                                         return product(a, b, stop);
+                                                                       }
+                                                                       if (name == "div") {
+                                                                         return product(a, b.reciprocal(stop), stop);
+                                                                       }
+                                                                       if (name == "pow") {
+                                                                         return pow(a, b.to_rational().numerator().to<std::int64_t>(), stop);
+                                                                       }
+                                                                       throw std::invalid_argument {"complex algebraic: unknown operation " +
+                                                                                                    name};
+                                                                     }));
                       });
   }
 
@@ -2228,10 +2229,10 @@ namespace {
   {
     return translated([&] {
                         const complex_algebraic_input in {complex_algebraic_of(x)};
-                        return algebraic_tuple(computed(true, [&] {
-                                                          const complex_algebraic a {in.make()};
-                                                          return imaginary ? a.imaginary() : a.real();
-                                                        }));
+                        return algebraic_tuple(interruptible(true, [&](algebraical::stop_flag stop) {
+                                                               const complex_algebraic a {in.make(stop)};
+                                                               return imaginary ? a.imaginary(stop) : a.real(stop);
+                                                             }));
                       });
   }
 
