@@ -1,12 +1,15 @@
 // Complex algebraic numbers: the roots of polynomials as such numbers, named by index; equality; the four operations,
 // the conjugate, integer powers; the real and imaginary parts and the conversions; the embedding of real algebraic
-// numbers, two roots closer than 64 bits among them; moves and the errors.
+// numbers, two roots closer than 64 bits among them; moves and the errors; the narrowing by Newton's iteration.
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <algebraical/core/error.hpp>
 #include <algebraical/poly/poly.hpp>
+#include <algebraical/real/real.hpp>
 #include <sciforge/test/framework.hpp>
 
 namespace {
@@ -143,6 +146,38 @@ TEST(poly_complex_algebraic_close_roots)
   }
   const complex_algebraic shifted {complex_algebraic {reals[0]} + complex_algebraic::i()};
   EXPECT(shifted.real() == reals[0] && shifted.imaginary() == real_algebraic {1});
+}
+
+TEST(poly_complex_algebraic_newton)
+{
+  namespace d = algebraical::detail;
+  using algebraical::real::ball;
+  using algebraical::real::bigfloat;
+  using algebraical::real::complex_ball;
+  // A root not real written to thousands of digits by Newton's iteration (A-43: the roots isolated again at each
+  // doubling of the bits cost the square of the digits), the same digits as its conjugate's, of the other sign.
+  const complex_algebraic z  {last_root(ipoly {3, 1, 0, 1})};
+  const std::string       up {z.to_string(2000)};
+  std::string             down {conj(z).to_string(2000)};
+  EXPECT(up.size() > 4000 && up.find(" + ") != std::string::npos);
+  down.replace(down.find(" - "), 3, " + ");
+  EXPECT(up == down);
+  // The steps: i and 2 + i from balls of 10 bits, exactly; nothing when f' holds 0 at the start (x² + 1 at 0), when the disk
+  // is not inside the ball given, or when no step is left to narrow it (a start far from the root).
+  const ipoly              f     {1, 0, 1};
+  const bigfloat           near  {bigfloat::from_parts(integer {1}, -10, 32)};
+  const complex_ball       at_i  {ball {bigfloat {}, near}, ball {bigfloat {integer {1}}, near}};
+  const std::optional<complex_ball> i {d::newton_ball(f, at_i, 10, 200)};
+  EXPECT(i.has_value() && i->contains(bigfloat {}, bigfloat {integer {1}}));
+  const complex_ball                at_2i {ball {bigfloat {integer {2}}, near}, ball {bigfloat {integer {1}}, near}};
+  const std::optional<complex_ball> two_i {d::newton_ball(ipoly {5, -4, 1}, at_2i, 10, 200)}; // 2 + i, the real part larger
+  EXPECT(two_i.has_value() && two_i->contains(bigfloat {integer {2}}, bigfloat {integer {1}}));
+  EXPECT(!d::newton_ball(f, complex_ball {ball {bigfloat {}, near}, ball {bigfloat {}, near}}, 10, 200).has_value());
+  const bigfloat     off   {bigfloat::from_parts(integer {1025}, -10, 32)}; // 1 + 2^-10, its ball missing 1
+  const bigfloat     small {bigfloat::from_parts(integer {1}, -12, 32)};
+  EXPECT(!d::newton_ball(f, complex_ball {ball {bigfloat {}, small}, ball {off, small}}, 10, 200).has_value());
+  const complex_ball far   {ball {bigfloat {}, bigfloat {integer {10}}}, ball {bigfloat {integer {3}}, bigfloat {integer {10}}}};
+  EXPECT(!d::newton_ball(f, far, 1000, 100).has_value());
 }
 
 TEST(poly_complex_algebraic_moved)

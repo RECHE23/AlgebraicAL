@@ -35,6 +35,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
+- **`ComplexAlgebraic` writes thousands of digits in milliseconds** (A-43): `str`, `to_string` and `complex()`
+  narrowed the number's ball by isolating every root again at each doubling of the bits, for each part, which cost
+  the square of the digits (a root of `x³ + x + 3` to 6000 digits: 1.9 s, 0.04 s in 2026.12.22). A number not real
+  now takes Newton's iteration from its ball, the bits doubled at each step, proven by the disk of radius
+  `n |f(z) / f'(z)|` that holds a root and lies inside the ball; a real one, its real isolation. 6000 digits take
+  0.01 to 0.02 s for each root of `x³ + x + 3`, `x⁴ − 2` and `x⁵ − x − 1`, the text unchanged.
 - **The multimodular Gröbner basis over Q confirms a candidate at the next prime** (A-38): after a reconstruction
   that succeeded it waited, like after one that failed, for an eighth more primes before the repeat that confirms it,
   so that it used up to about a quarter more primes than needed. A basis of 42 primes took 49; it takes 43.
