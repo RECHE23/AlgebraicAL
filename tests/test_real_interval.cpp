@@ -313,6 +313,7 @@ TEST(real_interval_enclosing_below_the_normal_range)
   EXPECT(low.midpoint().to_double() == least); // the nearest double
   EXPECT(interval::enclosing(low) == interval(opaque(0.0), opaque(least)));
   EXPECT(interval::enclosing(high) == interval(opaque(-least), opaque(0.0)));
+  EXPECT(!(interval {opaque(1.0)} == interval {opaque(2.0)}) && !(interval(opaque(1.0), opaque(2.0)) == interval {opaque(1.0)}));
   // From the other side, the normal bound is kept.
   EXPECT(interval::enclosing(ball {bigfloat {opaque(least)}, bigfloat {}}) == interval {opaque(least)});
 }
