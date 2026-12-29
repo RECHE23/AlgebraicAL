@@ -60,6 +60,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   456 ns instead of 785, a product 1.2 µs instead of 1.6 (`+`, `*` of `Ball` alike), and the rounding's share of the
   radius is half what it was. The midpoint can differ in its last bit from before (nearest, no longer downward).
 - `mpoly.factor` writes each factor's text once to sort them, not at each comparison (A-27).
+- The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
+  weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
+  campaign without its having compared anything.
 
 ## 2026.12.22 — 2026-12-28
 

@@ -39,6 +39,8 @@ import subprocess
 import sys
 from fractions import Fraction
 
+from oracles import missing
+
 try:
     import mpmath
     import sympy
@@ -1156,8 +1158,7 @@ def main():
     parser.add_argument("--batch", type=int, default=200)
     args = parser.parse_args()
     if sympy is None or flint is None:  # checked here, not at the first GF(p) factorisation drawn
-        print("fuzz/poly.py: SymPy or python-flint is missing (pip install sympy python-flint into .venv): skipped")
-        return 0
+        missing("fuzz/poly.py: SymPy or python-flint is missing (pip install sympy python-flint into .venv)")
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)  # pseudo-remainders over Q reach thousands of digits
     rng = random.Random(args.seed)

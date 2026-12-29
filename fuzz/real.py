@@ -27,6 +27,8 @@ import sys
 import zlib
 from fractions import Fraction
 
+from oracles import missing, required
+
 try:
     import mpmath
     from mpmath import libmp
@@ -953,6 +955,8 @@ def main():
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--batch", type=int, default=500)
     args = parser.parse_args()
+    if libmp is None and required():  # the exact reference stands alone, but CI compares with mpmath too
+        missing("fuzz/real.py: mpmath is missing (pip install mpmath into .venv)")
     rng = random.Random(args.seed)
     done = 0
     while done < args.iterations:

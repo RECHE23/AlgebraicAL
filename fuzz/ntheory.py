@@ -30,6 +30,8 @@ import random
 import subprocess
 import sys
 
+from oracles import missing
+
 try:
     import sympy
     from sympy.functions.combinatorial.numbers import jacobi_symbol, mobius, totient
@@ -266,8 +268,7 @@ def main():
     parser.add_argument("--batch", type=int, default=200)
     args = parser.parse_args()
     if sympy is None:
-        print("fuzz/ntheory.py: SymPy is missing (pip install sympy into .venv): skipped")
-        return 0
+        missing("fuzz/ntheory.py: SymPy is missing (pip install sympy into .venv)")
     rng = random.Random(args.seed)
     random.seed(args.seed)  # sympy.randprime draws from the random module's own generator
     done = 0
