@@ -1,6 +1,6 @@
-"""Ctrl-C stops the long computations of the polynomial, lattice and multivariate layers (GCDs, Gröbner bases, normal
-forms): past a size test the work runs on a thread of its own that polls a stop flag, so the keystroke (simulated by
-interrupt_main) ends it at once."""
+"""Ctrl-C stops the long computations of the polynomial, lattice, matrix, multivariate and real layers (GCDs, Gröbner
+bases, normal forms, eliminations, series): past a size test the work runs on a thread of its own that polls a stop
+flag, so the keystroke (simulated by interrupt_main) ends it at once."""
 
 import _thread
 import math
@@ -10,7 +10,7 @@ import time
 import unittest
 from fractions import Fraction
 
-from algebraical import matrix, mpoly, poly
+from algebraical import matrix, mpoly, poly, real
 
 
 def swinnerton_dyer(primes):
@@ -137,6 +137,29 @@ class TestInterrupt(unittest.TestCase):
             self.interrupted(call)
         sum_of_variables = {(1, 0, 0, 0): 1, (0, 1, 0, 0): 1, (0, 0, 1, 0): 1, (0, 0, 0, 1): 1, (0, 0, 0, 0): 1}
         self.interrupted(lambda: mpoly.power(sum_of_variables, 80))
+
+    def test_reals(self):
+        # A-01: the functions of the reals, correctly rounded or of a ball: at 300 000 bits each elementary function
+        # takes seconds, the gamma family at 20 000 bits.
+        bits = 300_000
+        x, y, g = real.BigFloat("3.3", bits), real.BigFloat("0.7", bits), real.BigFloat("12.3", 20_000)
+        for call in (
+            lambda: real.exp(x, bits),
+            lambda: real.log(x, bits),
+            lambda: real.sin(x, bits),
+            lambda: real.atan(x, bits),
+            lambda: real.asin(y, bits),
+            lambda: real.sinh(x, bits),
+            lambda: real.atanh(y, bits),
+            lambda: real.erf(y, bits),
+            lambda: real.pi(20_000_000),
+            lambda: real.gamma(g, 20_000),
+            lambda: real.lgamma(-g, 20_000),
+            lambda: real.digamma(g, 20_000),
+            lambda: real.exp(real.Ball(x, 0, bits), bits),
+            lambda: real.gamma(real.Ball(g, 2**-100, 20_000), 20_000),
+        ):
+            self.interrupted(call)
 
     def test_mpoly_reduce(self):
         # x^3000000 by x − y: three million steps, each of one term; the GIL released, so another thread advances.

@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../core/stop.hpp"
 #include "../integer/integer.hpp"
 #include "value.hpp"
 
@@ -140,10 +141,12 @@ namespace algebraical::real {
      *        power of 1 unit and adds twice it, past the tail (the powers' ratio is `z² ≤ 1/9`).
      * \param[in] z The argument. \param[in] working The working precision. \param[in] upper Which bound.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bigfloat atanh_bound(const bigfloat& z,
                                                  std::size_t     working,
-                                                 bool            upper)
+                                                 bool            upper,
+                                                 stop_flag       stop = nullptr)
     {
       if (z.is_zero()) {
         return z;
@@ -155,6 +158,7 @@ namespace algebraical::real {
       integer            sum    {};
       integer            odd    {1};
       while (power > integer {1}) {
+        algebraical::detail::throw_if_stopped(stop);
         sum   += fixed_div(power, odd, upper);
         power  = fixed_mul(power, square, point, upper);
         odd   += integer {2};
@@ -167,16 +171,18 @@ namespace algebraical::real {
 
     //! \brief A bracket of `atanh(z)` for `|z| ≤ 1/3`, from one of `z`. \param[in] z The argument's bracket.
     //! \param[in] working The working precision. \return It.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr bracket atanh_bracket(const bracket& z,
-                                                  std::size_t    working)
+                                                  std::size_t    working,
+                                                  stop_flag      stop = nullptr)
     {
       // atanh is odd and increasing: a bound of a negative argument is the opposite bound of its opposite.
-      bracket out {.lower = atanh_bound(z.lower, working, false), .upper = atanh_bound(z.upper, working, true)};
+      bracket out {.lower = atanh_bound(z.lower, working, false, stop), .upper = atanh_bound(z.upper, working, true, stop)};
       if (z.lower.is_negative()) {
-        out.lower = -atanh_bound(-z.lower, working, true);
+        out.lower = -atanh_bound(-z.lower, working, true, stop);
       }
       if (z.upper.is_negative()) {
-        out.upper = -atanh_bound(-z.upper, working, false);
+        out.upper = -atanh_bound(-z.upper, working, false, stop);
       }
       return out;
     }
@@ -193,9 +199,11 @@ namespace algebraical::real {
      *        power `⌊2^scale / q^(2k + 1)⌋` exact (a floor of a floor is the floor of the quotient), each term's floor
      *        losing less than a unit, and the tail, once the powers vanish, below two units; one sum for both.
      * \param[in] q The integer. \param[in] scale The point. \return Them.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr fixed_bounds atanh_inverse(std::uint64_t q,
-                                                       std::size_t   scale)
+                                                       std::size_t   scale,
+                                                       stop_flag     stop = nullptr)
     {
       const integer divisor {q};
       const integer square  {divisor * divisor};
@@ -204,6 +212,7 @@ namespace algebraical::real {
       integer       odd     {1};
       integer       terms   {};
       while (!power.is_zero()) {
+        algebraical::detail::throw_if_stopped(stop);
         sum   += power / odd;
         power /= square;
         odd   += integer {2};
@@ -216,12 +225,14 @@ namespace algebraical::real {
 
     //! \brief A bracket of ln 2 = 18 · atanh(1/26) − 2 · atanh(1/4801) + 8 · atanh(1/8749), in fixed point.
     //! \param[in] working The working precision. \return It.
-    [[nodiscard]] constexpr bracket log_two_bracket(std::size_t working)
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
+    [[nodiscard]] constexpr bracket log_two_bracket(std::size_t working,
+                                                    stop_flag   stop = nullptr)
     {
       const std::size_t  scale {working + static_cast<std::size_t>(guard_bits(working))};
-      const fixed_bounds a     {atanh_inverse(26, scale)};
-      const fixed_bounds b     {atanh_inverse(4801, scale)};
-      const fixed_bounds c     {atanh_inverse(8749, scale)};
+      const fixed_bounds a     {atanh_inverse(26, scale, stop)};
+      const fixed_bounds b     {atanh_inverse(4801, scale, stop)};
+      const fixed_bounds c     {atanh_inverse(8749, scale, stop)};
       return bracket {.lower = from_fixed((integer {18} *a.lower) - (integer {2} *b.upper) + (integer {8} *c.lower),
                                           signed_bits(scale)),
                       .upper = from_fixed((integer {18} *a.upper) - (integer {2} *b.lower) + (integer {8} *c.upper),
@@ -237,9 +248,12 @@ namespace algebraical::real {
     };
 
     //! \brief The terms `[a, b)` of Chudnovsky's series. \param[in] a,b The range, `a < b`. \return Their split.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr chudnovsky_split chudnovsky(std::uint64_t a,
-                                                        std::uint64_t b)
+                                                        std::uint64_t b,
+                                                        stop_flag     stop = nullptr)
     {
+      algebraical::detail::throw_if_stopped(stop);
       constexpr std::uint64_t linear   {545140134};
       constexpr std::uint64_t constant {13591409};
       chudnovsky_split        out      {.p = integer {1}, .q = integer {1}, .t = integer {}};
@@ -256,8 +270,8 @@ namespace algebraical::real {
       }
       else {
         const std::uint64_t    middle {a + ((b - a) / 2)};
-        const chudnovsky_split left   {chudnovsky(a, middle)};
-        const chudnovsky_split right  {chudnovsky(middle, b)};
+        const chudnovsky_split left   {chudnovsky(a, middle, stop)};
+        const chudnovsky_split right  {chudnovsky(middle, b, stop)};
         out.p = left.p * right.p;
         out.q = left.q * right.q;
         out.t = (right.q * left.t) + (left.p * right.t);
@@ -283,13 +297,15 @@ namespace algebraical::real {
      * \brief A bracket of π by Chudnovsky's series, `π = 426880 · √10005 · Q / T`: the series alternates, so the sum
      *        lies between two consecutive partial sums.
      * \param[in] working The working precision. \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
-    [[nodiscard]] constexpr bracket pi_bracket(std::size_t working)
+    [[nodiscard]] constexpr bracket pi_bracket(std::size_t working,
+                                               stop_flag   stop = nullptr)
     {
       constexpr std::size_t  bits_per_term {47}; // log2(640320^3 / 1728), each term 14.18 digits
       const auto             terms         {static_cast<std::uint64_t>((working / bits_per_term) + 2)};
-      const chudnovsky_split shorter       {chudnovsky(0, terms)};
-      const chudnovsky_split last          {chudnovsky(terms, terms + 1)};
+      const chudnovsky_split shorter       {chudnovsky(0, terms, stop)};
+      const chudnovsky_split last          {chudnovsky(terms, terms + 1, stop)};
       const integer          longer_q      {shorter.q * last.q};
       const integer          longer_t      {(last.q * shorter.t) + (shorter.p * last.t)};
       // π lies between the two partial sums' values. The last term has the sign (−1)^terms; when it adds to T, the
@@ -308,16 +324,18 @@ namespace algebraical::real {
      *        squared `s` times; `exp(−r)` is `1 / exp(r)`, the bound reversed.
      * \param[in] r The argument. \param[in] working The working precision. \param[in] upper Which bound.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bigfloat exp_bound(const bigfloat& r,
                                                std::size_t     working,
-                                               bool            upper)
+                                               bool            upper,
+                                               stop_flag       stop = nullptr)
     {
       if (r.is_zero()) {
         return bigfloat {integer {1}};
       }
       if (r.is_negative()) {
-        return div(bigfloat {integer {1}}, exp_bound(-r, working, !upper), working, toward(upper));
+        return div(bigfloat {integer {1}}, exp_bound(-r, working, !upper, stop), working, toward(upper));
       }
       // Halvings: r / 2^s below 2^−(√working / 2), so that the series and the squarings share the work; each
       // squaring doubles the error, which the point's 2s extra bits absorb.
@@ -331,6 +349,7 @@ namespace algebraical::real {
       integer            term     {unit};
       integer            index    {1};
       while (term > integer {1}) {
+        algebraical::detail::throw_if_stopped(stop);
         term  = fixed_div(fixed_mul(term, argument, point, upper), index, upper);
         sum  += term;
         ++index;
@@ -339,6 +358,7 @@ namespace algebraical::real {
         sum += term;
       }
       for (; halvings > 0; --halvings) {
+        algebraical::detail::throw_if_stopped(stop);
         sum = fixed_mul(sum, sum, point, upper);
       }
       return from_fixed(sum, scale);
@@ -365,18 +385,20 @@ namespace algebraical::real {
      * \param[in] x The argument. \param[in] multiple `k`, exactly. \param[in] working The working precision.
      * \return It.
      * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bracket exp_bracket(const bigfloat& x,
                                                 const bigfloat& multiple,
-                                                std::size_t     working)
+                                                std::size_t     working,
+                                                stop_flag       stop = nullptr)
     {
       const std::size_t  wide  {working + multiple.precision() + 8};
-      const bracket      times {multiple_of(multiple, log_two_bracket(wide), wide)};
+      const bracket      times {multiple_of(multiple, log_two_bracket(wide, stop), wide)};
       const bigfloat     low   {sub(x, times.upper, wide, rounding_mode::toward_negative)};
       const bigfloat     high  {sub(x, times.lower, wide, rounding_mode::toward_positive)};
       const std::int64_t shift {small(multiple.to_integer())};
-      return bracket {.lower = times_power_of_two(exp_bound(low, working + 8, false), shift),
-                      .upper = times_power_of_two(exp_bound(high, working + 8, true), shift)};
+      return bracket {.lower = times_power_of_two(exp_bound(low, working + 8, false, stop), shift),
+                      .upper = times_power_of_two(exp_bound(high, working + 8, true, stop), shift)};
     }
 
     /*!
@@ -392,11 +414,13 @@ namespace algebraical::real {
      * \param[in] count   `e`, exactly.
      * \param[in] working The working precision.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bracket log_bracket(const bracket&  below,
                                                 const bracket&  above,
                                                 const bigfloat& count,
-                                                std::size_t     working)
+                                                std::size_t     working,
+                                                stop_flag       stop = nullptr)
     {
       const std::size_t  wide     {working + 8};
       const std::int64_t target   {small(isqrt(integer {working})) / 4};
@@ -410,6 +434,7 @@ namespace algebraical::real {
         bigfloat          root_lower {sub(above.lower, one, above.lower.mantissa().bit_length() + 2)};
         bigfloat          root_upper {sub(above.upper, one, above.upper.mantissa().bit_length() + 2)};
         for (std::int64_t step {0}; step < halvings; ++step) {
+          algebraical::detail::throw_if_stopped(stop);
           root_lower = sqrt(root_lower, inner, rounding_mode::toward_negative);
           root_upper = sqrt(root_upper, inner, rounding_mode::toward_positive);
         }
@@ -418,12 +443,12 @@ namespace algebraical::real {
         z.upper = sub(one, div(two, add(root_upper, one, inner, rounding_mode::toward_positive), inner,
                                rounding_mode::toward_negative), inner, rounding_mode::toward_positive);
       }
-      const bracket half {atanh_bracket(z, wide)};
+      const bracket half {atanh_bracket(z, wide, stop)};
       bracket       out  {.lower = times_power_of_two(half.lower, halvings + 1),
                           .upper = times_power_of_two(half.upper, halvings + 1)};
       if (!count.is_zero()) {
         const std::size_t wider {wide + 64};
-        const bracket     times {multiple_of(count, log_two_bracket(wider), wider)};
+        const bracket     times {multiple_of(count, log_two_bracket(wider, stop), wider)};
         out.lower = add(out.lower, times.lower, wide, rounding_mode::toward_negative);
         out.upper = add(out.upper, times.upper, wide, rounding_mode::toward_positive);
       }
@@ -437,9 +462,11 @@ namespace algebraical::real {
     }
 
     //! \brief A bracket of π/2. \param[in] working The working precision. \return It.
-    [[nodiscard]] constexpr bracket half_pi_bracket(std::size_t working)
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
+    [[nodiscard]] constexpr bracket half_pi_bracket(std::size_t working,
+                                                    stop_flag   stop = nullptr)
     {
-      const bracket pi {pi_bracket(working)};
+      const bracket pi {pi_bracket(working, stop)};
       return bracket {.lower = times_power_of_two(pi.lower, -1), .upper = times_power_of_two(pi.upper, -1)};
     }
 
@@ -451,6 +478,7 @@ namespace algebraical::real {
      * \param[in] first The first `n`. \param[in] factorial Whether the ratio divides by `n (n + 1)` (sin, cos) or
      *            the powers by `n` (atan). \param[in] point The point.
      * \return The sum's bracket, in fixed point.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr std::pair<integer, integer> alternating(integer        lower,
                                                                     integer        upper,
@@ -458,7 +486,8 @@ namespace algebraical::real {
                                                                     const integer& square_upper,
                                                                     std::uint64_t  first,
                                                                     bool           factorial,
-                                                                    std::size_t    point)
+                                                                    std::size_t    point,
+                                                                    stop_flag      stop = nullptr)
     {
       integer       sum_lower  {};
       integer       sum_upper  {};
@@ -467,6 +496,7 @@ namespace algebraical::real {
       integer       term_lower {lower};
       integer       term_upper {upper};
       while (term_upper > integer {1}) {
+        algebraical::detail::throw_if_stopped(stop);
         if (negative) {
           sum_lower -= term_upper;
           sum_upper -= term_lower;
@@ -514,9 +544,11 @@ namespace algebraical::real {
      *        `sin a = √(t (2 − t))`, both monotonic in `t`.
      * \param[in] a The argument. \param[in] working The working precision.
      * \return `{sin, cos}`.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine_at(const bigfloat& a,
-                                                                       std::size_t     working)
+                                                                       std::size_t     working,
+                                                                       stop_flag       stop = nullptr)
     {
       const bigfloat one {integer {1}};
       if (a.is_zero()) {
@@ -532,8 +564,9 @@ namespace algebraical::real {
       const integer      square_upper {fixed_mul(upper, upper, point, true)};
       auto [t_lower, t_upper] {alternating(fixed_div(square_lower, integer {2}, false),
                                            fixed_div(square_upper, integer {2}, true), square_lower, square_upper, 3,
-                                           true, point)};
+                                           true, point, stop)};
       for (std::int64_t step {0}; step < halvings; ++step) { // 2t(2 − t) = 4t − 2t², the square rounded away
+        algebraical::detail::throw_if_stopped(stop);
         t_lower = (t_lower * integer {4}) - (fixed_mul(t_lower, t_lower, point, true) * integer {2});
         t_upper = (t_upper * integer {4}) - (fixed_mul(t_upper, t_upper, point, false) * integer {2});
       }
@@ -550,9 +583,11 @@ namespace algebraical::real {
      *        decreases with `|r|`, and is at most 1 when `r`'s bracket holds 0.
      * \param[in] r The argument's bracket. \param[in] working The working precision.
      * \return `{sin, cos}`.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine_over(const bracket& r,
-                                                                         std::size_t    working)
+                                                                         std::size_t    working,
+                                                                         stop_flag      stop = nullptr)
     {
       const bool negative_lower  {r.lower.is_negative()};
       const bool negative_upper  {r.upper.is_negative()};
@@ -564,8 +599,8 @@ namespace algebraical::real {
       if (negative_upper) {
         magnitude_upper = -r.upper;
       }
-      const auto [sine_l, cosine_l] {sine_cosine_at(magnitude_lower, working)};
-      const auto [sine_u, cosine_u] {sine_cosine_at(magnitude_upper, working)};
+      const auto [sine_l, cosine_l] {sine_cosine_at(magnitude_lower, working, stop)};
+      const auto [sine_u, cosine_u] {sine_cosine_at(magnitude_upper, working, stop)};
       bracket    sine {.lower = sine_l.lower, .upper = sine_u.upper};
       if (negative_lower) {
         sine.lower = -sine_l.upper;
@@ -594,17 +629,19 @@ namespace algebraical::real {
      * \param[in] x The argument. \param[in] multiple `k`, exactly. \param[in] quadrant `k mod 4`, exactly.
      * \param[in] working The working precision.
      * \return `{sin, cos}`.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr std::pair<bracket, bracket> sine_cosine(const bigfloat& x,
                                                                     const bigfloat& multiple,
                                                                     const bigfloat& quadrant,
-                                                                    std::size_t     working)
+                                                                    std::size_t     working,
+                                                                    stop_flag       stop = nullptr)
     {
       const std::size_t wide    {working + multiple.precision() + 8};
-      const bracket     times   {multiple_of(multiple, half_pi_bracket(wide), wide)};
+      const bracket     times   {multiple_of(multiple, half_pi_bracket(wide, stop), wide)};
       const bracket     r       {.lower = sub(x, times.upper, wide, rounding_mode::toward_negative),
                                  .upper = sub(x, times.lower, wide, rounding_mode::toward_positive)};
-      const auto [sine, cosine] {sine_cosine_over(r, working + 8)};
+      const auto [sine, cosine] {sine_cosine_over(r, working + 8, stop)};
       const std::int64_t q      {small(quadrant.to_integer())};
       if (q == 1) {
         return {cosine, negated(sine)};
@@ -652,10 +689,12 @@ namespace algebraical::real {
      *        series `t − t³/3 + …` of the result, then `2^s` times it.
      * \param[in] u The argument. \param[in] working The working precision. \param[in] upper Which bound.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bigfloat atan_bound(const bigfloat& u,
                                                 std::size_t     working,
-                                                bool            upper)
+                                                bool            upper,
+                                                stop_flag       stop = nullptr)
     {
       if (u.is_zero()) {
         return u;
@@ -674,11 +713,12 @@ namespace algebraical::real {
       const integer      unit     {integer {1} << point};
       integer            t        {to_fixed(u, scale, upper)};
       for (std::int64_t step {0}; step < halvings; ++step) {
+        algebraical::detail::throw_if_stopped(stop);
         const integer denominator {unit + fixed_sqrt((unit << point) + (t * t), !upper)};
         t = fixed_div(t << point, denominator, upper);
       }
       const auto [low, high] {alternating(t, t, fixed_mul(t, t, point, false), fixed_mul(t, t, point, true), 3, false,
-                                          point)};
+                                          point, stop)};
       if (upper) {
         return times_power_of_two(from_fixed(high, scale), halvings);
       }
@@ -701,39 +741,43 @@ namespace algebraical::real {
      * \param[in] v The argument. \param[in] half A bracket of π/2 at `working + 8` bits, needed past 1.
      * \param[in] working The working precision. \param[in] upper Which bound.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bigfloat atan_endpoint(const bigfloat& v,
                                                    const bracket&  half,
                                                    std::size_t     working,
-                                                   bool            upper)
+                                                   bool            upper,
+                                                   stop_flag       stop = nullptr)
     {
       const bigfloat one {integer {1}};
       if (!(one < v)) {
-        return atan_bound(v, working, upper);
+        return atan_bound(v, working, upper, stop);
       }
       if (v.is_infinite()) {
         return bound(half, upper);
       }
       const std::size_t wide    {working + 8};
       const bigfloat    inverse {div(one, v, wide, toward(!upper))};
-      return sub(bound(half, upper), atan_bound(inverse, wide, !upper), wide, toward(upper));
+      return sub(bound(half, upper), atan_bound(inverse, wide, !upper, stop), wide, toward(upper));
     }
 
     //! \brief A bracket of `atan(u)` from one of `u` that does not straddle 0: atan is odd and increasing; π/2 is
     //! bracketed once, when a bound passes 1. \param[in] u The argument's bracket. \param[in] working The working
     //! precision. \return It.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr bracket atan_over(const bracket& u,
-                                              std::size_t    working)
+                                              std::size_t    working,
+                                              stop_flag      stop = nullptr)
     {
       if (u.lower.is_negative()) {
-        return negated(atan_over(negated(u), working));
+        return negated(atan_over(negated(u), working, stop));
       }
       bracket half {};
       if (bigfloat {integer {1}} < u.upper) {
-        half = half_pi_bracket(working + 8);
+        half = half_pi_bracket(working + 8, stop);
       }
-      return bracket {.lower = atan_endpoint(u.lower, half, working, false),
-                      .upper = atan_endpoint(u.upper, half, working, true)};
+      return bracket {.lower = atan_endpoint(u.lower, half, working, false, stop),
+                      .upper = atan_endpoint(u.upper, half, working, true, stop)};
     }
 
     /*!
@@ -759,11 +803,13 @@ namespace algebraical::real {
 
     //! \brief A bracket of `asin(x) = atan(x / √(1 − x²))` for `0 < |x| ≤ 1` (odd; the quotient decreasing in
     //! `1 − x²`, +∞ at 1). \param[in] x The argument. \param[in] working The working precision. \return It.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr bracket asin_bracket(const bigfloat& x,
-                                                 std::size_t     working)
+                                                 std::size_t     working,
+                                                 stop_flag       stop = nullptr)
     {
       if (x.is_negative()) {
-        return negated(asin_bracket(-x, working));
+        return negated(asin_bracket(-x, working, stop));
       }
       const std::size_t wide {working + 8};
       const bracket     c    {one_minus_square(x, wide)};
@@ -771,7 +817,7 @@ namespace algebraical::real {
                                            rounding_mode::toward_negative),
                               .upper = div(x, sqrt(c.lower, wide, rounding_mode::toward_negative), wide,
                                            rounding_mode::toward_positive)};
-      return atan_over(u, working);
+      return atan_over(u, working, stop);
     }
 
     /*!
@@ -779,13 +825,15 @@ namespace algebraical::real {
      *        `1 − x²`, free of cancellation near 1), `π − acos(|x|)` below.
      * \param[in] x The argument. \param[in] working The working precision.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bracket acos_bracket(const bigfloat& x,
-                                                 std::size_t     working)
+                                                 std::size_t     working,
+                                                 stop_flag       stop = nullptr)
     {
       const std::size_t wide {working + 8};
       if (x.is_zero()) {
-        return half_pi_bracket(wide);
+        return half_pi_bracket(wide, stop);
       }
       bigfloat magnitude {x};
       if (x.is_negative()) {
@@ -797,10 +845,10 @@ namespace algebraical::real {
                                 .upper = div(sqrt(c.upper, wide, rounding_mode::toward_positive), magnitude, wide,
                                              rounding_mode::toward_positive)};
       if (!x.is_negative()) {
-        return atan_over(w, working);
+        return atan_over(w, working, stop);
       }
-      const bracket angle {atan_over(w, working)};
-      const bracket half  {half_pi_bracket(wide)};
+      const bracket angle {atan_over(w, working, stop)};
+      const bracket half  {half_pi_bracket(wide, stop)};
       return bracket {.lower = sub(times_power_of_two(half.lower, 1), angle.upper, wide, rounding_mode::toward_negative),
                       .upper = sub(times_power_of_two(half.upper, 1), angle.lower, wide, rounding_mode::toward_positive)};
     }
@@ -844,17 +892,19 @@ namespace algebraical::real {
      *            the opposite bracket). \param[in] multiple `k`, exactly. \param[in] working The working precision.
      * \return It.
      * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bracket hyperbolic_bracket(elementary      function,
                                                        const bigfloat& x,
                                                        const bigfloat& multiple,
-                                                       std::size_t     working)
+                                                       std::size_t     working,
+                                                       stop_flag       stop = nullptr)
     {
       if (x.is_negative()) {
-        return negated(hyperbolic_bracket(function, -x, multiple, working));
+        return negated(hyperbolic_bracket(function, -x, multiple, working, stop));
       }
       const std::size_t wide {working + static_cast<std::size_t>(std::max<std::int64_t>(0, -leading(x))) + 8};
-      const bracket     e    {exp_bracket(x, multiple, wide)};
+      const bracket     e    {exp_bracket(x, multiple, wide, stop)};
       const bigfloat    one  {integer {1}};
       if (function == elementary::tanh) {
         const bigfloat two {integer {2}};
@@ -902,19 +952,21 @@ namespace algebraical::real {
     //! \brief A bracket of `ln y` from one of `y > 1`, ln being increasing: in one pass when both bounds share their
     //! power of two, from each bound otherwise. \param[in] y The bracket. \param[in] working The working precision.
     //! \return It.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr bracket log_over(const bracket& y,
-                                             std::size_t    working)
+                                             std::size_t    working,
+                                             stop_flag      stop = nullptr)
     {
       const elementary_call low  {log_call(y.lower)};
       const elementary_call high {log_call(y.upper)};
       if (low.third == high.third) {
         return log_bracket(bracket {.lower = low.first, .upper = high.first},
-                           bracket {.lower = low.second, .upper = high.second}, low.third, working);
+                           bracket {.lower = low.second, .upper = high.second}, low.third, working, stop);
       }
       const bracket from_low  {log_bracket(bracket {.lower = low.first, .upper = low.first},
-                                           bracket {.lower = low.second, .upper = low.second}, low.third, working)};
+                                           bracket {.lower = low.second, .upper = low.second}, low.third, working, stop)};
       const bracket from_high {log_bracket(bracket {.lower = high.first, .upper = high.first},
-                                           bracket {.lower = high.second, .upper = high.second}, high.third, working)};
+                                           bracket {.lower = high.second, .upper = high.second}, high.third, working, stop)};
 
       return bracket {.lower = from_low.lower, .upper = from_high.upper};
     }
@@ -929,13 +981,15 @@ namespace algebraical::real {
      * \param[in] function `asinh`, `acosh` or `atanh`. \param[in] x The argument (asinh and atanh being odd, a
      *            negative one gives the opposite bracket). \param[in] working The working precision.
      * \return It.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bracket inverse_hyperbolic_bracket(elementary      function,
                                                                const bigfloat& x,
-                                                               std::size_t     working)
+                                                               std::size_t     working,
+                                                               stop_flag       stop = nullptr)
     {
       if (x.is_negative()) {
-        return negated(inverse_hyperbolic_bracket(function, -x, working));
+        return negated(inverse_hyperbolic_bracket(function, -x, working, stop));
       }
       const std::size_t wide {working + 8};
       const bigfloat    one  {integer {1}};
@@ -944,9 +998,9 @@ namespace algebraical::real {
         const bigfloat unit  {bigfloat::from_parts(integer {1}, leading(twice) - signed_bits(wide))};
         if (function == elementary::asinh) {
           return log_over(bracket {.lower = twice, .upper = add(twice, unit, wide, rounding_mode::toward_positive)},
-                          wide);
+                          wide, stop);
         }
-        return log_over(bracket {.lower = sub(twice, unit, wide, rounding_mode::toward_negative), .upper = twice}, wide);
+        return log_over(bracket {.lower = sub(twice, unit, wide, rounding_mode::toward_negative), .upper = twice}, wide, stop);
       }
       bracket below {};
       if (function == elementary::asinh) {
@@ -984,48 +1038,50 @@ namespace algebraical::real {
       const bracket     y    {.lower = add(one, below.lower, fine, rounding_mode::toward_negative),
                               .upper = add(one, below.upper, fine, rounding_mode::toward_positive)};
       if (function != elementary::atanh) {
-        return log_over(y, fine);
+        return log_over(y, fine, stop);
       }
-      const bracket out {log_over(y, fine)};
+      const bracket out {log_over(y, fine, stop)};
       return bracket {.lower = times_power_of_two(out.lower, -1), .upper = times_power_of_two(out.upper, -1)};
     }
 
     //! \brief The call's bracket at a working precision. \param[in] call The call. \param[in] working The precision.
     //! \return It.
+    //! \param[in] stop Polled by the series at each term, or passed on; null for none.
     [[nodiscard]] constexpr bracket evaluate(const elementary_call& call,
-                                             std::size_t            working)
+                                             std::size_t            working,
+                                             stop_flag              stop = nullptr)
     {
       if (call.function == elementary::pi) {
-        return pi_bracket(working);
+        return pi_bracket(working, stop);
       }
       if (call.function == elementary::log_two) {
-        return log_two_bracket(working);
+        return log_two_bracket(working, stop);
       }
       if (call.function == elementary::exp) {
-        return exp_bracket(call.first, call.second, working);
+        return exp_bracket(call.first, call.second, working, stop);
       }
       if (call.function == elementary::log) {
         return log_bracket(bracket {.lower = call.first, .upper = call.first},
-                           bracket {.lower = call.second, .upper = call.second}, call.third, working);
+                           bracket {.lower = call.second, .upper = call.second}, call.third, working, stop);
       }
       if (call.function == elementary::atan) {
-        return atan_over(bracket {.lower = call.first, .upper = call.first}, working);
+        return atan_over(bracket {.lower = call.first, .upper = call.first}, working, stop);
       }
       if (call.function == elementary::asin) {
-        return asin_bracket(call.first, working);
+        return asin_bracket(call.first, working, stop);
       }
       if (call.function == elementary::acos) {
-        return acos_bracket(call.first, working);
+        return acos_bracket(call.first, working, stop);
       }
       if (call.function == elementary::sinh || call.function == elementary::cosh ||
           call.function == elementary::tanh) {
-        return hyperbolic_bracket(call.function, call.first, call.second, working);
+        return hyperbolic_bracket(call.function, call.first, call.second, working, stop);
       }
       if (call.function == elementary::asinh || call.function == elementary::acosh ||
           call.function == elementary::atanh) {
-        return inverse_hyperbolic_bracket(call.function, call.first, working);
+        return inverse_hyperbolic_bracket(call.function, call.first, working, stop);
       }
-      const auto [sine, cosine] {sine_cosine(call.first, call.second, call.third, working)};
+      const auto [sine, cosine] {sine_cosine(call.first, call.second, call.third, working, stop)};
       if (call.function == elementary::sin) {
         return sine;
       }
@@ -1069,16 +1125,18 @@ namespace algebraical::real {
      * \param[in] function `sin`, `cos` or `tan`. \param[in] x The argument, finite.
      * \return The call.
      * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr elementary_call trigonometric_call(elementary      function,
-                                                               const bigfloat& x)
+                                                               const bigfloat& x,
+                                                               stop_flag       stop = nullptr)
     {
       const std::int64_t lead {leading(x)};
       if (lead > trigonometric_limit) {
         throw std::range_error {"trigonometric function: the argument exceeds 2^(2^24)"};
       }
       const auto    precision {static_cast<std::size_t>(std::max<std::int64_t>(lead, 0)) + 64};
-      const integer k         {div(x, half_pi_bracket(precision).lower, precision).to_integer()};
+      const integer k         {div(x, half_pi_bracket(precision, stop).lower, precision).to_integer()};
       const integer quadrant  {div_rem(k, integer {4}, rounding::floor).remainder};
       return elementary_call {.function = function, .first = x, .second = exactly(k), .third = exactly(quadrant)};
     }
@@ -1087,15 +1145,17 @@ namespace algebraical::real {
      * \brief The hyperbolic call of `x`: the argument with `k`, the nearest integer to its magnitude over ln 2.
      * \param[in] function `sinh`, `cosh` or `tanh`. \param[in] argument `x`, `|x|` or `2x`.
      * \return The call.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr elementary_call hyperbolic_call(elementary      function,
-                                                            const bigfloat& argument)
+                                                            const bigfloat& argument,
+                                                            stop_flag       stop = nullptr)
     {
       bigfloat magnitude {argument};
       if (argument.is_negative()) {
         magnitude = -argument;
       }
-      const integer k {div(magnitude, log_two_bracket(64).lower, 64).to_integer()};
+      const integer k {div(magnitude, log_two_bracket(64, stop).lower, 64).to_integer()};
       return elementary_call {.function = function, .first = argument, .second = exactly(k), .third = {}};
     }
 
@@ -1105,16 +1165,19 @@ namespace algebraical::real {
      * \param[in] call The call. \param[in] precision The result's precision. \param[in] mode The rounding.
      * \return The value rounded.
      * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+     * \param[in] stop Polled by the series at each term, or passed on; null for none.
      */
     [[nodiscard]] constexpr bigfloat ziv(const elementary_call& call,
                                          std::size_t            precision,
-                                         rounding_mode          mode)
+                                         rounding_mode          mode,
+                                         stop_flag              stop = nullptr)
     {
       constexpr std::size_t   guard   {16};
       std::size_t             working {checked_precision(precision) + guard};
       std::optional<bigfloat> found;
       while (!found.has_value()) {
-        const bracket  bounds {evaluate(call, working)};
+        algebraical::detail::throw_if_stopped(stop);
+        const bracket  bounds {evaluate(call, working, stop)};
         const bigfloat lower  {round(bounds.lower, precision, mode)};
         if (lower == round(bounds.upper, precision, mode)) {
           found = lower;
@@ -1130,12 +1193,15 @@ namespace algebraical::real {
    * \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr bigfloat pi(std::size_t   precision = default_precision,
-                                      rounding_mode mode      = rounding_mode::nearest_even)
+  [[nodiscard]] constexpr bigfloat pi(std::size_t   precision     = default_precision,
+                                      rounding_mode mode          = rounding_mode::nearest_even,
+                                      stop_flag     stop          = nullptr)
   {
     const detail::elementary_call call {.function = detail::elementary::pi, .first = {}, .second = {}, .third = {}};
-    return detail::ziv(call, precision, mode);
+    return detail::ziv(call, precision, mode, stop);
   }
 
   /*!
@@ -1143,12 +1209,15 @@ namespace algebraical::real {
    * \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr bigfloat log_two(std::size_t   precision = default_precision,
-                                           rounding_mode mode      = rounding_mode::nearest_even)
+  [[nodiscard]] constexpr bigfloat log_two(std::size_t   precision     = default_precision,
+                                           rounding_mode mode          = rounding_mode::nearest_even,
+                                           stop_flag     stop          = nullptr)
   {
     const detail::elementary_call call {.function = detail::elementary::log_two, .first = {}, .second = {}, .third = {}};
-    return detail::ziv(call, precision, mode);
+    return detail::ziv(call, precision, mode, stop);
   }
 
   /*!
@@ -1157,10 +1226,13 @@ namespace algebraical::real {
    * \return `e^x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the result's leading bit lies beyond ±2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat exp(const bigfloat& x,
                                        std::size_t     precision,
-                                       rounding_mode   mode = rounding_mode::nearest_even)
+                                       rounding_mode   mode       = rounding_mode::nearest_even,
+                                       stop_flag       stop       = nullptr)
   {
     if (x.is_nan()) {
       return bigfloat::nan(precision);
@@ -1183,11 +1255,11 @@ namespace algebraical::real {
       throw std::range_error {"exp: the result's exponent is beyond 2^61"};
     }
     // x = k · ln 2 + r, k the nearest integer to x / ln 2, so |r| ≲ ln 2 / 2.
-    const integer k {div(x, detail::log_two_bracket(64).lower, 64).to_integer()};
+    const integer k {div(x, detail::log_two_bracket(64, stop).lower, 64).to_integer()};
     return detail::ziv(detail::elementary_call {.function = detail::elementary::exp,
                                                 .first    = x,
                                                 .second   = detail::exactly(k), .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1195,10 +1267,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `ln x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat log(const bigfloat& x,
                                        std::size_t     precision,
-                                       rounding_mode   mode = rounding_mode::nearest_even)
+                                       rounding_mode   mode       = rounding_mode::nearest_even,
+                                       stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || (x.is_negative() && !x.is_zero())) {
       return bigfloat::nan(precision);
@@ -1212,7 +1287,7 @@ namespace algebraical::real {
     if (x == bigfloat {integer {1}}) {
       return bigfloat::zero(false, precision);
     }
-    return detail::ziv(detail::log_call(x), precision, mode);
+    return detail::ziv(detail::log_call(x), precision, mode, stop);
   }
 
   /*!
@@ -1221,10 +1296,13 @@ namespace algebraical::real {
    * \return `sin x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat sin(const bigfloat& x,
                                        std::size_t     precision,
-                                       rounding_mode   mode = rounding_mode::nearest_even)
+                                       rounding_mode   mode       = rounding_mode::nearest_even,
+                                       stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_infinite()) {
       return bigfloat::nan(precision);
@@ -1235,7 +1313,7 @@ namespace algebraical::real {
     if (detail::tiny_on_grid(x, precision)) { // sin x = x − x³/6 + …
       return detail::nudged(x, false, precision, mode);
     }
-    return detail::ziv(detail::trigonometric_call(detail::elementary::sin, x), precision, mode);
+    return detail::ziv(detail::trigonometric_call(detail::elementary::sin, x, stop), precision, mode, stop);
   }
 
   /*!
@@ -1244,10 +1322,13 @@ namespace algebraical::real {
    * \return `cos x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat cos(const bigfloat& x,
                                        std::size_t     precision,
-                                       rounding_mode   mode = rounding_mode::nearest_even)
+                                       rounding_mode   mode       = rounding_mode::nearest_even,
+                                       stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_infinite()) {
       return bigfloat::nan(precision);
@@ -1260,7 +1341,7 @@ namespace algebraical::real {
       const bigfloat tiny {bigfloat::from_parts(integer {1}, (-2 * detail::signed_bits(precision)) - 16)};
       return sub(bigfloat {integer {1}}, tiny, precision, mode);
     }
-    return detail::ziv(detail::trigonometric_call(detail::elementary::cos, x), precision, mode);
+    return detail::ziv(detail::trigonometric_call(detail::elementary::cos, x, stop), precision, mode, stop);
   }
 
   /*!
@@ -1269,10 +1350,13 @@ namespace algebraical::real {
    * \return `tan x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when `x`'s leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat tan(const bigfloat& x,
                                        std::size_t     precision,
-                                       rounding_mode   mode = rounding_mode::nearest_even)
+                                       rounding_mode   mode       = rounding_mode::nearest_even,
+                                       stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_infinite()) {
       return bigfloat::nan(precision);
@@ -1283,7 +1367,7 @@ namespace algebraical::real {
     if (detail::tiny_on_grid(x, precision)) { // tan x = x + x³/3 + …
       return detail::nudged(x, true, precision, mode);
     }
-    return detail::ziv(detail::trigonometric_call(detail::elementary::tan, x), precision, mode);
+    return detail::ziv(detail::trigonometric_call(detail::elementary::tan, x, stop), precision, mode, stop);
   }
 
   /*!
@@ -1291,10 +1375,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `atan x`, in `[−π/2, π/2]`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat atan(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     if (x.is_nan()) {
       return bigfloat::nan(precision);
@@ -1307,7 +1394,7 @@ namespace algebraical::real {
     }
     // The call as a temporary: GCC refuses, during compilation, a const one initialised by copying x.
     return detail::ziv(detail::elementary_call {.function = detail::elementary::atan, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1315,10 +1402,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `asin x`, in `[−π/2, π/2]`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat asin(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     const bigfloat one {integer {1}};
     if (x.is_nan() || one < x || x < -one) {
@@ -1331,7 +1421,7 @@ namespace algebraical::real {
       return detail::nudged(x, true, precision, mode);
     }
     return detail::ziv(detail::elementary_call {.function = detail::elementary::asin, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1339,10 +1429,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `acos x`, in `[0, π]`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat acos(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     const bigfloat one {integer {1}};
     if (x.is_nan() || one < x || x < -one) {
@@ -1352,7 +1445,7 @@ namespace algebraical::real {
       return bigfloat::zero(false, precision);
     }
     return detail::ziv(detail::elementary_call {.function = detail::elementary::acos, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1361,10 +1454,13 @@ namespace algebraical::real {
    * \return `sinh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the result's leading bit lies beyond 2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat sinh(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_infinite() || x.is_zero()) {
       return round(x, precision, mode);
@@ -1375,7 +1471,7 @@ namespace algebraical::real {
     if (detail::leading(x) >= 62) {
       throw std::range_error {"sinh: the result's exponent is beyond 2^61"};
     }
-    return detail::ziv(detail::hyperbolic_call(detail::elementary::sinh, x), precision, mode);
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::sinh, x, stop), precision, mode, stop);
   }
 
   /*!
@@ -1384,10 +1480,13 @@ namespace algebraical::real {
    * \return `cosh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the result's leading bit lies beyond 2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat cosh(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     if (x.is_nan()) {
       return bigfloat::nan(precision);
@@ -1410,7 +1509,7 @@ namespace algebraical::real {
     if (x.is_negative()) {
       magnitude = -x;
     }
-    return detail::ziv(detail::hyperbolic_call(detail::elementary::cosh, magnitude), precision, mode);
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::cosh, magnitude, stop), precision, mode, stop);
   }
 
   /*!
@@ -1418,10 +1517,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `tanh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat tanh(const bigfloat& x,
                                         std::size_t     precision,
-                                        rounding_mode   mode = rounding_mode::nearest_even)
+                                        rounding_mode   mode       = rounding_mode::nearest_even,
+                                        stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_zero()) {
       return round(x, precision, mode);
@@ -1442,8 +1544,8 @@ namespace algebraical::real {
       }
       return detail::nudged(sign, false, precision, mode);
     }
-    return detail::ziv(detail::hyperbolic_call(detail::elementary::tanh, detail::times_power_of_two(x, 1)), precision,
-                       mode);
+    return detail::ziv(detail::hyperbolic_call(detail::elementary::tanh, detail::times_power_of_two(x, 1), stop), precision,
+                       mode, stop);
   }
 
   /*!
@@ -1452,10 +1554,13 @@ namespace algebraical::real {
    * \return `asinh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
    *         `|x| ≥ 2^(2^61)`, the range's last binade, where the bracket doubles its argument.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat asinh(const bigfloat& x,
                                          std::size_t     precision,
-                                         rounding_mode   mode = rounding_mode::nearest_even)
+                                         rounding_mode   mode       = rounding_mode::nearest_even,
+                                         stop_flag       stop       = nullptr)
   {
     if (x.is_nan() || x.is_infinite() || x.is_zero()) {
       return round(x, precision, mode);
@@ -1464,7 +1569,7 @@ namespace algebraical::real {
       return detail::nudged(x, false, precision, mode);
     }
     return detail::ziv(detail::elementary_call {.function = detail::elementary::asinh, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1473,10 +1578,13 @@ namespace algebraical::real {
    * \return `acosh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision. \throws std::range_error for
    *         `x ≥ 2^(2^61)`, the range's last binade, where the bracket doubles its argument.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat acosh(const bigfloat& x,
                                          std::size_t     precision,
-                                         rounding_mode   mode = rounding_mode::nearest_even)
+                                         rounding_mode   mode       = rounding_mode::nearest_even,
+                                         stop_flag       stop       = nullptr)
   {
     const bigfloat one {integer {1}};
     if (x.is_nan() || x < one) {
@@ -1489,7 +1597,7 @@ namespace algebraical::real {
       return bigfloat::zero(false, precision);
     }
     return detail::ziv(detail::elementary_call {.function = detail::elementary::acosh, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 
   /*!
@@ -1498,10 +1606,13 @@ namespace algebraical::real {
    * \param[in] x The argument. \param[in] precision The result's precision. \param[in] mode The rounding.
    * \return `atanh x`.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr bigfloat atanh(const bigfloat& x,
                                          std::size_t     precision,
-                                         rounding_mode   mode = rounding_mode::nearest_even)
+                                         rounding_mode   mode       = rounding_mode::nearest_even,
+                                         stop_flag       stop       = nullptr)
   {
     const bigfloat one {integer {1}};
     if (x.is_nan() || one < x || x < -one) {
@@ -1517,7 +1628,7 @@ namespace algebraical::real {
       return detail::nudged(x, true, precision, mode);
     }
     return detail::ziv(detail::elementary_call {.function = detail::elementary::atanh, .first = x, .second = {}, .third = {}},
-                       precision, mode);
+                       precision, mode, stop);
   }
 } // namespace algebraical::real
 

@@ -521,19 +521,22 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when a bound's leading bit lies beyond ±2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball exp(const ball& x,
-                                   std::size_t precision)
+                                   std::size_t precision,
+                                   stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    const bigfloat value {exp(x.midpoint(), precision)};
+    const bigfloat value {exp(x.midpoint(), precision, rounding_mode::nearest_even, stop)};
     if (x.is_exact()) {
       return ball::propagated(x, value, precision, bigfloat {});
     }
     return ball::propagated(x, value, precision,
-                            exp(x.upper(radius_precision), radius_precision, rounding_mode::toward_positive));
+                            exp(x.upper(radius_precision), radius_precision, rounding_mode::toward_positive, stop));
   }
 
   /*!
@@ -542,14 +545,17 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball log(const ball& x,
-                                   std::size_t precision)
+                                   std::size_t precision,
+                                   stop_flag   stop = nullptr)
   {
     if (!x.is_finite() || !(bigfloat {} < x.lower(radius_precision))) {
       return ball::indeterminate(precision);
     }
-    return ball::propagated(x, log(x.midpoint(), precision), precision,
+    return ball::propagated(x, log(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(x.lower(radius_precision)));
   }
 
@@ -559,14 +565,17 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the midpoint's leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball sin(const ball& x,
-                                   std::size_t precision)
+                                   std::size_t precision,
+                                   stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    return ball::propagated(x, sin(x.midpoint(), precision), precision, bigfloat {integer {1}});
+    return ball::propagated(x, sin(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {integer {1}});
   }
 
   /*!
@@ -575,14 +584,17 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the midpoint's leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball cos(const ball& x,
-                                   std::size_t precision)
+                                   std::size_t precision,
+                                   stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    return ball::propagated(x, cos(x.midpoint(), precision), precision, bigfloat {integer {1}});
+    return ball::propagated(x, cos(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {integer {1}});
   }
 
   /*!
@@ -592,11 +604,14 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when the midpoint's leading bit lies past \ref trigonometric_limit.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball tan(const ball& x,
-                                   std::size_t precision)
+                                   std::size_t precision,
+                                   stop_flag   stop = nullptr)
   {
-    return div(sin(x, precision + 8), cos(x, precision + 8), precision);
+    return div(sin(x, precision + 8, stop), cos(x, precision + 8, stop), precision);
   }
 
   /*!
@@ -604,15 +619,18 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball atan(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
     const bigfloat least {detail::smallest_magnitude(x)};
-    return ball::propagated(x, atan(x.midpoint(), precision), precision,
+    return ball::propagated(x, atan(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(add(bigfloat {integer {1}},
                                                    mul(least, least, radius_precision, rounding_mode::toward_negative),
                                                    radius_precision, rounding_mode::toward_negative)));
@@ -624,18 +642,21 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball asin(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     bigfloat largest {};
     if (!x.is_finite() || !detail::inside_unit(x, largest)) {
       return ball::indeterminate(precision);
     }
     if (x.is_exact()) {
-      return ball::propagated(x, asin(x.midpoint(), precision), precision, bigfloat {});
+      return ball::propagated(x, asin(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {});
     }
-    return ball::propagated(x, asin(x.midpoint(), precision), precision,
+    return ball::propagated(x, asin(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(sqrt(detail::one_minus_square_below(largest), radius_precision,
                                                     rounding_mode::toward_negative)));
   }
@@ -646,18 +667,21 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball acos(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     bigfloat largest {};
     if (!x.is_finite() || !detail::inside_unit(x, largest)) {
       return ball::indeterminate(precision);
     }
     if (x.is_exact()) {
-      return ball::propagated(x, acos(x.midpoint(), precision), precision, bigfloat {});
+      return ball::propagated(x, acos(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {});
     }
-    return ball::propagated(x, acos(x.midpoint(), precision), precision,
+    return ball::propagated(x, acos(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(sqrt(detail::one_minus_square_below(largest), radius_precision,
                                                     rounding_mode::toward_negative)));
   }
@@ -668,15 +692,18 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when a bound's leading bit lies beyond 2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball sinh(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    return ball::propagated(x, sinh(x.midpoint(), precision), precision,
-                            cosh(detail::largest_magnitude(x), radius_precision, rounding_mode::toward_positive));
+    return ball::propagated(x, sinh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
+                            cosh(detail::largest_magnitude(x), radius_precision, rounding_mode::toward_positive, stop));
   }
 
   /*!
@@ -685,15 +712,18 @@ namespace algebraical::real {
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
    * \throws std::range_error when a bound's leading bit lies beyond 2^61.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball cosh(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    return ball::propagated(x, cosh(x.midpoint(), precision), precision,
-                            cosh(detail::largest_magnitude(x), radius_precision, rounding_mode::toward_positive));
+    return ball::propagated(x, cosh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
+                            cosh(detail::largest_magnitude(x), radius_precision, rounding_mode::toward_positive, stop));
   }
 
   /*!
@@ -701,14 +731,17 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball tanh(const ball& x,
-                                    std::size_t precision)
+                                    std::size_t precision,
+                                    stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
     }
-    const bigfloat value {tanh(x.midpoint(), precision)};
+    const bigfloat value {tanh(x.midpoint(), precision, rounding_mode::nearest_even, stop)};
     if (x.is_exact()) {
       return ball::propagated(x, value, precision, bigfloat {});
     }
@@ -716,7 +749,7 @@ namespace algebraical::real {
     const bigfloat least  {detail::smallest_magnitude(x)};
     bigfloat       cosine {bigfloat {integer {1}}};
     if (least.is_zero() || detail::leading(least) < 59) {
-      cosine = cosh(least, radius_precision, rounding_mode::toward_negative);
+      cosine = cosh(least, radius_precision, rounding_mode::toward_negative, stop);
     }
     return ball::propagated(x, value, precision,
                             detail::up_inverse(mul(cosine, cosine, radius_precision, rounding_mode::toward_negative)));
@@ -727,9 +760,12 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball asinh(const ball& x,
-                                     std::size_t precision)
+                                     std::size_t precision,
+                                     stop_flag   stop = nullptr)
   {
     if (!x.is_finite()) {
       return ball::indeterminate(precision);
@@ -739,7 +775,7 @@ namespace algebraical::real {
                                    mul(least, least, radius_precision, rounding_mode::toward_negative),
                                    radius_precision, rounding_mode::toward_negative),
                                radius_precision, rounding_mode::toward_negative)};
-    return ball::propagated(x, asinh(x.midpoint(), precision), precision, detail::up_inverse(root));
+    return ball::propagated(x, asinh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, detail::up_inverse(root));
   }
 
   /*!
@@ -748,16 +784,19 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball acosh(const ball& x,
-                                     std::size_t precision)
+                                     std::size_t precision,
+                                     stop_flag   stop = nullptr)
   {
     const bigfloat one {integer {1}};
     if (!x.is_finite() || x.midpoint() < one) {
       return ball::indeterminate(precision);
     }
     if (x.is_exact()) {
-      return ball::propagated(x, acosh(x.midpoint(), precision), precision, bigfloat {});
+      return ball::propagated(x, acosh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {});
     }
     const bigfloat low {x.lower(detail::bound_precision(x))};
     if (!(one < low)) {
@@ -766,7 +805,7 @@ namespace algebraical::real {
     const bigfloat square {mul(sub(low, one, radius_precision, rounding_mode::toward_negative),
                                add(low, one, radius_precision, rounding_mode::toward_negative), radius_precision,
                                rounding_mode::toward_negative)};
-    return ball::propagated(x, acosh(x.midpoint(), precision), precision,
+    return ball::propagated(x, acosh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(sqrt(square, radius_precision, rounding_mode::toward_negative)));
   }
 
@@ -776,18 +815,21 @@ namespace algebraical::real {
    * \param[in] x The ball. \param[in] precision The midpoint's precision.
    * \return It.
    * \throws std::invalid_argument when the precision is 0 or above \ref max_precision.
+   * \param[in] stop Polled at each term of the series; null for none.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr ball atanh(const ball& x,
-                                     std::size_t precision)
+                                     std::size_t precision,
+                                     stop_flag   stop = nullptr)
   {
     bigfloat largest {};
     if (!x.is_finite() || !detail::inside_unit(x, largest)) {
       return ball::indeterminate(precision);
     }
     if (x.is_exact()) {
-      return ball::propagated(x, atanh(x.midpoint(), precision), precision, bigfloat {});
+      return ball::propagated(x, atanh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision, bigfloat {});
     }
-    return ball::propagated(x, atanh(x.midpoint(), precision), precision,
+    return ball::propagated(x, atanh(x.midpoint(), precision, rounding_mode::nearest_even, stop), precision,
                             detail::up_inverse(detail::one_minus_square_below(largest)));
   }
 } // namespace algebraical::real

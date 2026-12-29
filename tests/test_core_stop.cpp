@@ -1,11 +1,13 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots, the GCDs in several variables, each engine of the Gröbner bases and the matrices' eliminations (A-01);
-// a null flag never stops anything;
+// complex roots, the GCDs in several variables, each engine of the Gröbner bases, the matrices' eliminations and the
+// functions of the reals and their balls (A-01); a null flag never stops anything;
 // division by zero has its own exception type.
 #include <atomic>
 #include <memory>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <stdexcept>
 #include <vector>
 
@@ -27,6 +29,9 @@
 #include <algebraical/poly/multivariate_gcd.hpp>
 #include <algebraical/poly/poly.hpp>
 #include <algebraical/rational/rational.hpp>
+#include <algebraical/real/ball.hpp>
+#include <algebraical/real/functions.hpp>
+#include <algebraical/real/special.hpp>
 #include <sciforge/test/framework.hpp>
 
 using algebraical::integer;
@@ -256,4 +261,41 @@ TEST(core_stop_powers_and_residues)
   EXPECT_THROWS(static_cast<void>(algebraical::is_irreducible(f, &set)), stopped);
   EXPECT_THROWS(static_cast<void>(algebraical::roots(algebraical::polynomial<integer> {integer {-2}, integer {0}, integer {1}}, &set)), stopped);
   EXPECT(algebraical::is_irreducible(f, nullptr));
+}
+
+TEST(core_stop_reals)
+{
+  // A-01: the elementary and special functions, correctly rounded or of a ball, poll at each round of Ziv's loop and
+  // at each term of their series.
+  namespace real = algebraical::real;
+  using algebraical::rational;
+  using algebraical::stopped;
+  using real::bigfloat;
+  using real::rounding_mode;
+  std::atomic<bool>   set     {true};
+  constexpr auto      nearest {rounding_mode::nearest_even};
+  const bigfloat      x       {rational {integer {33}, integer {10}}, 200};
+  const bigfloat      y       {rational {integer {7}, integer {10}}, 200};
+  const bigfloat      g       {rational {integer {123}, integer {10}}, 200};
+  using unary = bigfloat (*)(const bigfloat&, std::size_t, rounding_mode, algebraical::stop_flag);
+  EXPECT_THROWS(static_cast<void>(real::pi(200, nearest, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real::log_two(200, nearest, &set)), stopped);
+  for (const unary f : std::initializer_list<unary> {&real::exp, &real::log, &real::sin, &real::cos, &real::tan, &real::atan, &real::sinh, &real::cosh,
+                                                     &real::tanh, &real::asinh, &real::acosh}) {
+    EXPECT_THROWS(static_cast<void>(f(x, 200, nearest, &set)), stopped);
+  }
+  for (const unary f : std::initializer_list<unary> {&real::asin, &real::acos, &real::atanh, &real::erf, &real::erfc}) {
+    EXPECT_THROWS(static_cast<void>(f(y, 200, nearest, &set)), stopped);
+  }
+  for (const unary f : std::initializer_list<unary> {&real::gamma, &real::lgamma, &real::digamma}) {
+    EXPECT_THROWS(static_cast<void>(f(g, 200, nearest, &set)), stopped);
+    EXPECT_THROWS(static_cast<void>(f(-g, 200, nearest, &set)), stopped);
+  }
+  const real::ball b {x, bigfloat::from_parts(integer {1}, -100)};
+  EXPECT_THROWS(static_cast<void>(real::exp(b, 200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real::gamma(b, 200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real::erf(b, 200, &set)), stopped);
+  // A null flag: the same answers as before.
+  EXPECT(real::exp(x, 200, nearest, nullptr) == real::exp(x, 200));
+  EXPECT(real::gamma(g, 200, nearest, nullptr) == real::gamma(g, 200));
 }

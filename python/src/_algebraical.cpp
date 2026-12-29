@@ -1258,10 +1258,11 @@ namespace {
                     owned {PyLong_FromSize_t(x.precision())});
   }
 
-  bigfloat real_function(const std::string& name,
-                         const bigfloat&    x,
-                         std::size_t        p,
-                         rounding_mode      r)
+  bigfloat real_function(const std::string&     name,
+                         const bigfloat&        x,
+                         std::size_t            p,
+                         rounding_mode          r,
+                         algebraical::stop_flag stop)
   {
     namespace real = algebraical::real;
     if (name == "sqrt") {
@@ -1271,63 +1272,94 @@ namespace {
       return round(x, p, r);
     }
     if (name == "exp") {
-      return real::exp(x, p, r);
+      return real::exp(x, p, r, stop);
     }
     if (name == "log") {
-      return real::log(x, p, r);
+      return real::log(x, p, r, stop);
     }
     if (name == "sin") {
-      return real::sin(x, p, r);
+      return real::sin(x, p, r, stop);
     }
     if (name == "cos") {
-      return real::cos(x, p, r);
+      return real::cos(x, p, r, stop);
     }
     if (name == "tan") {
-      return real::tan(x, p, r);
+      return real::tan(x, p, r, stop);
     }
     if (name == "asin") {
-      return real::asin(x, p, r);
+      return real::asin(x, p, r, stop);
     }
     if (name == "acos") {
-      return real::acos(x, p, r);
+      return real::acos(x, p, r, stop);
     }
     if (name == "atan") {
-      return real::atan(x, p, r);
+      return real::atan(x, p, r, stop);
     }
     if (name == "sinh") {
-      return real::sinh(x, p, r);
+      return real::sinh(x, p, r, stop);
     }
     if (name == "cosh") {
-      return real::cosh(x, p, r);
+      return real::cosh(x, p, r, stop);
     }
     if (name == "tanh") {
-      return real::tanh(x, p, r);
+      return real::tanh(x, p, r, stop);
     }
     if (name == "asinh") {
-      return real::asinh(x, p, r);
+      return real::asinh(x, p, r, stop);
     }
     if (name == "acosh") {
-      return real::acosh(x, p, r);
+      return real::acosh(x, p, r, stop);
     }
     if (name == "atanh") {
-      return real::atanh(x, p, r);
+      return real::atanh(x, p, r, stop);
     }
     if (name == "gamma") {
-      return real::gamma(x, p, r);
+      return real::gamma(x, p, r, stop);
     }
     if (name == "lgamma") {
-      return real::lgamma(x, p, r);
+      return real::lgamma(x, p, r, stop);
     }
     if (name == "digamma") {
-      return real::digamma(x, p, r);
+      return real::digamma(x, p, r, stop);
     }
     if (name == "erf") {
-      return real::erf(x, p, r);
+      return real::erf(x, p, r, stop);
     }
     if (name == "erfc") {
-      return real::erfc(x, p, r);
+      return real::erfc(x, p, r, stop);
     }
     throw std::invalid_argument {"real: unknown function " + name};
+  }
+
+  //! The operation `name` of `real_op` on `a` and `b`. \param[in] name The operation. \param[in] a The first operand.
+  //! \param[in] b The second operand. \param[in] p The precision. \param[in] r The rounding. \param[in] stop Polled
+  //! by the long computations; null for none. \return The result.
+  bigfloat real_operation(const std::string&     name,
+                          const bigfloat&        a,
+                          const bigfloat&        b,
+                          std::size_t            p,
+                          rounding_mode          r,
+                          algebraical::stop_flag stop)
+  {
+    if (name == "pi") {
+      return algebraical::real::pi(p, r, stop);
+    }
+    if (name == "log_two") {
+      return algebraical::real::log_two(p, r, stop);
+    }
+    if (name == "add") {
+      return add(a, b, p, r);
+    }
+    if (name == "sub") {
+      return sub(a, b, p, r);
+    }
+    if (name == "mul") {
+      return mul(a, b, p, r);
+    }
+    if (name == "div") {
+      return div(a, b, p, r);
+    }
+    return real_function(name, a, p, r, stop);
   }
 
   PyObject* real_op(const std::string& name,
@@ -1348,28 +1380,15 @@ namespace {
                         if (y != Py_None) {
                           b = real_of(y);
                         }
-                        const bool slow {precision > heavy_precision || heavy(a) || heavy(b) || special(name)};
-                        return real_tuple(computed(slow, [&] {
-                                                     if (name == "pi") {
-                                                       return algebraical::real::pi(precision, r);
-                                                     }
-                                                     if (name == "log_two") {
-                                                       return algebraical::real::log_two(precision, r);
-                                                     }
-                                                     if (name == "add") {
-                                                       return add(a, b, precision, r);
-                                                     }
-                                                     if (name == "sub") {
-                                                       return sub(a, b, precision, r);
-                                                     }
-                                                     if (name == "mul") {
-                                                       return mul(a, b, precision, r);
-                                                     }
-                                                     if (name == "div") {
-                                                       return div(a, b, precision, r);
-                                                     }
-                                                     return real_function(name, a, precision, r);
-                                                   }));
+                        const bool slow {precision > heavy_precision || heavy(a) || heavy(b)};
+                        // Past the threshold on a worker thread that Ctrl-C stops; below it here, the GIL released for
+                        // the special functions alone.
+                        return real_tuple(slow ? interruptible(true,
+                                                               [&](algebraical::stop_flag stop) {
+                                                                 return real_operation(name, a, b, precision, r, stop);
+                                                               })
+                                          : computed(special(name),
+                                                     [&] { return real_operation(name, a, b, precision, r, nullptr); }));
                       });
   }
 
@@ -1450,72 +1469,103 @@ namespace {
     return tuple_of(owned {real_tuple(b.midpoint())}, owned {real_tuple(b.radius())});
   }
 
-  ball ball_function(const std::string& name,
-                     const ball&        x,
-                     std::size_t        p)
+  ball ball_function(const std::string&     name,
+                     const ball&            x,
+                     std::size_t            p,
+                     algebraical::stop_flag stop)
   {
     namespace real = algebraical::real;
     if (name == "sqrt") {
       return sqrt(x, p);
     }
     if (name == "exp") {
-      return real::exp(x, p);
+      return real::exp(x, p, stop);
     }
     if (name == "log") {
-      return real::log(x, p);
+      return real::log(x, p, stop);
     }
     if (name == "sin") {
-      return real::sin(x, p);
+      return real::sin(x, p, stop);
     }
     if (name == "cos") {
-      return real::cos(x, p);
+      return real::cos(x, p, stop);
     }
     if (name == "tan") {
-      return real::tan(x, p);
+      return real::tan(x, p, stop);
     }
     if (name == "asin") {
-      return real::asin(x, p);
+      return real::asin(x, p, stop);
     }
     if (name == "acos") {
-      return real::acos(x, p);
+      return real::acos(x, p, stop);
     }
     if (name == "atan") {
-      return real::atan(x, p);
+      return real::atan(x, p, stop);
     }
     if (name == "sinh") {
-      return real::sinh(x, p);
+      return real::sinh(x, p, stop);
     }
     if (name == "cosh") {
-      return real::cosh(x, p);
+      return real::cosh(x, p, stop);
     }
     if (name == "tanh") {
-      return real::tanh(x, p);
+      return real::tanh(x, p, stop);
     }
     if (name == "asinh") {
-      return real::asinh(x, p);
+      return real::asinh(x, p, stop);
     }
     if (name == "acosh") {
-      return real::acosh(x, p);
+      return real::acosh(x, p, stop);
     }
     if (name == "atanh") {
-      return real::atanh(x, p);
+      return real::atanh(x, p, stop);
     }
     if (name == "gamma") {
-      return real::gamma(x, p);
+      return real::gamma(x, p, stop);
     }
     if (name == "lgamma") {
-      return real::lgamma(x, p);
+      return real::lgamma(x, p, stop);
     }
     if (name == "digamma") {
-      return real::digamma(x, p);
+      return real::digamma(x, p, stop);
     }
     if (name == "erf") {
-      return real::erf(x, p);
+      return real::erf(x, p, stop);
     }
     if (name == "erfc") {
-      return real::erfc(x, p);
+      return real::erfc(x, p, stop);
     }
     throw std::invalid_argument {"ball: unknown function " + name};
+  }
+
+  //! The operation `name` of `ball_op` on `a` and `b`. \param[in] name The operation. \param[in] a The first operand.
+  //! \param[in] b The second operand. \param[in] p The precision. \param[in] stop Polled by the long computations;
+  //! null for none. \return The result.
+  ball ball_operation(const std::string&     name,
+                      const ball&            a,
+                      const ball&            b,
+                      std::size_t            p,
+                      algebraical::stop_flag stop)
+  {
+    if (name == "pi") {
+      return ball::pi(p);
+    }
+    if (name == "log_two") {
+      return ball::log_two(p);
+    }
+    if (name == "add") {
+      return add(a, b, p);
+    }
+    if (name == "sub") {
+      return sub(a, b, p);
+    }
+    if (name == "mul") {
+      return mul(a, b, p);
+    }
+    if (name == "div") {
+      return div(a, b, p);
+    }
+    return ball_function(name, a, p, stop);
   }
 
   PyObject* ball_op(const std::string& name,
@@ -1534,29 +1584,15 @@ namespace {
                         if (y != Py_None) {
                           b = ball_of(y);
                         }
-                        const bool slow {precision > heavy_precision || heavy(a.midpoint()) || heavy(b.midpoint()) ||
-                                         special(name)};
-                        return ball_tuple(computed(slow, [&] {
-                                                     if (name == "pi") {
-                                                       return ball::pi(precision);
-                                                     }
-                                                     if (name == "log_two") {
-                                                       return ball::log_two(precision);
-                                                     }
-                                                     if (name == "add") {
-                                                       return add(a, b, precision);
-                                                     }
-                                                     if (name == "sub") {
-                                                       return sub(a, b, precision);
-                                                     }
-                                                     if (name == "mul") {
-                                                       return mul(a, b, precision);
-                                                     }
-                                                     if (name == "div") {
-                                                       return div(a, b, precision);
-                                                     }
-                                                     return ball_function(name, a, precision);
-                                                   }));
+                        const bool slow {precision > heavy_precision || heavy(a.midpoint()) || heavy(b.midpoint())};
+                        // Past the threshold on a worker thread that Ctrl-C stops; below it here, the GIL released for
+                        // the special functions alone.
+                        return ball_tuple(slow ? interruptible(true,
+                                                               [&](algebraical::stop_flag stop) {
+                                                                 return ball_operation(name, a, b, precision, stop);
+                                                               })
+                                          : computed(special(name),
+                                                     [&] { return ball_operation(name, a, b, precision, nullptr); }));
                       });
   }
 
