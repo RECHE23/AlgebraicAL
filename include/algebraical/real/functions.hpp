@@ -312,14 +312,16 @@ namespace algebraical::real {
       // π lies between the two partial sums' values. The last term has the sign (−1)^terms; when it adds to T, the
       // longer sum is the larger T and the smaller value: q_s · t_l − q_l · t_s = q_s · p_s · t_last, p and q positive.
       // Each value is a square root, a product and a quotient of `working` bits: polled between them.
-      const bool shorter_below {last.t.is_negative()};
+      // No `?:` between the two sums: MSVC evaluates it wrongly during compilation.
       algebraical::detail::throw_if_stopped(stop);
-      const bigfloat lower     {shorter_below ? chudnovsky_value(shorter.q, shorter.t, working, false)
-                                          : chudnovsky_value(longer_q, longer_t, working, false)};
+      if (last.t.is_negative()) {
+        const bigfloat lower {chudnovsky_value(shorter.q, shorter.t, working, false)};
+        algebraical::detail::throw_if_stopped(stop);
+        return bracket {.lower = lower, .upper = chudnovsky_value(longer_q, longer_t, working, true)};
+      }
+      const bigfloat lower {chudnovsky_value(longer_q, longer_t, working, false)};
       algebraical::detail::throw_if_stopped(stop);
-      return bracket {.lower = lower,
-                      .upper = shorter_below ? chudnovsky_value(longer_q, longer_t, working, true)
-                                             : chudnovsky_value(shorter.q, shorter.t, working, true)};
+      return bracket {.lower = lower, .upper = chudnovsky_value(shorter.q, shorter.t, working, true)};
     }
 
     /*!
