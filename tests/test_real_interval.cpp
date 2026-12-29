@@ -3,6 +3,8 @@
 // left slightly negative, the conversions to and from balls and rationals, the compile-time evaluation, and a
 // campaign that checks every operation of random intervals at their bounds against exact rationals. fuzz/real.py
 // checks many more points.
+#include <array>
+#include <cfenv>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -33,6 +35,40 @@ namespace {
     volatile double hidden {x};
     return hidden;
   }
+
+#if defined(__x86_64__) || defined(_M_X64)
+  // The processor's modes: flush-to-zero with denormals-are-zero, then each alone.
+  constexpr std::array<unsigned int, 3> flush_modes {0x8040U, 0x8000U, 0x0040U};
+
+  unsigned int control()
+  {
+    return _mm_getcsr();
+  }
+
+  void set_control(unsigned int word)
+  {
+    _mm_setcsr(word);
+  }
+
+#define ALGEBRAICAL_TEST_FLUSH 1
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+  // One bit flushes both the results and the operands.
+  constexpr std::array<std::uint64_t, 1> flush_modes {std::uint64_t {1} << 24U};
+
+  std::uint64_t control()
+  {
+    std::uint64_t word {0};
+    asm volatile ("mrs %0, fpcr" : "=r" (word));
+    return word;
+  }
+
+  void set_control(std::uint64_t word)
+  {
+    asm volatile ("msr fpcr, %0" : : "r" (word));
+  }
+
+#define ALGEBRAICAL_TEST_FLUSH 1
+#endif
 
   rational exact(double x)
   {
@@ -266,6 +302,52 @@ TEST(real_interval_campaign)
   EXPECT(checked == 64000);
 }
 
+TEST(real_interval_enclosing_below_the_normal_range)
+{
+  // Just below 2^-1022, a value of more bits than a subnormal double holds rounds to 2^-1022, normal but on the wrong
+  // side of it.
+  const rational unit  {integer {1}, integer {1} << 1076U};
+  const rational value {exact(least) - unit};
+  const ball     low   {bigfloat {value, 60}, bigfloat {}};
+  const ball     high  {bigfloat {-value, 60}, bigfloat {}};
+  EXPECT(low.midpoint().to_double() == least); // the nearest double
+  EXPECT(interval::enclosing(low) == interval(opaque(0.0), opaque(least)));
+  EXPECT(interval::enclosing(high) == interval(opaque(-least), opaque(0.0)));
+  // From the other side, the normal bound is kept.
+  EXPECT(interval::enclosing(ball {bigfloat {opaque(least)}, bigfloat {}}) == interval {opaque(least)});
+}
+
+TEST(real_interval_root_of_the_largest)
+{
+  // Rounded down or toward zero, no square passes the largest double: the search for a root above must still end.
+  const int saved {std::fegetround()};
+  for (const int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO}) {
+    EXPECT(std::fesetround(mode) == 0);
+    for (const double x : {largest, largest / 2, 1.0}) {
+      const interval root  {sqrt(interval(opaque(1.0), opaque(x)))};
+      const interval alone {sqrt(interval {opaque(x)})};
+      const double   low   {opaque(alone.lower())};
+      const double   high  {opaque(root.upper())};
+      static_cast<void>(std::fesetround(saved));
+      EXPECT(exact(low) * exact(low) <= exact(x) && exact(x) <= exact(high) * exact(high));
+      EXPECT(high <= low * (1 + 0x1p-49)); // tight, not only right
+      static_cast<void>(std::fesetround(mode));
+    }
+  }
+  static_cast<void>(std::fesetround(saved));
+}
+
+TEST(real_interval_contains_a_subnormal)
+{
+  for (const double tiny : {opaque(std::numeric_limits<double>::denorm_min()), opaque(least / 2)}) {
+    EXPECT(!interval {}.contains(tiny) && !interval {}.contains(-tiny));
+    EXPECT(interval(opaque(0.0), opaque(least)).contains(tiny) && !interval(opaque(0.0), opaque(least)).contains(-tiny));
+    EXPECT(interval(opaque(-least), opaque(0.0)).contains(-tiny) && !interval(opaque(-least), opaque(0.0)).contains(tiny));
+    EXPECT(!interval {opaque(1.0)}.contains(tiny) && !interval {opaque(-1.0)}.contains(-tiny));
+    EXPECT(!interval {opaque(-1.0)}.contains(tiny) && !interval {opaque(1.0)}.contains(-tiny));
+  }
+}
+
 TEST(real_interval_flushed)
 {
   // The processor's flush-to-zero and denormals-are-zero modes, as a library built with -ffast-math sets them: the
@@ -282,7 +364,7 @@ TEST(real_interval_flushed)
   const interval          negative_tiny {negative_quarter};
   const interval          underflow     {interval {opaque(least)} *interval {opaque(0.25)}};
   const interval          cancel        {interval {half_more} - interval {opaque(least)}};
-  const interval          rational_tiny {interval::enclosing(exact(least) / rational(integer {1}, integer {1024}))};
+  const interval          rational_tiny {interval::enclosing(exact(least) / rational(integer {1024}))};
   algebraical::splitmix64 random        {7};
   std::size_t             wrong         {0};
   for (int round {0}; round < 2000; ++round) {
@@ -308,5 +390,41 @@ TEST(real_interval_flushed)
   EXPECT(holds(underflow, exact(least) / rational(integer {4})) && underflow.upper() == least);
   EXPECT(holds(cancel, exact(least) / rational(integer {2})) && cancel.upper() == least);
   EXPECT(holds(rational_tiny, exact(least) / rational(integer {1024})));
+#endif
+}
+
+TEST(real_interval_flushed_enclosing)
+{
+  // Under each flushing mode, the rationals and the balls of 53 bits from 2^-1022 to 2^-960, whose last place is itself
+  // subnormal below 2^-970, stay enclosed as tightly; a subnormal double lies in no interval that stops at 0.
+#if defined(ALGEBRAICAL_TEST_FLUSH)
+  const double tiny  {opaque(std::numeric_limits<double>::denorm_min())};
+  const auto   saved {control()};
+  for (const auto mode : flush_modes) {
+    algebraical::splitmix64 random {11};
+    std::size_t             wrong  {0};
+    std::size_t             wide   {0};
+    set_control(saved | mode);
+    const bool inside              {interval {}.contains(tiny) || !interval(0.0, least).contains(tiny)};
+    for (int exponent {-1022}; exponent <= -960; ++exponent) {
+      for (int round {0}; round < 8; ++round) {
+        // 1.f of 53 bits times 2^exponent, exactly a double; a third of its last place more is not one.
+        const integer  mantissa {static_cast<std::int64_t>((random.next() >> 12U) | (std::uint64_t {1} << 52U))};
+        const integer  scale    {integer {1} << static_cast<std::size_t>(52 - exponent)};
+        const integer  sign     {round % 2 == 0 ? 1 : -1};
+        const rational whole    {sign * mantissa, scale};
+        const rational between  {sign * ((mantissa * integer {3}) + integer {1}), scale * integer {3}};
+        const interval same     {interval::enclosing(whole)};
+        const interval around   {interval::enclosing(between)};
+        const interval of_ball  {interval::enclosing(ball {bigfloat {whole, 53}, bigfloat {}})};
+        wrong += holds(same, whole) && holds(around, between) && holds(of_ball, whole) ? 0U : 1U;
+        wide  += same.lower() == same.upper() && of_ball == same ? 0U : 1U;
+      }
+    }
+    set_control(saved);
+    EXPECT(!inside);
+    EXPECT(wrong == 0);
+    EXPECT(wide == 0);
+  }
 #endif
 }

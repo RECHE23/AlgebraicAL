@@ -20,6 +20,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Fixed
 
+- **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
+  denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
+  normal result came out 0. `real::interval::enclosing` relies on them.
 - **`ComplexAlgebraic` writes and converts itself without resultants** (audit A-14): `str`, `repr` and `complex()`
   computed the real and imaginary parts as algebraic numbers, a resultant of degree n² each (9.5 s for `repr` at
   degree 8). They now round balls of the number, refined until each part settles; a rational part (`0` in `0 + 2i`, or

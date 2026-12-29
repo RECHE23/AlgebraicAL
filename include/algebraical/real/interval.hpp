@@ -251,8 +251,9 @@ namespace algebraical::real {
     }
 
     /*!
-     * \brief A `double` rounded down to a lower bound of a bigfloat that already bounds a value from below: kept
-     *        when normal (then it is the bigfloat exactly), else moved outward.
+     * \brief A `double` rounded down to a lower bound of a bigfloat that already bounds a value from below: the
+     *        nearest one, kept when normal and not above the bigfloat, else moved outward. Just below `2^−1022` the
+     *        nearest `double` has fewer bits than the bigfloat and may be `2^−1022` itself, normal but above it.
      * \param[in] x The bigfloat, of 53 bits. \return The bound.
      */
     [[nodiscard]] constexpr double lower_double(const bigfloat& x)
@@ -260,8 +261,8 @@ namespace algebraical::real {
       if (x.is_zero()) {
         return 0.0;
       }
-      const double d {x.to_double()}; // exact for 53 bits in the normal range
-      return normal(d) ? d : outward_down(d);
+      const double d {x.to_double()};
+      return normal(d) && bigfloat {d, double_bits} <= x ? d : outward_down(d);
     }
 
     //! \brief A `double` rounded up from a bigfloat that bounds a value from above, as \ref lower_double.
@@ -272,7 +273,7 @@ namespace algebraical::real {
         return 0.0;
       }
       const double d {x.to_double()};
-      return normal(d) ? d : outward_up(d);
+      return normal(d) && x <= bigfloat {d, double_bits} ? d : outward_up(d);
     }
 
     /*!
@@ -304,7 +305,9 @@ namespace algebraical::real {
     }
 
     /*!
-     * \brief An upper bound of `√x`, checked: the guess raised until its square, rounded down, is at least `x`.
+     * \brief An upper bound of `√x`, checked: the guess raised until its square, rounded down, is at least `x`, or to
+     *        `2^512`, above the root of every finite `double`: a mode that rounds down keeps the squares from there on
+     *        at the largest `double`, never past `x`.
      * \param[in] x The value, normal and positive, or `+∞`. \return It.
      */
     [[nodiscard]] constexpr double root_up(double x) noexcept
@@ -312,8 +315,9 @@ namespace algebraical::real {
       if (x == std::numeric_limits<double>::infinity()) {
         return x;
       }
-      double root {root_guess(x)};
-      while (outward_down(root * root) < x) {
+      constexpr double above_every_root {0x1p512};
+      double           root             {root_guess(x)};
+      while (root < above_every_root && outward_down(root * root) < x) {
         root = next_above(root);
       }
       return root;
@@ -446,6 +450,10 @@ namespace algebraical::real {
     //! \brief Whether `x` lies in it. \param[in] x The value. \return Whether; false for NaN.
     [[nodiscard]] constexpr bool contains(double x) const noexcept
     {
+      // A denormals-are-zero mode compares a subnormal as 0; no bound being subnormal, its sign alone places it.
+      if (detail::subnormal(x)) {
+        return detail::sign_bit(x) ? lower_ < 0 && 0 <= upper_ : lower_ <= 0 && 0 < upper_;
+      }
       return lower_ <= x && x <= upper_;
     }
 
