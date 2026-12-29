@@ -7,6 +7,8 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+## 2026.12.23 — 2026-12-29
+
 ### Fixed
 
 - **`ComplexAlgebraic` writes and converts itself without resultants** (audit A-14): `str`, `repr` and `complex()`
