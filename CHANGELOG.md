@@ -38,6 +38,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   over a field, `pow`/`product` of `mpolynomial`, the functions of `real` (after the rounding mode), `ball::pi`,
   `ball::log_two`, and `roots`, `reciprocal`, `pow`, `root`, `conj`, `from_index`, `to_real`, `real` and `imaginary` of
   the algebraic numbers take a `stop_flag`, defaulted to none; `sum` and `product`, new, are `+` and `*` with one.
+- Texts corrected (A-26, A-34): the order of the factors in the example of `mpoly`, and the `Fraction` coefficients
+  of its Gröbner basis; `mpoly.reduce` names its own errors (a composite modulus serves while the leading coefficients
+  are units) and `mpoly.factor` its `OverflowError`; the GCD's last resort is the subresultant sequence; the factor's
+  prime and bound, its choice of variable, the limit of Kronecker's substitution (`2^20`).
 
 ### Changed
 
@@ -46,10 +50,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   s of the time); it now tries once the primes have grown by an eighth, and first on the coefficient that failed
   last. The proof of the change of order summed fractions, a GCD per term (150 s); it sums integers over one
   denominator (9 s).
+- **`mpoly.factor` lifts in series, quadratic in the degree** (A-17): where the image at 0 is not square-free, the
+  lifting runs in powers of `y − a`, in which sparse factors are dense; it multiplied every factor again at each
+  degree. It now keeps the target's and the factors' coefficients in `y − a` and the products' coefficients one
+  degree at a time, a convolution per step, and tries the factors at degrees 1, 2, 4, … `x² − y^1000`: 8 s to 0.44 s;
+  `x² − y^2000`: past 120 s to 1.75 s.
 - **`ball` sums and products round their midpoint once**, to nearest, with half a unit of its last place as error
   unless the rounding was exact (which the exponents tell), not twice, downward and upward: at 128 bits a sum costs
   456 ns instead of 785, a product 1.2 µs instead of 1.6 (`+`, `*` of `Ball` alike), and the rounding's share of the
   radius is half what it was. The midpoint can differ in its last bit from before (nearest, no longer downward).
+- `mpoly.factor` writes each factor's text once to sort them, not at each comparison (A-27).
 
 ## 2026.12.22 — 2026-12-28
 
@@ -77,9 +87,9 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   N = 500. The univariate `factor` over GF(p) takes a `stop_flag` (each degree of the distinct-degree factorisation,
   each split), and `poly.factor` with a modulus stops at Ctrl-C.
 - **`mpoly.factor` over Z sought a prime of thousands of bits** (A-16): the proven bound holds `2^(Σ degrees)`, and
-  `x² − y^N` needed a prime of `2N` bits found by one uninterruptible `next_prime`. Wang's lifting runs first modulo a
-  prime of 64 bits, certified by the product of its factors; the bound serves only after, and the search for its prime
-  polls the stop flag at each candidate. `x² − y^1000`: 11.2 s before, 1.46 s.
+  `x² − y^N` needed a prime of about `N` bits found by one uninterruptible `next_prime`. Wang's lifting runs first
+  modulo a prime of 64 bits, certified by the product of its factors; the bound serves only after, and the search for
+  its prime polls the stop flag at each candidate. `x² − y^1000`: 11.2 s before, 1.46 s.
 - The README's state of the `poly` layer names the complex algebraic numbers and the factorisation in several
   variables (A-26).
 

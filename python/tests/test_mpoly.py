@@ -93,6 +93,10 @@ class TestMpoly(unittest.TestCase):
         basis = mpoly.groebner(circle, order="lex")
         self.assertEqual(mpoly.reduce({(3, 0): 1}, basis, order="lex"), {(0, 1): Fraction(1, 2)})
         self.assertEqual(mpoly.reduce({(2, 0): 2, (0, 0): -1}, basis, order="lex"), {})
+        # A-34: modulo a composite, the normal form serves while the leading coefficients are units.
+        self.assertEqual(mpoly.reduce({(1,): 1}, [{(1,): 1, (0,): 1}], modulus=6), {(0,): 5})
+        with self.assertRaises(ValueError):
+            mpoly.reduce({(1,): 1}, [{(1,): 2, (0,): 1}], modulus=6)
         self.assertEqual(mpoly.groebner([{(1, 1): 1, (0, 0): -1}, {(1, 0): 1}]), [{(0, 0): 1}])
         self.assertEqual(mpoly.groebner([{}]), [])
         self.assertEqual(mpoly.groebner([{(1, 0): 3, (0, 1): 1}], modulus=7), [{(1, 0): 1, (0, 1): 5}])

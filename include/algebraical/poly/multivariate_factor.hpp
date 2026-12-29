@@ -40,6 +40,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -566,6 +567,79 @@ namespace algebraical {
       return sigma;
     }
 
+    /*!
+     * \brief The coefficients in `x_w` of `p(x_w + a)`, by Horner's rule.
+     * \param[in] p The polynomial, nonzero. \param[in] w The variable. \param[in] a The shift.
+     * \return Them, free of `x_w`, by degree.
+     */
+    [[nodiscard]] constexpr std::vector<zpoly> shifted(const zpoly& p,
+                                                       std::size_t  w,
+                                                       const zmod&  a)
+    {
+      const std::vector<zpoly> c    {p.coefficients_in(w)};
+      const zpoly              step {zpoly::variable(w, p.variables(), p.context(), p.order()) +
+                                     zpoly::constant(a, p.variables(), p.order())};
+      zpoly                    out  {p.variables(), p.context(), p.order()};
+      for (std::size_t j {c.size()}; j > 0; --j) {
+        out = (out * step) + c[j - 1];
+      }
+      return out.coefficients_in(w);
+    }
+
+    /*!
+     * \brief `Σ c_k (x_w − a)^k`, by Horner's rule.
+     * \param[in] c The coefficients, free of `x_w`, at least one. \param[in] w The variable. \param[in] a The shift.
+     * \return It.
+     */
+    [[nodiscard]] constexpr zpoly unshifted(const std::vector<zpoly>& c,
+                                            std::size_t               w,
+                                            const zmod&               a)
+    {
+      const zpoly& first {c.front()};
+      const zpoly  step  {zpoly::variable(w, first.variables(), first.context(), first.order()) -
+                          zpoly::constant(a, first.variables(), first.order())};
+      zpoly        out   {first.variables(), first.context(), first.order()};
+      for (std::size_t j {c.size()}; j > 0; --j) {
+        out = (out * step) + c[j - 1];
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The coefficient `k` of a product of series from the series of the product before it and of the factor:
+     *        `Σ_j before_j · factor_(k − j)`, zero terms skipped.
+     * \param[in] before The product of the factors before, its coefficients up to `k` at least.
+     * \param[in] factor The factor's coefficients, up to `k` at least. \param[in] k The degree.
+     * \return It.
+     */
+    [[nodiscard]] constexpr zpoly product_coefficient(const std::vector<zpoly>& before,
+                                                      const std::vector<zpoly>& factor,
+                                                      std::size_t               k)
+    {
+      zpoly out {factor[k].variables(), factor[k].context(), factor[k].order()};
+      for (std::size_t j {0}; j <= k; ++j) {
+        if (!before[j].is_zero() && !factor[k - j].is_zero()) {
+          out = out + (before[j] * factor[k - j]);
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief The coefficients `k` of the products `u_0 ⋯ u_i`, for every `i`, into `prefix[i][k]`.
+     * \param[in] series The factors' coefficients. \param[in,out] prefix The products' coefficients, those below `k`
+     *        set. \param[in] k The degree.
+     */
+    constexpr void prefix_coefficients(const std::vector<std::vector<zpoly>>& series,
+                                       std::vector<std::vector<zpoly>>&       prefix,
+                                       std::size_t                            k)
+    {
+      prefix.front()[k] = series.front()[k];
+      for (std::size_t i {1}; i < series.size(); ++i) {
+        prefix[i][k] = product_coefficient(prefix[i - 1], series[i], k);
+      }
+    }
+
     //! \brief What Wang's lifting starts from.
     struct lifting
     {
@@ -651,19 +725,40 @@ namespace algebraical {
           const zpoly top {variable_power(u[i], v, static_cast<std::uint64_t>(u[i].degree(v)))};
           u[i] = u[i] - (leading_in(u[i], v) * top) + (leads[t][i] * top);
         }
-        const zpoly step  {zpoly::variable(w, n, f.context(), f.order()) - zpoly::constant(d.point[w], n, f.order())};
-        zpoly       power {zpoly::constant(f.one(), n, f.order())};
-        zpoly       e     {images[t] - product_of(u)};
-        for (std::int64_t k {1}; k <= images[t].degree(w) && !e.is_zero(); ++k) {
-          throw_if_stopped(stop);
-          power = power * step;
-          const std::vector<zpoly> delta {solve(d, taylor(e, w, d.point[w], static_cast<std::uint64_t>(k)), t - 1, stop)};
-          for (std::size_t i {0}; i < r; ++i) {
-            u[i] = u[i] + (delta[i] * power);
-          }
-          e = images[t] - product_of(u);
+        // In powers of s = x_w − a: the target's and the factors' coefficients, and those of the products u_0 ⋯ u_i,
+        // so that the error's coefficient k costs a convolution, not a product of polynomials dense in x_w − a
+        // (audit A-17). The factors are tried at k = 1, 2, 4, … and at the end.
+        const zmod&                     a      {d.point[w]};
+        const zpoly                     zero   {n, f.context(), f.order()};
+        std::vector<zpoly>              target {shifted(images[t], w, a)};
+        target.resize(std::max(target.size(), std::size_t {2}), zero); // at least one step
+        const std::size_t               last   {target.size() - 1};
+        std::vector<std::vector<zpoly>> series;
+        std::vector<std::vector<zpoly>> prefix(r, std::vector<zpoly>(last + 1, zero));
+        for (std::size_t i {0}; i < r; ++i) {
+          series.push_back(shifted(u[i], w, a));
+          series.back().resize(std::max(series.back().size(), last + 1), zero);
         }
-        if (!e.is_zero()) {
+        prefix_coefficients(series, prefix, 0);
+        bool        lifted {false};
+        std::size_t trial  {1};
+        for (std::size_t k {1}; k <= last && !lifted; ++k) {
+          throw_if_stopped(stop);
+          prefix_coefficients(series, prefix, k);
+          const std::vector<zpoly> delta {solve(d, target[k] - prefix.back()[k], t - 1, stop)};
+          for (std::size_t i {0}; i < r; ++i) {
+            series[i][k] = series[i][k] + delta[i];
+          }
+          prefix_coefficients(series, prefix, k);
+          if (k == trial || k == last) {
+            trial *= 2;
+            for (std::size_t i {0}; i < r; ++i) {
+              u[i] = unshifted(series[i], w, a);
+            }
+            lifted = images[t] == product_of(u);
+          }
+        }
+        if (!lifted) {
           return std::nullopt;
         }
       }
@@ -889,8 +984,8 @@ namespace algebraical {
      *        and the recombination (see the file's description).
      * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The main variable.
      * \param[in] chosen The point, its image factored into at least two. \param[in] leads The factorisation of
-     *            `lc`. \param[in] prime The prime, above twice the coefficients' bound and the image's `lc · disc` in
-     *            absolute value. \param[out] out The factors, appended, their leading coefficients positive.
+     *            `lc`. \param[in] prime The prime, dividing neither the image's leading coefficient nor its
+     *            discriminant (so that the images stay coprime). \param[out] out The factors, appended, their leading coefficients positive.
      * \param[in] stop Polled at each degree and subset.
      */
     constexpr void factor_at(const mpolynomial<integer>&               f,
@@ -947,7 +1042,7 @@ namespace algebraical {
       }
       // First Wang's lifting modulo a prime of 64 bits dividing neither lc nor disc of the image (so that the images
       // stay coprime), certified by the product. Then the proven bound: a factor h of lc(f)·f has
-      // |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure), P above twice that (x² − y^4000: 8000 bits).
+      // |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure), P above twice that (x² − y^4000: about 4000 bits).
       const integer avoid {chosen.image.leading() * chosen.discriminant};
       if (lifted_at(f, v, chosen, leads, prime_above(integer {1} << first_prime_bits, avoid, stop), out, stop)) {
         return;
@@ -1061,16 +1156,31 @@ namespace algebraical {
       return mpolynomial<integer>::from_terms(p.variables(), terms, {}, p.order());
     }
 
-    //! \brief The factors in a canonical order: by total degree, then by text. \param[in,out] factors The factors.
+    //! \brief The factors in a canonical order: by total degree, then by text, each factor's text written once.
+    //! \param[in,out] factors The factors.
     template <class R>
     constexpr void sort_factors(std::vector<mpolynomial_factor<R>>& factors)
     {
-      const auto key = [](const mpolynomial_factor<R>& f) {
-                         return std::pair {f.factor.total_degree(), f.factor.to_string()};
-                       };
-      std::ranges::sort(factors, [&key](const mpolynomial_factor<R>& a, const mpolynomial_factor<R>& b) {
-                          return key(a) < key(b);
+      struct keyed
+      {
+        std::int64_t           degree {};
+        std::string            text;
+        mpolynomial_factor<R>* factor {};
+      };
+      std::vector<keyed> keys;
+      keys.reserve(factors.size());
+      for (mpolynomial_factor<R>& f : factors) {
+        keys.push_back({.degree = f.factor.total_degree(), .text = f.factor.to_string(), .factor = &f});
+      }
+      std::ranges::sort(keys, [](const keyed& a, const keyed& b) {
+                          return std::tie(a.degree, a.text) < std::tie(b.degree, b.text);
                         });
+      std::vector<mpolynomial_factor<R>> sorted;
+      sorted.reserve(factors.size());
+      for (const keyed& k : keys) {
+        sorted.push_back(std::move(*k.factor));
+      }
+      factors = std::move(sorted);
     }
 
     //! \brief How many points are drawn over a prime field before the Kronecker substitution takes over.
@@ -1461,7 +1571,7 @@ namespace algebraical {
 
     /*!
      * \brief The factors over a prime field of a monic polynomial: the variables that divide it; then, in a variable
-     *        in which its derivative does not vanish (that of least leading coefficient), the content (recursively),
+     *        in which its derivative does not vanish (that of least degree, then of least leading coefficient), the content (recursively),
      *        the separable square-free parts by Yun's algorithm in characteristic `p`, and what is left, free of the
      *        derivative in it, recursively; when every derivative vanishes, `f = h^p` and `h` is factored.
      * \param[in] p The polynomial, monic. \param[in] multiplicity The multiplicity of `p` itself.
@@ -1595,7 +1705,7 @@ namespace algebraical {
    *         degree then text; the unit zero and no factor for zero.
    * \throws std::domain_error when the modulus is not prime.
    * \throws std::length_error when the field is too small for any point to serve and the Kronecker substitution's
-   *         degree overflows a word.
+   *         degree passes `2^20`.
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<zmod> factor(const mpolynomial<zmod>& p,

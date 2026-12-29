@@ -9,8 +9,9 @@
  *        a time: the first image gives its monomials, and every later one is a small linear system (transposed
  *        Vandermonde) at powers of one point; the primes then combine by the Chinese remainder theorem, and the
  *        result is kept only if it divides both. Past the primes the heuristic GCD of Char, Geddes and Gonnet, then
- *        the primitive polynomial remainder sequence. Over a prime field of word size the same method with that one
- *        prime, the remainder sequence when it fails four draws; over other moduli the remainder sequence.
+ *        the subresultant remainder sequence. Over a prime field of word size the same method with that one prime,
+ *        the remainder sequence when it fails four draws; over a larger prime the remainder sequence; a composite
+ *        modulus is refused.
  */
 #ifndef ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
 #define ALGEBRAICAL_POLY_MULTIVARIATE_GCD_HPP
@@ -375,10 +376,10 @@ namespace algebraical {
     inline constexpr int point_tries {16};
 
     //! \brief The draws of points \ref algebraical::detail::prime_field_gcd "prime_field_gcd" makes before the
-    //!        primitive remainder sequence.
+    //!        subresultant remainder sequence.
     inline constexpr int field_gcd_tries {4};
 
-    //! \brief The methods the GCD over the integers tries, in turn, before the primitive remainder sequence.
+    //! \brief The methods the GCD over the integers tries, in turn, before the subresultant remainder sequence.
     struct gcd_strategy
     {
       limb      first_prime;    //!< The odd bound below which the modular GCD takes its primes, 0 for none.
@@ -1115,7 +1116,7 @@ namespace algebraical {
 
     /*!
      * \brief The GCD over the integers: of a monomial directly; otherwise by the modular method (\ref modular_path),
-     *        then the heuristic GCD, then the primitive remainder sequence, as `strategy` allows.
+     *        then the heuristic GCD, then the subresultant remainder sequence, as `strategy` allows.
      * \param[in] a,b The polynomials. \param[in] strategy The methods.
      * \return The GCD, its leading coefficient positive; zero for two zeros.
      */
@@ -1368,7 +1369,7 @@ namespace algebraical {
 
     //! \brief The bound of the primes for which \ref prime_field_gcd runs: below `2^62` (the word arithmetic's). A
     //!        small field runs short of points, which Zippel's method finds out (the abscissas and the monomials'
-    //!        values must be distinct, the answer must divide), and the primitive remainder sequence takes over.
+    //!        values must be distinct, the answer must divide), and the subresultant remainder sequence takes over.
     //! \param[in] p The modulus. \return Whether it is in range; its primality is checked apart.
     [[nodiscard]] constexpr bool word_field(const integer& p)
     {
@@ -1509,9 +1510,9 @@ namespace algebraical {
    *        the contents; over a field monic; zero for two zeros. The monomial contents (each variable's least
    *        exponent) come out first, so that the cost follows the spread of the exponents and not their size. Then,
    *        over the integers Zippel's sparse modular method,
-   *        then the heuristic GCD, then the primitive remainder sequence; over the rationals that of the integer
+   *        then the heuristic GCD, then the subresultant remainder sequence; over the rationals that of the integer
    *        multiples; over a prime field below `2^62` Zippel's method with that prime (\ref
-   *        detail::prime_field_gcd), otherwise the primitive remainder sequence.
+   *        detail::prime_field_gcd), otherwise the subresultant remainder sequence.
    * \param[in] a,b The polynomials, of the same ring, variables and order.
    * \param[in] stop A flag that stops the computation, polled at each prime, evaluation point and remainder step;
    *            none by default.

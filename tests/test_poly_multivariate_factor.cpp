@@ -84,6 +84,12 @@ TEST(poly_multivariate_factor_integers)
   EXPECT_EQ(text(pow(x, 4) + pow(y, 4), factor(pow(x, 4) + pow(y, 4))), std::string {"1 * (x1^4 + x2^4)^1"});
   const P e {pow(x, 4) - pow(y, 4)};
   EXPECT_EQ(text(e, factor(e)), std::string {"1 * (x1 + x2)^1 * (x1 - x2)^1 * (x1^2 + x2^2)^1"});
+  // Lifted at y = a ≠ 0, the origin's image x² not square-free: the factors, sparse in y, are dense in y − a, which
+  // the lifting's series in y − a keep at a cost quadratic in the degree (audit A-17).
+  const P sparse {x * x - pow(y, 300)};
+  EXPECT_EQ(text(sparse, factor(sparse)), std::string {"1 * (x1 + x2^150)^1 * (x1 - x2^150)^1"});
+  const P mixed  {(x * x - pow(y, 41) + one) * (x + pow(y, 17) * z)};
+  EXPECT_EQ(text(mixed, factor(mixed)), std::string {"1 * (x1 + x2^17*x3)^1 * (x1^2 - x2^41 + 1)^1"});
   // Three factors in three variables, their leading coefficients not constant.
   const P f {(x * x * y + y * z + one) * (x + y + z) * (x * y - z * z * z + two)};
   EXPECT_EQ(text(f, factor(f)), std::string {"1 * (x1 + x2 + x3)^1 * (x1*x2 - x3^3 + 2)^1 * (x1^2*x2 + x2*x3 + 1)^1"});

@@ -14,9 +14,10 @@ Example::
     mpoly.mul(x_plus_y, x_plus_y)        # {(2, 0): 1, (1, 1): 2, (0, 2): 1}
     mpoly.to_string(mpoly.power(x_plus_y, 7, modulus=7), ["x", "y"], modulus=7)   # 'x^7 + y^7 (mod 7)'
     mpoly.gcd({(2, 0): 1, (0, 2): -1}, mpoly.power(x_plus_y, 2))                    # {(1, 0): 1, (0, 1): 1}
-    mpoly.factor({(2, 0): 2, (0, 2): -2})   # (2, [({(1, 0): 1, (0, 1): -1}, 1), ({(1, 0): 1, (0, 1): 1}, 1)])
+    mpoly.factor({(2, 0): 2, (0, 2): -2})   # (2, [({(1, 0): 1, (0, 1): 1}, 1), ({(1, 0): 1, (0, 1): -1}, 1)])
     mpoly.groebner([{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}], order="lex")
-    # [{(1, 0): 1, (0, 1): -1}, {(0, 2): 1, (0, 0): Fraction(-1, 2)}]: x − y and y² − 1/2
+    # [{(1, 0): Fraction(1, 1), (0, 1): Fraction(-1, 1)}, {(0, 2): Fraction(1, 1), (0, 0): Fraction(-1, 2)}]
+    # x − y and y² − 1/2: over the rationals every coefficient is a Fraction, equal to the int when integral
 """
 
 import operator
@@ -134,6 +135,8 @@ def factor(a: Mapping[tuple[int, ...], Coefficient],
 
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime.
+        OverflowError: over a field too small for any point to serve, Kronecker's substitution would pass degree
+            2^20.
     """
     ring = _Ring((a,), modulus)
     unit, factors = _algebraical.mpoly_factor(ring.kind, ring.modulus, ring.variables, *ring.inputs)
@@ -183,7 +186,9 @@ def reduce(f: Mapping[tuple[int, ...], Coefficient], basis: Sequence[Mapping[tup
     without the GIL and stops at Ctrl-C with ``KeyboardInterrupt``.
 
     Raises:
-        ValueError: as :func:`groebner`.
+        ValueError: the exponent tuples differ in length, an exponent is negative, the order is unknown, or, modulo
+            ``n``, a leading coefficient of ``basis`` is not a unit (a composite ``n`` serves otherwise:
+            ``reduce({(1,): 1}, [{(1,): 1, (0,): 1}], modulus=6)`` is ``{(0,): 5}``).
     """
     ring, code = _field([f, *basis], modulus, order)
     return ring.polynomial(_algebraical.mpoly_reduce(ring.kind, ring.modulus, ring.variables, code, ring.inputs[0],

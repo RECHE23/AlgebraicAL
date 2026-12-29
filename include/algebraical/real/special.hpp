@@ -857,6 +857,9 @@ namespace algebraical::real {
              !(mul(x, x, 2 * x.mantissa().bit_length()) < exactly(integer {static_cast<std::uint64_t>(precision) + 3}));
     }
 
+    //! \brief Whether `x` is a power of two, so that `1/x` is exact, below `2^(−p − 4)`, where `Γ(x)` and `ψ(x)`
+    //! differ from `±1/x` by less than a quarter of its last place. \param[in] x The argument, finite and nonzero.
+    //! \param[in] precision The result's precision. \return Whether.
     [[nodiscard]] constexpr bool reciprocal_settled(const bigfloat& x,
                                                     std::size_t     precision)
     {
