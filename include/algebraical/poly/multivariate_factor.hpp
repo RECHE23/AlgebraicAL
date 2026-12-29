@@ -457,12 +457,14 @@ namespace algebraical {
       return out;
     }
 
-    //! \brief The product of polynomials. \param[in] factors Them, at least one. \return It.
-    [[nodiscard]] constexpr zpoly product_of(std::span<const zpoly> factors)
+    //! \brief The product of polynomials. \param[in] factors Them, at least one. \param[in] stop Polled at each term.
+    //! \return It.
+    [[nodiscard]] constexpr zpoly product_of(std::span<const zpoly> factors,
+                                             stop_flag              stop)
     {
       zpoly out {factors.front()};
       for (std::size_t i {1}; i < factors.size(); ++i) {
-        out = out * factors[i];
+        out = product(out, factors[i], stop);
       }
       return out;
     }
@@ -570,17 +572,19 @@ namespace algebraical {
     /*!
      * \brief The coefficients in `x_w` of `p(x_w + a)`, by Horner's rule.
      * \param[in] p The polynomial, nonzero. \param[in] w The variable. \param[in] a The shift.
-     * \return Them, free of `x_w`, by degree.
+     * \param[in] stop Polled at each step. \return Them, free of `x_w`, by degree.
      */
     [[nodiscard]] constexpr std::vector<zpoly> shifted(const zpoly& p,
                                                        std::size_t  w,
-                                                       const zmod&  a)
+                                                       const zmod&  a,
+                                                       stop_flag    stop)
     {
       const std::vector<zpoly> c    {p.coefficients_in(w)};
       const zpoly              step {zpoly::variable(w, p.variables(), p.context(), p.order()) +
                                      zpoly::constant(a, p.variables(), p.order())};
       zpoly                    out  {p.variables(), p.context(), p.order()};
       for (std::size_t j {c.size()}; j > 0; --j) {
+        throw_if_stopped(stop);
         out = (out * step) + c[j - 1];
       }
       return out.coefficients_in(w);
@@ -589,17 +593,19 @@ namespace algebraical {
     /*!
      * \brief `Σ c_k (x_w − a)^k`, by Horner's rule.
      * \param[in] c The coefficients, free of `x_w`, at least one. \param[in] w The variable. \param[in] a The shift.
-     * \return It.
+     * \param[in] stop Polled at each step. \return It.
      */
     [[nodiscard]] constexpr zpoly unshifted(const std::vector<zpoly>& c,
                                             std::size_t               w,
-                                            const zmod&               a)
+                                            const zmod&               a,
+                                            stop_flag                 stop)
     {
       const zpoly& first {c.front()};
       const zpoly  step  {zpoly::variable(w, first.variables(), first.context(), first.order()) -
                           zpoly::constant(a, first.variables(), first.order())};
       zpoly        out   {first.variables(), first.context(), first.order()};
       for (std::size_t j {c.size()}; j > 0; --j) {
+        throw_if_stopped(stop);
         out = (out * step) + c[j - 1];
       }
       return out;
@@ -730,13 +736,13 @@ namespace algebraical {
         // (audit A-17). The factors are tried at k = 1, 2, 4, … and at the end.
         const zmod&                     a      {d.point[w]};
         const zpoly                     zero   {n, f.context(), f.order()};
-        std::vector<zpoly>              target {shifted(images[t], w, a)};
+        std::vector<zpoly>              target {shifted(images[t], w, a, stop)};
         target.resize(std::max(target.size(), std::size_t {2}), zero); // at least one step
         const std::size_t               last   {target.size() - 1};
         std::vector<std::vector<zpoly>> series;
         std::vector<std::vector<zpoly>> prefix(r, std::vector<zpoly>(last + 1, zero));
         for (std::size_t i {0}; i < r; ++i) {
-          series.push_back(shifted(u[i], w, a));
+          series.push_back(shifted(u[i], w, a, stop));
           series.back().resize(std::max(series.back().size(), last + 1), zero);
         }
         prefix_coefficients(series, prefix, 0);
@@ -753,9 +759,9 @@ namespace algebraical {
           if (k == trial || k == last) {
             trial *= 2;
             for (std::size_t i {0}; i < r; ++i) {
-              u[i] = unshifted(series[i], w, a);
+              u[i] = unshifted(series[i], w, a, stop);
             }
-            lifted = images[t] == product_of(u);
+            lifted = images[t] == product_of(u, stop);
           }
         }
         if (!lifted) {
