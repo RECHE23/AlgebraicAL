@@ -252,7 +252,12 @@ namespace algebraical {
           if (half > 0 || (half == 0 && parts.quotient.is_odd())) {
             ++parts.quotient;
           }
-          out = parts.quotient.to_double() * power_of_two(unit);
+          // Below 2^-1022 the unit is itself subnormal, read as 0 under a denormals-are-zero mode: by two normal powers.
+          constexpr std::int64_t least_normal {-1022};
+          constexpr std::int64_t lift         {64};
+          const double           significand  {parts.quotient.to_double()};
+          out = unit < least_normal ? (significand * power_of_two(unit + lift)) * power_of_two(-lift)
+                                    : significand * power_of_two(unit);
         }
       }
       return numerator_.is_negative() ? -out : out;

@@ -149,11 +149,14 @@ coverage: coverage-build
 # The tests' static_asserts are the compile-time half of the suite: each test file compiled (not linked) by both
 # compilers at -O0, with the default constant-evaluation limits, so that a computation that only fits the limits of one
 # compiler, or only under optimisation, fails here. `make test` builds them too, with one compiler.
+# On macOS Clang compiles against libc++, whose containers take more steps: twice its default there (CMakeLists.txt).
 CONSTEXPR_CXX ?= clang++ g++-14
+CONSTEXPR_CLANG_FLAGS := $(if $(filter Darwin,$(shell uname -s)),-fconstexpr-steps=2097152)
 constexpr-check:
 	@status=0; for c in $(CONSTEXPR_CXX); do \
+	   case $$c in *clang*) limits="$(CONSTEXPR_CLANG_FLAGS)";; *) limits="";; esac; \
 	   for f in $(wildcard tests/$(TESTS)); do \
-	     $$c $(CXXSTD) -O0 $(WARNINGS) -fsyntax-only $(INCLUDES) -I$(SCIFORGE_INCLUDE) $$f \
+	     $$c $(CXXSTD) -O0 $$limits $(WARNINGS) -fsyntax-only $(INCLUDES) -I$(SCIFORGE_INCLUDE) $$f \
 	       || { echo "constexpr-check: $$f fails under $$c"; status=1; }; \
 	   done; \
 	 done; \
@@ -196,7 +199,7 @@ lint-gate:
 misra:
 	@[ -f $(SCIFORGE_LINT)/misra.mk ] || { echo "misra: SciForge's lint is not at $(SCIFORGE_LINT) (set SCIFORGE_LINT)"; exit 1; }
 	@mkdir -p $(BUILD)
-	@printf '%s\n' '#include <algebraical/algebraical.hpp>' \
+	@printf '%s\n' '#include <algebraical/algebraical.hpp>' '#include <algebraical/real/interval.hpp>' \
 	  'int main() { try { const algebraical::integer f {algebraical::factorial(25)}; return f.is_even() ? 0 : 1; } catch (...) { return 2; } }' \
 	  > $(BUILD)/misra_tu.cpp
 	@$(MISRA_TIDY_CHECK)
