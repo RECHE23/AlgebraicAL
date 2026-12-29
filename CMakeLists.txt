@@ -110,7 +110,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # The warnings every executable of this tree is built with, as errors. -Wshadow, -Wconversion and -Wsign-conversion
 # are MSVC /W4's C4456-C4459, C4244 and C4245/C4389, which a POSIX-only gate would otherwise first see in CI.
 # MSVC's constant evaluator stops after 100 000 steps by default where GCC allows 2^25 operations: the compile-time
-# computations in the tests are sized for GCC's and Clang's defaults, so MSVC is given GCC's.
+# computations in the tests are sized for GCC's and Clang's defaults over libstdc++, so MSVC is given GCC's. Clang's
+# 2^20 steps are a tenth short over macOS's libc++, whose containers take more of them: Clang is given GCC's there.
 function(algebraical_strict_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /WX /Zc:__cplusplus /EHsc /utf-8 /permissive- /bigobj
@@ -118,6 +119,9 @@ function(algebraical_strict_warnings target)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror)
+        if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            target_compile_options(${target} PRIVATE -fconstexpr-steps=33554432)
+        endif()
     endif()
     set_target_properties(${target} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 endfunction()

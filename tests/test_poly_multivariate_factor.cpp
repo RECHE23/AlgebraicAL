@@ -5,6 +5,7 @@
 // Wang's lifting fails and the series' recombination finds the factors) and through a prime too small (whose factors
 // do not multiply back); the stop flag. Over prime fields: characteristic p (p-th powers, parts merged), Kronecker's
 // substitution when no point serves, the recombination forced through a point.
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -399,6 +400,25 @@ TEST(poly_multivariate_factor_prime_fields)
                                          {.exponents = {0, 1024}, .coefficient = zmod {integer {1}, m}}},
                                        m)};
     EXPECT(!mf::kronecker_weights(past).has_value());
+  }
+  {
+    // Kronecker's substitution makes t a factor 13 times over: each power of it is tried once, not once per subset.
+    const auto [a, b, c, one] {three(2)};
+    const std::vector<Z>                  want {a, a * b * c + a + one, a * c * c + b * b, a * b * c * c + a * b + c};
+    const mpolynomial_factorization<zmod> got  {factor(want[0] * want[1] * want[2] * want[3])};
+    EXPECT_EQ(got.factors.size(), want.size());
+    for (const Z& g : want) {
+      EXPECT(std::ranges::any_of(got.factors, [&](const algebraical::mpolynomial_factor<zmod>& h) { return h.factor == g && h.multiplicity == 1; }));
+    }
+    // The ways to take 3 from groups of 3, 1 and 2 equal factors, each once.
+    const sizes              limits {3, 1, 2};
+    sizes                    counts {mf::first_counts(limits, 3)};
+    std::vector<sizes>       seen   {counts};
+    while (mf::next_counts(counts, limits)) {
+      seen.push_back(counts);
+    }
+    EXPECT(seen == (std::vector<sizes> {{3, 0, 0}, {2, 1, 0}, {2, 0, 1}, {1, 1, 1}, {1, 0, 2}, {0, 1, 2}}));
+    EXPECT(counts == (sizes {0, 1, 2}));
   }
   {
     // A composite modulus, zero, the stop flag.

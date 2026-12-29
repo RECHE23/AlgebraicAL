@@ -30,7 +30,7 @@ dimension, Clang and GCC, sanitizers, MISRA-oriented analysis, comparative fuzzi
 | `field` | Z/nZ and GF(p) (`zmod`), GF(p) and GF(pᵏ) fixed at compile time (`gf<P>`, `gfq<P, K>`) or chosen at run time (`fq`), square roots for any modulus, the `ring` and `field` concepts | done |
 | `poly` | dense and sparse polynomials, GCD, factorisation, resultants, roots, Gröbner bases | dense univariate arithmetic, GCDs, resultants, factorisation over GF(p), Z and Q, roots, real roots isolated and enclosed in balls, real and complex algebraic numbers, complex roots, sparse polynomials in several variables with exact division, GCDs (Zippel), factorisation over Z, Q and GF(p) (Wang) and Gröbner bases (F4, FGLM, multimodular over Q) in |
 | `matrix` | exact linear algebra, Hermite and Smith forms, LLL | dense matrices over Z, Q and GF(p), determinants (Bareiss, multimodular), rank, echelon forms, kernels, inverses, systems, characteristic polynomials, Hermite and Smith forms, LLL in |
-| `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `ln \|Γ\|`, ψ, `erf`, `erfc`, midpoint-radius balls; done |
+| `real` | correctly rounded multiprecision floats, elementary and special functions, balls | `bigfloat` (the four operations, the square root, conversions), π, ln 2, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, Γ, `ln \|Γ\|`, ψ, `erf`, `erfc`, midpoint-radius balls, intervals of two doubles; done |
 
 ## Quick start
 
@@ -293,6 +293,17 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
   holds the image of every point of their operands' balls (the midpoint's rounding error plus the radii propagated
   by a bound of the derivative), so an error bound travels with a computation; a ball that meets a pole or leaves a
   domain gives an indeterminate one. `contains` and `overlaps` are decided exactly.
+- **Intervals** (`real/interval.hpp`, included on its own): `interval`, two `double`s `[lower, upper]`, a fast
+  enclosure for bounds within the `double` range: `+ − × ÷`, `sqrt` (a lower bound left slightly negative taken as
+  0), `square`, `abs` and `hull`, each bound moved one ulp outward after the hardware's operation, so that the result
+  holds in every rounding mode; a divisor holding 0 gives the whole line, an overflow an infinite bound, and no bound
+  is ever NaN or subnormal, which keeps them right when a library built with `-ffast-math` flushes subnormals to zero
+  (`subnormals_flushed()` tells). Conversions from `double` (exact), `rational` and `ball`, and to `ball`; the
+  operations `constexpr`. The header refuses `-ffast-math`, `/fp:fast` and the x87's wider evaluation; GCC's
+  `-funsafe-math-optimizations` and `-freciprocal-math`, which no macro reveals, are not supported. Per operation (GCC
+  15 -O2, x86-64): 4.0 ns for a sum, 14 ns for a product, 25 ns for a quotient and 40 ns for a square root, against
+  0.25, 0.74, 1.9 and 4.4 µs for balls of 128 bits (`make bench`, `bench_real`). Where cancellation widens the
+  bounds too far, the caller turns to a ball: an interval is never wrong, only wide.
 
 ```cpp
 using algebraical::real::bigfloat;
@@ -306,6 +317,10 @@ static_assert(algebraical::real::pi() == bigfloat {3.141592653589793});
 using algebraical::real::ball;
 constexpr ball third {algebraical::rational(1, 3), 64};
 static_assert((third + third + third).contains(bigfloat {algebraical::integer {1}}));
+
+using algebraical::real::interval;               // #include <algebraical/real/interval.hpp>
+static_assert(sqrt(interval {2.0}).contains(1.4142135623730951) && sqrt(interval {2.0}).width() < 1e-15);
+static_assert((interval {1.0} / interval {-1.0, 1.0}).is_entire());
 ```
 
 ## Using it

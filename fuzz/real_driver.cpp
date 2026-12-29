@@ -16,6 +16,9 @@
 //   ball F P m r [n s]                                        F (add, sub, mul, div, sqrt, exp, …, atanh) of the
 //                                                             balls [m ± r] and [n ± s]: `mid rad`, or
 //                                                             `indeterminate`
+//   interval F a b [c d]                                      F (add, sub, mul, div, sqrt, square, abs) of the
+//                                                             intervals [a, b] and [c, d], doubles as 16 hex digits
+//                                                             of their bits: `lower upper` likewise
 //   pi P R | ln2 P R                                          the constants, correctly rounded
 //   rat P R n d                                               the rational n/d (integers, d positive)
 //   dec P R text                                              decimal text read
@@ -27,12 +30,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <algebraical/real/interval.hpp>
 #include <algebraical/real/real.hpp>
 #include <algebraical/real/special.hpp>
 
@@ -283,6 +288,43 @@ namespace {
         return "indeterminate";
       }
       return text_of(out.midpoint()) + " " + text_of(out.radius());
+    }
+    if (op == "interval") { // interval F a b [c d]: the bounds' bits
+      using algebraical::real::interval;
+      const std::string& fn {f.at(1)};
+      const auto         bits_of {[](const std::string& hex) { return std::bit_cast<double>(std::stoull(hex, nullptr, 16)); }};
+      const auto         hex_of {[](double x) {
+                                   std::ostringstream out;
+                                   out << std::hex << std::setw(16) << std::setfill('0') << std::bit_cast<std::uint64_t>(x);
+                                   return out.str();
+                                 }};
+      const interval     x   {bits_of(f.at(2)), bits_of(f.at(3))};
+      interval           out {};
+      if (fn == "sqrt") {
+        out = sqrt(x);
+      }
+      else if (fn == "square") {
+        out = square(x);
+      }
+      else if (fn == "abs") {
+        out = abs(x);
+      }
+      else {
+        const interval y {bits_of(f.at(4)), bits_of(f.at(5))};
+        if (fn == "add") {
+          out = x + y;
+        }
+        else if (fn == "sub") {
+          out = x - y;
+        }
+        else if (fn == "mul") {
+          out = x * y;
+        }
+        else {
+          out = x / y;
+        }
+      }
+      return hex_of(out.lower()) + " " + hex_of(out.upper());
     }
     if (op == "pi" || op == "ln2") {
       const std::size_t   p {std::stoul(f.at(1))};
