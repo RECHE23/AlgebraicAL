@@ -44,6 +44,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - **The multimodular Gröbner basis over Q confirms a candidate at the next prime** (A-38): after a reconstruction
   that succeeded it waited, like after one that failed, for an eighth more primes before the repeat that confirms it,
   so that it used up to about a quarter more primes than needed. A basis of 42 primes took 49; it takes 43.
+- **`mpoly.power` computes small powers on the calling thread** (A-35): every power of two terms or more past the
+  square ran on a thread of its own, so that Ctrl-C could stop it, and the thread cost some 40 µs, most of `(x + y)³`.
+  The thread now waits for a power whose last squaring may pass 4096 products, the result holding at most
+  `C(t − 1 + e, t − 1)` terms, or for a coefficient past 256 bits. `(x + y)³` takes 8 µs, 51 µs in 2026.12.23;
+  `(x + y)^63`, the largest power of two terms on the calling thread, 0.11 ms.
 
 ## 2026.12.23 — 2026-12-29
 

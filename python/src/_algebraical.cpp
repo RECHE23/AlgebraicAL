@@ -14,6 +14,7 @@
 #include <sciforge/binding/gil.hpp>
 #include <sciforge/binding/module.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <compare>
@@ -1935,6 +1936,44 @@ namespace {
                       });
   }
 
+  // Whether `x^e` may outlast a keystroke, and so earns a thread of its own: a thread costs some 40 µs, the whole of
+  // `(x + y)^3`. The result holds at most C(t − 1 + e, t − 1) terms of `x`'s t, and its last squaring multiplies half
+  // the exponent's power by itself, at most that many squared products; past 4096 of them, or a coefficient past
+  // 256 bits, it may be long.
+  template <class R>
+  bool power_may_be_slow(const algebraical::mpolynomial<R>& x,
+                         std::uint64_t                      e)
+  {
+    constexpr double      products {4096};
+    constexpr std::size_t bits     {256};
+    const std::size_t     t        {x.term_count()};
+    if (t < 2 || e < 3) {
+      return false;
+    }
+    const double  terms {static_cast<double>(t)};
+    const double  power {static_cast<double>(e)};
+    const double  k     {std::min(terms - 1, power)}; // C(t − 1 + e, k), k the lesser of t − 1 and e
+    const double  n     {(terms - 1) + power};
+    double        bound {1};
+    for (double i {1}; i <= k && bound * bound <= products; ++i) {
+      bound = bound * (n - k + i) / i;
+    }
+    bool wide {false};
+    for (std::size_t j {0}; j < t && !wide; ++j) {
+      const R& c {x.coefficient(j)};
+      if constexpr (std::same_as<R, algebraical::zmod>) {
+        wide = c.modulus().bit_length() > bits;
+      }
+      else if constexpr (std::same_as<R, rational>) {
+        wide = c.numerator().bit_length() + c.denominator().bit_length() > bits;
+      }
+      else {
+        wide = c.bit_length() > bits;
+      }
+    }
+    return wide || bound * bound > products;
+  }
+
   PyObject* mpoly_pow(int            ring,
                       const integer& modulus,
                       std::size_t    variables,
@@ -1944,7 +1983,7 @@ namespace {
     return translated([&] {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
-                                         return terms_of_mpoly<Ring>(interruptible(x.term_count() > 1 && e > 2, [&](algebraical::stop_flag stop) {
+                                         return terms_of_mpoly<Ring>(interruptible(power_may_be_slow(x, e), [&](algebraical::stop_flag stop) {
                                                                                      return pow(x, e, stop);
                                                                                    }));
                                        });
