@@ -7,6 +7,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Added
+
+- **`real::interval`, an enclosure of two `double`s** (`real/interval.hpp`), for error bounds that fit the `double`
+  range, 55 to 110 times cheaper than a ball of 128 bits: `+ − × ÷` (4.0, 14, 25 ns), `sqrt` (40 ns), `square`, `abs`,
+  `hull`; each bound moved one ulp outward, right in every rounding mode; the whole line for a divisor holding 0;
+  never a NaN nor a subnormal bound, so that the flush-to-zero modes a library built with `-ffast-math` may set leave
+  it right (`subnormals_flushed()` tells); exact from `double`, outward from `rational` and `ball`, to `ball`;
+  `constexpr`. The header refuses to compile under `-ffast-math`, `/fp:fast` or the x87's wider evaluation. Checked
+  against exact rationals by `fuzz/real.py` (300 000 interval cases, a third of them at the ends of the `double`
+  range), and with the processor's flush-to-zero and denormals-are-zero modes set in a test.
+
 ### Fixed
 
 - **`ComplexAlgebraic` writes and converts itself without resultants** (audit A-14): `str`, `repr` and `complex()`

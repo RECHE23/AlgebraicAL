@@ -196,7 +196,7 @@ lint-gate:
 misra:
 	@[ -f $(SCIFORGE_LINT)/misra.mk ] || { echo "misra: SciForge's lint is not at $(SCIFORGE_LINT) (set SCIFORGE_LINT)"; exit 1; }
 	@mkdir -p $(BUILD)
-	@printf '%s\n' '#include <algebraical/algebraical.hpp>' \
+	@printf '%s\n' '#include <algebraical/algebraical.hpp>' '#include <algebraical/real/interval.hpp>' \
 	  'int main() { try { const algebraical::integer f {algebraical::factorial(25)}; return f.is_even() ? 0 : 1; } catch (...) { return 2; } }' \
 	  > $(BUILD)/misra_tu.cpp
 	@$(MISRA_TIDY_CHECK)
