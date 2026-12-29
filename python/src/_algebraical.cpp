@@ -154,6 +154,19 @@ namespace {
   // MemoryError, anything else algebraical.error.
   // ------------------------------------------------------------------------------------------------------------------
 
+  // Sets the Python error `type(message)`, the C++ message decoded as UTF-8 with a stray byte written `\xNN` rather
+  // than refused, so that the error raised is never a UnicodeDecodeError (LogicAL's binding does the same).
+  void set_error(PyObject*   type,
+                 const char* message) noexcept
+  {
+    PyObject* text {PyUnicode_DecodeUTF8(message, static_cast<Py_ssize_t>(std::char_traits<char>::length(message)),
+                                         "backslashreplace")};
+    if (text != nullptr) {
+      PyErr_SetObject(type, text);
+      Py_DECREF(text);
+    }
+  }
+
   void set_python_error()
   {
     try {
@@ -163,31 +176,31 @@ namespace {
       // The Python error stands.
     }
     catch (const sb::cast_error& refused) {
-      PyErr_SetString(PyExc_TypeError, refused.what());
+      set_error(PyExc_TypeError, refused.what());
     }
     catch (const std::bad_alloc&) {
       PyErr_NoMemory();
     }
     catch (const algebraical::division_by_zero& refused) { // before its base, std::domain_error
-      PyErr_SetString(PyExc_ZeroDivisionError, refused.what());
+      set_error(PyExc_ZeroDivisionError, refused.what());
     }
     catch (const std::domain_error& refused) {
-      PyErr_SetString(PyExc_ValueError, refused.what());
+      set_error(PyExc_ValueError, refused.what());
     }
     catch (const std::invalid_argument& refused) {
-      PyErr_SetString(PyExc_ValueError, refused.what());
+      set_error(PyExc_ValueError, refused.what());
     }
     catch (const std::length_error& refused) {
-      PyErr_SetString(PyExc_OverflowError, refused.what());
+      set_error(PyExc_OverflowError, refused.what());
     }
     catch (const std::out_of_range& refused) {
-      PyErr_SetString(PyExc_OverflowError, refused.what());
+      set_error(PyExc_OverflowError, refused.what());
     }
     catch (const std::range_error& refused) {    // a bigfloat's exponent past ±2^61
-      PyErr_SetString(PyExc_OverflowError, refused.what());
+      set_error(PyExc_OverflowError, refused.what());
     }
     catch (const std::overflow_error& refused) { // a polynomial's exponent past 2^63 − 1
-      PyErr_SetString(PyExc_OverflowError, refused.what());
+      set_error(PyExc_OverflowError, refused.what());
     }
     catch (...) {
       sb::set_cpp_error(sciforge_module_error());
