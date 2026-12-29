@@ -42,7 +42,7 @@ export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
         headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
-        check-pins version-check release-bump actionlint clean always
+        check-pins check-layers version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
 
@@ -71,6 +71,7 @@ help:
 	@echo "  make bench           The C++ benchmarks (benchmarks/bench_*.cpp), informational"
 	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
+	@echo "  make check-layers    Headers include only their layer or lower ones, without a cycle"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit    Before each commit: format, headers, doc, coverage at 100 %"
 	@echo "  make check-push      Before each push: the above, both compilers, sanitizers, lint, MISRA, fuzz"
@@ -318,6 +319,11 @@ check-pins:
 	@if test -x $(SCIFORGE_TOOLS)/check-pins.sh; then $(SCIFORGE_TOOLS)/check-pins.sh .; \
 	 else echo "check-pins: WARN — $(SCIFORGE_TOOLS)/check-pins.sh absent, skipped"; fi
 
+# The layering of include/algebraical/: each header includes only its own layer or lower ones, and the include graph
+# has no cycle, header by header (tools/check_layers.py).
+check-layers:
+	python3 tools/check_layers.py
+
 # pyproject.toml is the single source of the version: `make release` bumps it and __init__.py, CMakeLists.txt and
 # setup.py derive it. Asserts the two literals agree and that CMake still derives (a literal there would go stale).
 version-check:
@@ -342,7 +348,7 @@ clean:
 
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
-QUALITY_COMMIT   := format-check version-check headers-alone doc coverage-gate
+QUALITY_COMMIT   := format-check check-layers version-check headers-alone doc coverage-gate
 QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk

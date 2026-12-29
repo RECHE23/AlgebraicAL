@@ -26,6 +26,15 @@ jobs:
           fetch-depth: 0
       - run: sh tools/check_commits.sh
 
+  # The layering of the headers: each includes only its own layer or lower ones, and their include graph has no cycle
+  # (tools/check_layers.py, which orders matrix and poly header by header).
+  layers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tools/check_layers.py
+
   # Format (Uncrustify) and MISRA (clang-tidy) through SciForge's reusable lint spine, against its shared lint/.
   # AlgebraicAL is a leaf: no dependency siblings.
   lint:
