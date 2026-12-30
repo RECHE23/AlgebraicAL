@@ -53,6 +53,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
+- **The GCD of two polynomials in one variable modulo a word prime answers at once**: Euclid's algorithm modulo the
+  prime is the GCD there, but the result was still checked by dividing both operands, and the polynomial of higher
+  degree was written with a word per degree. The check is gone, and a polynomial of few terms is first reduced
+  modulo the other term by term, by repeated squaring. `mpoly.gcd` of `x^3000000 - 1` and `x - 1` modulo 65537
+  took 2.95 s, 0.14 s now; at `x^1000000000 - 1` it needed 8 GB, now nothing. On 80 random products in two to four
+  variables, over Z and modulo 2, 7 and 101, the factors and the GCDs are those of before, in the same time.
 - **`ComplexAlgebraic` writes thousands of digits in milliseconds** (A-43): `str`, `to_string` and `complex()`
   narrowed the number's ball by isolating every root again at each doubling of the bits, for each part, which cost
   the square of the digits (a root of `x³ + x + 3` to 6000 digits: 1.9 s, 0.04 s in 2026.12.22). A number not real
