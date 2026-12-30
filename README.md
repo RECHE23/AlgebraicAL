@@ -400,9 +400,11 @@ target_link_libraries(your_target PRIVATE algebraical::algebraical) # C++20
 
 ## Development
 
-The library needs only a C++20 compiler (GCC 12, Clang 15 or MSVC 19.30 and later). The tests, benchmarks and lint
-tooling need [SciForge](https://github.com/RECHE23/sciforge) checked out as a sibling (`../sciforge`). `make help`
-lists the targets; `make check-commit` and `make check-push` run the verification tiers. See
+The library needs only a C++20 compiler; CI builds and tests it with GCC 14, Clang 18 and 21, and the MSVC of Visual
+Studio 2022. `<algebraical/version.hpp>` refuses an older standard and gives the version as macros
+(`ALGEBRAICAL_VERSION_STRING`, `ALGEBRAICAL_VERSION_NUMBER`…). The tests, benchmarks and lint tooling need
+[SciForge](https://github.com/RECHE23/sciforge) checked out as a sibling (`../sciforge`). `make help` lists the
+targets; `make check-commit` and `make check-push` run the verification tiers. See
 [CONTRIBUTING.md](https://github.com/RECHE23/AlgebraicAL/blob/main/CONTRIBUTING.md).
 
 ## License

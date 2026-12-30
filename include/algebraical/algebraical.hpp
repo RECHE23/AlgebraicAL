@@ -5,6 +5,8 @@
 #ifndef ALGEBRAICAL_ALGEBRAICAL_HPP
 #define ALGEBRAICAL_ALGEBRAICAL_HPP
 
+#include "version.hpp"
+
 #include "core/core.hpp"
 #include "field/field.hpp"
 #include "integer/integer.hpp"

@@ -41,8 +41,8 @@ FORMAT_FILES = $(shell find include tests fuzz benchmarks python/src cmake/smoke
 export ASAN_OPTIONS ?= verify_asan_link_order=0
 
 .PHONY: help all build test typecheck test-gcc test-small-stack sanitize coverage coverage-build lint lint-gate misra format format-check doc doc-check \
-        headers-alone constexpr-check python python-test fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
-        check-pins version-check release-bump actionlint clean always
+        headers-alone constexpr-check python python-test stubtest fuzz fuzz-build fuzz-long bench bench-build compete compete-build \
+        check-pins check-layers version-check release-bump actionlint clean always
 
 .DEFAULT_GOAL := help
 
@@ -65,12 +65,14 @@ help:
 	@echo "  make format-check    Uncrustify, dry run, non-zero on a difference"
 	@echo "  make doc             API reference (Doxygen, every warning fatal)"
 	@echo "  make typecheck       The Python package under mypy --strict"
+	@echo "  make stubtest       The annotations against the built extension (mypy.stubtest)"
 	@echo "  make doc-check       The same under CI's Doxygen 1.9.8 (Docker)"
 	@echo "  make fuzz            Every fuzz/<layer>.py against its driver, briefly (ITERATIONS=, SEED=)"
 	@echo "  make fuzz-long       The same, long, from a fresh seed (ITERATIONS=, SEED=)"
 	@echo "  make bench           The C++ benchmarks (benchmarks/bench_*.cpp), informational"
 	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
+	@echo "  make check-layers    Headers include only their layer or lower ones, without a cycle"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit    Before each commit: format, headers, doc, coverage at 100 %"
 	@echo "  make check-push      Before each push: the above, both compilers, sanitizers, lint, MISRA, fuzz"
@@ -247,6 +249,11 @@ python:
 python-test: python
 	$(PYRUN) -m unittest discover -s python/tests
 
+# The package's annotations against what it holds at run time (mypy.stubtest, on the extension built in place); the
+# exceptions, each with its reason, are in python/stubtest_allowlist.txt.
+stubtest: python
+	$(PYRUN) -m mypy.stubtest algebraical --allowlist python/stubtest_allowlist.txt
+
 # The package's annotations under mypy --strict, the stub of the extension included (the extension need not be built).
 typecheck:
 	$(PYRUN) -m mypy --strict python/algebraical
@@ -321,6 +328,13 @@ check-pins:
 	@if test -x $(SCIFORGE_TOOLS)/check-pins.sh; then $(SCIFORGE_TOOLS)/check-pins.sh .; \
 	 else echo "check-pins: WARN — $(SCIFORGE_TOOLS)/check-pins.sh absent, skipped"; fi
 
+# The layering of include/algebraical/: each header includes only its own layer or lower ones, and the include graph
+# has no cycle, header by header (tools/check_layers.py).
+check-layers:
+	python3 tools/check_layers.py
+
+VERSION_HEADER := include/algebraical/version.hpp
+
 # pyproject.toml is the single source of the version: `make release` bumps it and __init__.py, CMakeLists.txt and
 # setup.py derive it. Asserts the two literals agree and that CMake still derives (a literal there would go stale).
 version-check:
@@ -331,13 +345,22 @@ version-check:
 	 if [ "$$py" != "$$ini" ]; then echo "version-check: DRIFT pyproject=$$py vs __init__=$$ini"; exit 1; fi; \
 	 if [ -n "$$lit" ]; then echo "version-check: CMakeLists.txt hardcodes VERSION $$lit (must derive from pyproject.toml = $$py)"; exit 1; fi; \
 	 if ! grep -q 'file(READ.*pyproject\.toml' CMakeLists.txt; then echo "version-check: CMakeLists.txt must derive its version from pyproject.toml"; exit 1; fi; \
-	 echo "version-check: $$py (pyproject = __init__ = CMake-derived)"
+	 hpp=$$(sed -nE 's/^#define ALGEBRAICAL_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)$$/\2/p' $(VERSION_HEADER) | paste -sd. -); \
+	 str=$$(sed -nE 's/^#define ALGEBRAICAL_VERSION_STRING "([0-9.]*)"$$/\1/p' $(VERSION_HEADER)); \
+	 if [ "$$py" != "$$hpp" ] || [ "$$py" != "$$str" ]; then echo "version-check: DRIFT pyproject=$$py vs version.hpp=$$hpp \"$$str\""; exit 1; fi; \
+	 echo "version-check: $$py (pyproject = __init__ = version.hpp = CMake-derived)"
 
 # The version `make release` (SciForge's make/release.mk, below) writes.
 release-bump:
 	@test -n "$(VERSION)" || { echo "release-bump: VERSION= is required"; exit 1; }
 	@sed -i.bak -E "s/^version = \".*\"/version = \"$(VERSION)\"/" pyproject.toml && rm -f pyproject.toml.bak
 	@sed -i.bak -E "s/^__version__ = \".*\"/__version__ = \"$(VERSION)\"/" python/algebraical/__init__.py && rm -f python/algebraical/__init__.py.bak
+	@v="$(VERSION)"; major=$${v%%.*}; rest=$${v#*.}; minor=$${rest%%.*}; patch=$${rest#*.}; \
+	 sed -E -e "s/^(#define ALGEBRAICAL_VERSION_MAJOR) [0-9]+$$/\1 $$major/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_MINOR) [0-9]+$$/\1 $$minor/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_PATCH) [0-9]+$$/\1 $$patch/" \
+	   -e "s/^(#define ALGEBRAICAL_VERSION_STRING) \"[0-9.]*\"$$/\1 \"$$v\"/" $(VERSION_HEADER) > $(VERSION_HEADER).tmp \
+	 && mv $(VERSION_HEADER).tmp $(VERSION_HEADER)
 
 clean:
 	rm -rf $(BUILD) dist ./*.egg-info python/*.egg-info python/algebraical/*.so python/algebraical/*.pyd
@@ -345,14 +368,14 @@ clean:
 
 # The verification tiers every SciForge project shares (the sibling checkout's make/quality.mk). Optional, so that a
 # checkout without the sibling still runs every other target. Cheapest first, so that a slip fails in seconds.
-QUALITY_COMMIT   := format-check version-check headers-alone doc coverage-gate
-QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test fuzz
+QUALITY_COMMIT   := format-check check-layers version-check headers-alone doc coverage-gate
+QUALITY_PUSH     := actionlint check-pins doc-check misra lint-gate constexpr-check test test-gcc test-small-stack sanitize python-test stubtest fuzz
 QUALITY_RELEASE  := fuzz-long
 -include $(SCIFORGE_MAKE)/quality.mk
 
 # The calendar release every SciForge project cuts (the sibling checkout's make/release.mk): CHANGELOG.md's
 # Unreleased section becomes the release's, CI green on the commit tagged.
-RELEASE_FILES      := pyproject.toml python/algebraical/__init__.py
+RELEASE_FILES      := pyproject.toml python/algebraical/__init__.py include/algebraical/version.hpp
 RELEASE_CI         := ci.yml
 # ci.yml's paths-ignore: a HEAD changed in those paths alone is judged by ci.yml's run before it.
 RELEASE_CI_IGNORED := *.md docs/*

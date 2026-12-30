@@ -38,6 +38,8 @@ import subprocess
 import sys
 from fractions import Fraction
 
+from oracles import missing
+
 try:
     import sympy
     from sympy import GF, QQ, ZZ
@@ -536,8 +538,7 @@ def main():
     parser.add_argument("--batch", type=int, default=200)
     args = parser.parse_args()
     if sympy is None:
-        print("fuzz/matrix.py: SymPy is missing (pip install sympy into .venv): skipped")
-        return 0
+        missing("fuzz/matrix.py: SymPy is missing (pip install sympy into .venv)")
     if hasattr(sys, "set_int_max_str_digits"):
         sys.set_int_max_str_digits(0)  # determinants of 200-bit entries reach thousands of digits
     global LLL  # pylint: disable=global-statement

@@ -9,6 +9,11 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Added
 
+- **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can
+  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`), and an `#error` under a
+  standard older than C++20. `make release-bump` writes it and `make version-check` compares it with
+  pyproject.toml. The README names the compilers CI tests (GCC 14, Clang 18 and 21, MSVC of Visual Studio 2022), not
+  older ones it never built with.
 - **`real::interval`, an enclosure of two `double`s** (`real/interval.hpp`), for error bounds that fit the `double`
   range, 55 to 110 times cheaper than a ball of 128 bits: `+ − × ÷` (4.0, 14, 25 ns), `sqrt` (40 ns), `square`, `abs`,
   `hull`; each bound moved one ulp outward, right in every rounding mode; the whole line for a divisor holding 0;
@@ -29,6 +34,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
   `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
   it takes 0.05 s.
+
+### Changed
+
+- The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
+  weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
+  campaign without its having compared anything.
 
 ## 2026.12.23 — 2026-12-29
 
