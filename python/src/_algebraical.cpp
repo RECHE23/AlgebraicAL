@@ -2149,15 +2149,37 @@ namespace {
                       });
   }
 
+  // Whether narrowing an algebraic number to `precision` bits may outlast a keystroke: its minimal polynomial past
+  // degree 16 or a coefficient past 1024 bits, or the precision past 1024 bits, as for the roots of a polynomial. Such
+  // a call runs on a thread of its own, which Ctrl-C stops.
+  bool algebraic_may_be_slow(const algebraical::polynomial<integer>& minimal,
+                             std::size_t                             precision)
+  {
+    constexpr std::int64_t degrees {16};
+    constexpr std::size_t  bits    {1024};
+    return minimal.degree() > degrees || precision > bits ||
+           std::ranges::any_of(minimal.coefficients(), [](const integer& c) { return c.bit_length() > bits; });
+  }
+
+  // The bits of a ball whose ends give `digits` significant digits, as to_string first takes them.
+  std::size_t digits_precision(std::size_t digits)
+  {
+    return (digits * 4) + 16;
+  }
+
   int algebraic_compare(PyObject* x,
                         PyObject* y)
   {
-    // Each read while the GIL is held; the comparison, which may refine both roots, without it.
+    // Each read while the GIL is held; the comparison without it. Two numbers whose intervals already part compare at
+    // once; others refine both roots, on a thread of their own, which Ctrl-C stops.
     return translated([&] {
-                        const real_algebraic a {algebraic_of(x)};
-                        const real_algebraic b {algebraic_of(y)};
-                        const auto           order {computed(true, [&] { return a <=> b; })};
-                        return static_cast<int>(order > 0) - static_cast<int>(order < 0);
+                        const real_algebraic a     {algebraic_of(x)};
+                        const real_algebraic b     {algebraic_of(y)};
+                        const bool           apart {(a.is_rational() && b.is_rational()) || a.upper() < b.lower() ||
+                                                    b.upper() < a.lower()};
+                        return interruptible(!apart, [&](algebraical::stop_flag stop) {
+                                               return real_algebraic::compare(a, b, stop);
+                                             });
                       });
   }
 
@@ -2166,7 +2188,8 @@ namespace {
   {
     return translated([&] {
                         const real_algebraic a {algebraic_of(x)};
-                        return ball_tuple(computed(true, [&] { return a.to_ball(precision); }));
+                        return ball_tuple(interruptible(algebraic_may_be_slow(a.minimal_polynomial(), precision),
+                                                        [&](algebraical::stop_flag stop) { return a.to_ball(precision, stop); }));
                       });
   }
 
@@ -2175,7 +2198,8 @@ namespace {
   {
     return translated([&] {
                         const real_algebraic a {algebraic_of(x)};
-                        return computed(true, [&] { return a.to_string(digits); });
+                        return interruptible(algebraic_may_be_slow(a.minimal_polynomial(), digits_precision(digits)),
+                                             [&](algebraical::stop_flag stop) { return a.to_string(digits, stop); });
                       });
   }
 
@@ -2183,7 +2207,8 @@ namespace {
   {
     return translated([&] {
                         const real_algebraic a {algebraic_of(x)};
-                        return computed(true, [&] { return a.to_double(); });
+                        return interruptible(algebraic_may_be_slow(a.minimal_polynomial(), 0),
+                                             [&](algebraical::stop_flag stop) { return a.to_double(stop); });
                       });
   }
 
@@ -2204,6 +2229,12 @@ namespace {
     [[nodiscard]] complex_algebraic make(algebraical::stop_flag stop = nullptr) const
     {
       return complex_algebraic::from_index(minimal, index, stop);
+    }
+
+    // Whether making the number and narrowing its ball to `precision` bits may outlast a keystroke.
+    [[nodiscard]] bool may_be_slow(std::size_t precision) const
+    {
+      return algebraic_may_be_slow(minimal, precision);
     }
   };
 
@@ -2311,7 +2342,9 @@ namespace {
   {
     return translated([&] {
                         const complex_algebraic_input         in {complex_algebraic_of(x)};
-                        const algebraical::real::complex_ball b {computed(true, [&] { return in.make().to_ball(precision); })};
+                        const algebraical::real::complex_ball b  {interruptible(in.may_be_slow(precision), [&](algebraical::stop_flag stop) {
+                                                                                  return in.make(stop).to_ball(precision, stop);
+                                                                                })};
                         return tuple_of(owned {ball_tuple(b.real())}, owned {ball_tuple(b.imaginary())});
                       });
   }
@@ -2321,7 +2354,9 @@ namespace {
   {
     return translated([&] {
                         const complex_algebraic_input in {complex_algebraic_of(x)};
-                        return computed(true, [&] { return in.make().to_string(digits); });
+                        return interruptible(in.may_be_slow(digits_precision(digits)), [&](algebraical::stop_flag stop) {
+                                               return in.make(stop).to_string(digits, stop);
+                                             });
                       });
   }
 
@@ -2330,7 +2365,9 @@ namespace {
   {
     return translated([&] {
                         const complex_algebraic_input   in {complex_algebraic_of(x)};
-                        const std::pair<double, double> d  {computed(true, [&] { return in.make().to_doubles(); })};
+                        const std::pair<double, double> d  {interruptible(in.may_be_slow(0), [&](algebraical::stop_flag stop) {
+                                                                            return in.make(stop).to_doubles(stop);
+                                                                          })};
                         return tuple_of(owned {PyFloat_FromDouble(d.first)}, owned {PyFloat_FromDouble(d.second)});
                       });
   }
@@ -2339,7 +2376,7 @@ namespace {
   {
     return translated([&] {
                         const complex_algebraic_input in {complex_algebraic_of(x)};
-                        return computed(true, [&] { return in.make().is_real(); });
+                        return interruptible(in.may_be_slow(0), [&](algebraical::stop_flag stop) { return in.make(stop).is_real(); });
                       });
   }
 } // namespace

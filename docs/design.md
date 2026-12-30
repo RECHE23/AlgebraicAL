@@ -796,11 +796,13 @@ Every algorithm is meant to run **during compilation** as well as at run time, f
   polynomial of the sieve and each column of its elimination, a step of Pollard's rho; a step of LLL; each prime tried,
   Hensel step, subset of Zassenhaus and round of van Hoeij; each node of the real isolation and each refinement; each
   point of Aberth's iteration and of its radii; each prime, evaluation point and pseudo-remainder step of the
-  multivariate GCD, and each term of an exact division in several variables), one function holding the only branch,
-  and throw `algebraical::stopped` when it is set. The Python binding runs such a call past 100 bits (40 for the
-  logarithm; past 16 coefficients or 256 bits for a polynomial, 64 entries or 256 bits for a lattice, 16 terms or a
-  total degree of 64 for the multivariate GCD and the exact division, or past 1024 bits of precision for roots) on a
-  thread of its own and polls the signal handlers from the calling one, so Ctrl-C stops it.
+  multivariate GCD, and each term of an exact division in several variables; each refinement of an algebraic number's
+  ball), one function holding the only branch, and throw `algebraical::stopped` when it is set. The Python binding
+  runs such a call past 100 bits (40 for the logarithm; past 16 coefficients or 256 bits for a polynomial, 64 entries
+  or 256 bits for a lattice, 16 terms or a total degree of 64 for the multivariate GCD and the exact division, past
+  1024 bits of precision for roots, past degree 16 or 1024 bits, a coefficient's or the precision's, for the ball or
+  the text of an algebraic number, and for a comparison of two whose intervals do not already part) on a thread of its
+  own and polls the signal handlers from the calling one, so Ctrl-C stops it.
 - A value that must survive into the program is frozen with `algebraical::freeze<[] { … }>()` into a `std::array` of
   limbs, from which an `integer` can be rebuilt at run time.
 - Each layer's tests hold `static_assert`s that compute a non-trivial result at compile time, beside its run-time

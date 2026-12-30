@@ -681,21 +681,24 @@ namespace algebraical {
     /*!
      * \brief A ball of `precision` bits holding the number, within a few units of its last place (exact for a
      *        rational it represents).
-     * \param[in] precision The precision, in bits. \return The ball.
+     * \param[in] precision The precision, in bits. \param[in] stop Polled at each refinement. \return The ball.
      * \throws std::invalid_argument for a precision of 0 or past `real::max_precision`.
+     * \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr real::ball to_ball(std::size_t precision) const
+    [[nodiscard]] constexpr real::ball to_ball(std::size_t precision,
+                                               stop_flag   stop = nullptr) const
     {
       if (is_rational()) {
         return real::ball {value_, precision};
       }
       static_cast<void>(real::detail::checked_precision(precision));
       detail::isolated_root r {root_};
-      return detail::enclose(minimal_.coefficients(), r, precision);
+      return detail::enclose(minimal_.coefficients(), r, precision, stop);
     }
 
-    //! \brief The nearest `double` (ties to even). \return It.
-    [[nodiscard]] constexpr double to_double() const
+    //! \brief The nearest `double` (ties to even). \param[in] stop Polled at each refinement. \return It.
+    //! \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr double to_double(stop_flag stop = nullptr) const
     {
       if (is_rational()) {
         return value_.to_double(); // once rounded, subnormals included
@@ -703,10 +706,10 @@ namespace algebraical {
       // The ends of ever finer balls round alike once no double boundary lies between them; one never sits on an
       // irrational number.
       std::size_t precision {64};
-      real::ball  b         {to_ball(precision)};
+      real::ball  b         {to_ball(precision, stop)};
       while (b.lower(precision).to_double() != b.upper(precision).to_double()) {
         precision *= 2;
-        b          = to_ball(precision);
+        b          = to_ball(precision, stop);
       }
       return b.lower(precision).to_double();
     }
@@ -714,10 +717,12 @@ namespace algebraical {
     /*!
      * \brief The number in text: a rational as `p/q` (or `p`), an irrational in decimal scientific notation
      *        correctly rounded to `digits` significant digits (ties to even never arise).
-     * \param[in] digits The significant digits of an irrational, at least 1. \return The text.
-     * \throws std::invalid_argument when `digits` is 0.
+     * \param[in] digits The significant digits of an irrational, at least 1. \param[in] stop Polled at each
+     *            refinement. \return The text.
+     * \throws std::invalid_argument when `digits` is 0. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17) const
+    [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17,
+                                                  stop_flag   stop   = nullptr) const
     {
       if (digits == 0) {
         throw std::invalid_argument {"real_algebraic: at least one digit"};
@@ -726,12 +731,48 @@ namespace algebraical {
         return value_.to_string();
       }
       std::size_t precision {(digits * 4) + 16};
-      real::ball  b         {to_ball(precision)};
+      real::ball  b         {to_ball(precision, stop)};
       while (b.lower(precision).to_string(digits) != b.upper(precision).to_string(digits)) {
         precision *= 2;
-        b          = to_ball(precision);
+        b          = to_ball(precision, stop);
       }
       return b.lower(precision).to_string(digits);
+    }
+
+    /*!
+     * \brief The order of two numbers: their intervals refined until they part, or until two roots of one polynomial
+     *        have intervals that meet, then they are one root (intervals of the dyadic grid, `[c·2^e, (c + 1)·2^e]`,
+     *        are nested or disjoint, so one holds the other's root, and it holds one root alone).
+     * \param[in] a,b The numbers. \param[in] stop Polled at each refinement. \return −1, 0 or 1.
+     * \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] static constexpr int compare(const real_algebraic& a,
+                                               const real_algebraic& b,
+                                               stop_flag             stop = nullptr)
+    {
+      if (a.is_rational() && b.is_rational()) {
+        return static_cast<int>(b.value_ < a.value_) - static_cast<int>(a.value_ < b.value_);
+      }
+      real_algebraic x     {a};
+      real_algebraic y     {b};
+      int            order {2};
+      while (order == 2) {
+        if (x.upper() <= y.lower()) {
+          order = -1;
+        }
+        else if (y.upper() <= x.lower()) {
+          order = 1;
+        }
+        else if (x.minimal_ == y.minimal_) {
+          order = 0;
+        }
+        else {
+          detail::throw_if_stopped(stop);
+          x.refine();
+          y.refine();
+        }
+      }
+      return order;
     }
 
     //! \brief Equality, exact. \param[in] a,b The numbers. \return Whether they are equal.
@@ -922,39 +963,6 @@ namespace algebraical {
       if (!is_rational()) {
         detail::refine(minimal_.coefficients(), root_);
       }
-    }
-
-    /*!
-     * \brief The order of two numbers: their intervals refined until they part, or until two roots of one polynomial
-     *        have intervals that meet, then they are one root (intervals of the dyadic grid, `[c·2^e, (c + 1)·2^e]`,
-     *        are nested or disjoint, so one holds the other's root, and it holds one root alone).
-     * \param[in] a,b The numbers. \return −1, 0 or 1.
-     */
-    [[nodiscard]] static constexpr int compare(const real_algebraic& a,
-                                               const real_algebraic& b)
-    {
-      if (a.is_rational() && b.is_rational()) {
-        return static_cast<int>(b.value_ < a.value_) - static_cast<int>(a.value_ < b.value_);
-      }
-      real_algebraic x     {a};
-      real_algebraic y     {b};
-      int            order {2};
-      while (order == 2) {
-        if (x.upper() <= y.lower()) {
-          order = -1;
-        }
-        else if (y.upper() <= x.lower()) {
-          order = 1;
-        }
-        else if (x.minimal_ == y.minimal_) {
-          order = 0;
-        }
-        else {
-          x.refine();
-          y.refine();
-        }
-      }
-      return order;
     }
 
     polynomial<integer>   minimal_;  //!< The minimal polynomial; empty (read as `x`) in a moved-from number.

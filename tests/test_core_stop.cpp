@@ -320,8 +320,8 @@ TEST(core_stop_reals)
 
 TEST(core_stop_algebraic_numbers)
 {
-  // A-01: the arithmetic of real and complex algebraic numbers, at each point of its resultants, in the factorisation
-  // and the isolation of their roots, and at each refinement.
+  // The arithmetic of real and complex algebraic numbers, at each point of its resultants, in the factorisation and
+  // the isolation of their roots, and at each refinement.
   using algebraical::complex_algebraic;
   using algebraical::rational;
   using algebraical::real_algebraic;
@@ -346,6 +346,14 @@ TEST(core_stop_algebraic_numbers)
   EXPECT_THROWS(static_cast<void>(pow(a, rational {2, 3}, &set)), stopped);
   EXPECT(sum(a, b, nullptr) == a + b);
   EXPECT(product(a, b, nullptr) == a * b);
+  // Balls, texts and doubles at each refinement; a comparison at each refinement of intervals that meet.
+  const real_algebraic near {a + real_algebraic {rational {integer {1}, integer {1} << 100U}}};
+  EXPECT_THROWS(static_cast<void>(a.to_ball(200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(a.to_string(30, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(a.to_double(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(real_algebraic::compare(a, near, &set)), stopped);
+  EXPECT_EQ(real_algebraic::compare(a, near, nullptr), -1);
+  EXPECT_EQ(a.to_string(30, nullptr), a.to_string(30));
   const P                 circle {integer {1}, integer {}, integer {1}};
   const complex_algebraic z      {complex_algebraic::roots(circle).front()};
   const complex_algebraic w      {complex_algebraic::roots(two).front()};
@@ -362,6 +370,10 @@ TEST(core_stop_algebraic_numbers)
   EXPECT_THROWS(static_cast<void>(z.imaginary(&set)), stopped);
   EXPECT_THROWS(static_cast<void>(w.to_real(&set)), stopped);
   EXPECT_THROWS(static_cast<void>(w.real(&set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.to_ball(200, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.to_string(30, &set)), stopped);
+  EXPECT_THROWS(static_cast<void>(z.to_doubles(&set)), stopped);
   EXPECT(sum(z, w, nullptr) == z + w);
   EXPECT(z.imaginary(nullptr) == real_algebraic {z.imaginary()});
+  EXPECT_EQ(w.to_string(30, nullptr), w.to_string(30));
 }

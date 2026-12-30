@@ -235,10 +235,12 @@ namespace algebraical {
      *        that part are `m + it` (or `t + im`) for the real roots `t` of `gcd(A, B)`, where `f(m + ix) = A + iB`
      *        (or `f(x + im)`), `A` and `B` rational; each is found among `f`'s roots by its ball (it is one of them,
      *        so the refinement ends), and the number is one of them or not.
-     * \param[in] imaginary Whether the imaginary part. \param[in] m The rational. \return Whether.
+     * \param[in] imaginary Whether the imaginary part. \param[in] m The rational. \param[in] stop Polled in the
+     *            isolations and at each refinement. \return Whether.
      */
     [[nodiscard]] constexpr bool has_part(bool            imaginary,
-                                          const rational& m) const
+                                          const rational& m,
+                                          stop_flag       stop) const
     {
       using qpoly = polynomial<rational>;
       const polynomial<integer> f        {minimal_polynomial()};
@@ -256,13 +258,13 @@ namespace algebraical {
         b = (a * im) + (b * re);
         a = next_a;
       }
-      const std::vector<complex_algebraic> all {roots_of_factor(f)};
-      return std::ranges::any_of(real_algebraic::roots(gcd(a, b)), [&](const real_algebraic& t) {
+      const std::vector<complex_algebraic> all {roots_of_factor(f, stop)};
+      return std::ranges::any_of(real_algebraic::roots(gcd(a, b), stop), [&](const real_algebraic& t) {
                                    std::vector<complex_algebraic> pool {all};
                                    std::size_t                    bits {base_precision};
                                    const auto                     keep = [&] {
                                                                            real::ball         known {m, bits};
-                                                                           real::ball         found {t.to_ball(bits)};
+                                                                           real::ball         found {t.to_ball(bits, stop)};
                                                                            if (imaginary) {
                                                                              std::swap(known, found);
                                                                            }
@@ -272,7 +274,7 @@ namespace algebraical {
                                    keep();
                                    while (pool.size() > 1) {
                                      for (complex_algebraic& c : pool) {
-                                       c.refine();
+                                       c.refine(stop);
                                      }
                                      bits *= 2;
                                      keep();
@@ -286,10 +288,11 @@ namespace algebraical {
      *        imaginary. `2·lc·Re z` (`lc` the minimal polynomial's leading coefficient) is an algebraic integer, so
      *        an integer when rational, which a ball of it tells (and as `2·lc·Im z`); it is then checked exactly
      *        (\ref has_part).
-     * \param[in] imaginary Whether the imaginary part (else the real one). \return The part, or nothing when
-     *            irrational.
+     * \param[in] imaginary Whether the imaginary part (else the real one). \param[in] stop Polled as \ref to_ball
+     *            and \ref has_part poll it. \return The part, or nothing when irrational.
      */
-    [[nodiscard]] constexpr std::optional<rational> rational_part(bool imaginary) const
+    [[nodiscard]] constexpr std::optional<rational> rational_part(bool      imaginary,
+                                                                  stop_flag stop) const
     {
       if (imaginary && is_real()) {
         return rational {};
@@ -305,7 +308,7 @@ namespace algebraical {
       std::optional<integer> candidate;
       bool                   none      {false};
       while (!candidate.has_value() && !none) {
-        const real::complex_ball b    {to_ball(precision)};
+        const real::complex_ball b    {to_ball(precision, stop)};
         real::ball               part {b.real()};
         if (imaginary) {
           part = b.imaginary();
@@ -323,7 +326,7 @@ namespace algebraical {
         return std::nullopt;
       }
       rational value {std::move(candidate).value(), scale};
-      if (has_part(imaginary, value)) {
+      if (has_part(imaginary, value, stop)) {
         return value;
       }
       return std::nullopt;
@@ -332,23 +335,25 @@ namespace algebraical {
     /*!
      * \brief A part in text: a rational as `p/q`, an irrational correctly rounded to `digits` significant digits, as
      *        \ref real_algebraic::to_string writes them; from balls, refined until the digits settle.
-     * \param[in] imaginary Whether the imaginary part. \param[in] digits The digits, at least 1. \return The text.
+     * \param[in] imaginary Whether the imaginary part. \param[in] digits The digits, at least 1. \param[in] stop
+     *            Polled at each refinement. \return The text.
      */
     [[nodiscard]] constexpr std::string part_text(bool        imaginary,
-                                                  std::size_t digits) const
+                                                  std::size_t digits,
+                                                  stop_flag   stop) const
     {
-      const std::optional<rational> exact {rational_part(imaginary)};
+      const std::optional<rational> exact {rational_part(imaginary, stop)};
       if (exact.has_value()) {
         return exact->to_string();
       }
       if (!imaginary && is_real()) { // a real number's digits by its real isolation, refined in one variable
-        return to_real().to_string(digits);
+        return to_real(stop).to_string(digits, stop);
       }
       std::size_t precision {(digits * 4) + 16};
-      real::ball  part      {part_ball(imaginary, precision)};
+      real::ball  part      {part_ball(imaginary, precision, stop)};
       while (part.lower(precision).to_string(digits) != part.upper(precision).to_string(digits)) {
         precision *= 2;
-        part       = part_ball(imaginary, precision);
+        part       = part_ball(imaginary, precision, stop);
       }
       return part.lower(precision).to_string(digits);
     }
@@ -356,29 +361,31 @@ namespace algebraical {
     /*!
      * \brief A part as the nearest `double`: exact for a rational, else from balls refined until both ends round
      *        alike (an irrational is never halfway between two doubles).
-     * \param[in] imaginary Whether the imaginary part. \return The double.
+     * \param[in] imaginary Whether the imaginary part. \param[in] stop Polled at each refinement. \return The double.
      */
-    [[nodiscard]] constexpr double part_double(bool imaginary) const
+    [[nodiscard]] constexpr double part_double(bool      imaginary,
+                                               stop_flag stop) const
     {
-      const std::optional<rational> exact {rational_part(imaginary)};
+      const std::optional<rational> exact {rational_part(imaginary, stop)};
       if (exact.has_value()) {
         return exact->to_double();
       }
       std::size_t precision {base_precision};
-      real::ball  part      {part_ball(imaginary, precision)};
+      real::ball  part      {part_ball(imaginary, precision, stop)};
       while (part.lower(precision).to_double() != part.upper(precision).to_double()) {
         precision *= 2;
-        part       = part_ball(imaginary, precision);
+        part       = part_ball(imaginary, precision, stop);
       }
       return part.lower(precision).to_double();
     }
 
     //! \brief A ball of a part. \param[in] imaginary Whether the imaginary part. \param[in] precision Its bits.
-    //! \return It.
+    //! \param[in] stop Polled as \ref to_ball polls it. \return It.
     [[nodiscard]] constexpr real::ball part_ball(bool        imaginary,
-                                                 std::size_t precision) const
+                                                 std::size_t precision,
+                                                 stop_flag   stop) const
     {
-      const real::complex_ball b {to_ball(precision)};
+      const real::complex_ball b {to_ball(precision, stop)};
       if (imaginary) {
         return b.imaginary();
       }
@@ -586,7 +593,7 @@ namespace algebraical {
       complex_algebraic           z    {*this};
       const auto                  keep = [&] {
                                            std::erase_if(pool, [&](const real_algebraic& r) {
-                                                           return !overlaps(real::complex_ball {r.to_ball(z.precision_)}, z.ball_);
+                                                           return !overlaps(real::complex_ball {r.to_ball(z.precision_, stop)}, z.ball_);
                                                          });
                                          };
       keep();
@@ -598,9 +605,12 @@ namespace algebraical {
     }
 
     //! \brief A ball of at least `precision` bits that holds the number (the roots' balls at that precision).
-    //! \param[in] precision The precision, in bits. \return The ball.
+    //! \param[in] precision The precision, in bits. \param[in] stop Polled at each step of Newton's iteration and in
+    //! the isolations. \return The ball.
     //! \throws std::invalid_argument for a precision of 0 or past `real::max_precision`.
-    [[nodiscard]] constexpr real::complex_ball to_ball(std::size_t precision) const
+    //! \throws algebraical::stopped when `stop` is set.
+    [[nodiscard]] constexpr real::complex_ball to_ball(std::size_t precision,
+                                                       stop_flag   stop = nullptr) const
     {
       static_cast<void>(real::detail::checked_precision(precision));
       complex_algebraic z {*this};
@@ -608,14 +618,14 @@ namespace algebraical {
       // when that cannot prove its ball (a real number's ball keeps its imaginary part exactly 0 by isolation).
       std::optional<real::complex_ball> narrow;
       if (z.precision_ < precision && !z.ball_.is_real()) {
-        narrow = detail::newton_ball(z.minimal_polynomial(), z.ball_, z.precision_, precision);
+        narrow = detail::newton_ball(z.minimal_polynomial(), z.ball_, z.precision_, precision, stop);
       }
       if (narrow.has_value()) {
         z.ball_      = std::move(*narrow);
         z.precision_ = precision;
       }
       while (z.precision_ < precision) {
-        z.refine();
+        z.refine(stop);
       }
       return z.ball_;
     }
@@ -645,19 +655,21 @@ namespace algebraical {
      * \brief The number in text, `re + im i` (or `re - im i`, or `re` alone when real), each part as \ref
      *        real_algebraic::to_string writes it, without the resultants of \ref real and \ref imaginary, from
      *        balls, a rational part recognised exactly.
-     * \param[in] digits The significant digits of an irrational part, at least 1. \return The text.
-     * \throws std::invalid_argument when `digits` is 0.
+     * \param[in] digits The significant digits of an irrational part, at least 1. \param[in] stop Polled at each
+     *            refinement. \return The text.
+     * \throws std::invalid_argument when `digits` is 0. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17) const
+    [[nodiscard]] constexpr std::string to_string(std::size_t digits = 17,
+                                                  stop_flag   stop   = nullptr) const
     {
       if (digits == 0) {
         throw std::invalid_argument {"complex_algebraic: at least one digit"};
       }
-      std::string out {part_text(false, digits)};
+      std::string out {part_text(false, digits, stop)};
       if (is_real()) {
         return out;
       }
-      const std::string im {part_text(true, digits)};
+      const std::string im {part_text(true, digits, stop)};
       if (im.front() == '-') {
         out += " - " + im.substr(1) + "i";
       }
@@ -669,11 +681,11 @@ namespace algebraical {
 
     /*!
      * \brief The nearest `double`s to the real and imaginary parts, without \ref real and \ref imaginary.
-     * \return The two.
+     * \param[in] stop Polled at each refinement. \return The two. \throws algebraical::stopped when `stop` is set.
      */
-    [[nodiscard]] constexpr std::pair<double, double> to_doubles() const
+    [[nodiscard]] constexpr std::pair<double, double> to_doubles(stop_flag stop = nullptr) const
     {
-      return {part_double(false), part_double(true)};
+      return {part_double(false, stop), part_double(true, stop)};
     }
 
     //! \brief Equality, exact: the same minimal polynomial and the same index. \param[in] a,b The numbers.

@@ -51,10 +51,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions for arguments past
   2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut it. 64-bit builds
   answer as before.
-- **Ctrl-C stops `mpoly.divide`.** It released the GIL but did not poll: the division of `(1 + w + x + y + z)^40` by
-  its 20th power ran 25 s after the keystroke. Past 16 terms or a total degree of 64, it runs on a thread of its own
-  that polls a stop flag at each term, and stops within half a second. In C++, `divide_if_exact`, `content` and
-  `primitive_part` in several variables take a `stop_flag`, which the GCDs and the factorisations pass on.
+- **Ctrl-C stops `mpoly.divide`, and the balls, texts, floats and comparisons of algebraic numbers.** They released
+  the GIL but did not poll: `mpoly.divide` of `(1 + w + x + y + z)^40` by its 20th power ran 25 s after the keystroke,
+  `RealAlgebraic.to_ball(4000000)` of a root of `x^7 - x - 3` 38 s, its `to_string(600000)` 25 s, the comparison of
+  `sqrt(2)` with `sqrt(2) + 2^-1000000` 13 s. Past 16 terms or a total degree of 64 for a division, past degree 16 or
+  1024 bits (of a coefficient of its minimal polynomial or of the precision) for an algebraic number, and for a
+  comparison whose intervals do not already part, the call runs on a thread of its own that polls a stop flag at each
+  term or refinement, and stops within half a second; other calls stay on the calling thread. In C++, `divide_if_exact`, `content` and `primitive_part` in several variables take a
+  `stop_flag`, which the GCDs and the factorisations pass on; so do `real_algebraic::to_ball`, `to_double` and
+  `to_string`, the new `real_algebraic::compare(a, b, stop)` (−1, 0 or 1), and `complex_algebraic::to_ball`,
+  `to_string` and `to_doubles`.
 - **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
   denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
   normal result came out 0. `real::interval::enclosing` relies on them.

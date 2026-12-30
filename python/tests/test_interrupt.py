@@ -201,6 +201,22 @@ class TestInterrupt(unittest.TestCase):
         a, b = mpoly.power(linear, 40), mpoly.power(linear, 20)
         self.interrupted(lambda: mpoly.divide(a, b), limit=5)
 
+    def test_algebraic_conversions(self):
+        # A real root of x^7 - x - 3 to 4 000 000 bits (some 30 s) and to 600 000 digits (18 s), a complex one to
+        # 4 000 000 bits (15 s); sqrt(2) against sqrt(2) + 2^-1000000 (13 s): each stops at a refinement, long before
+        # it would end.
+        x = RealAlgebraic.roots([-3, -1, 0, 0, 0, 0, 0, 1])[0]
+        z = ComplexAlgebraic.from_index([-3, -1, 0, 0, 0, 0, 0, 1], 2)
+        root2 = RealAlgebraic.roots([-2, 0, 1])[1]
+        near = root2 + Fraction(1, 2**1000000)
+        for call in (
+            lambda: x.to_ball(4000000),
+            lambda: x.to_string(600000),
+            lambda: z.to_ball(4000000),
+            lambda: root2 < near,
+        ):
+            self.interrupted(call, limit=5)
+
     def test_mpoly_reduce(self):
         # x^3000000 by x − y: three million steps, each of one term; the GIL released, so another thread advances.
         f, basis = {(3000000, 0): 1}, [{(1, 0): 1, (0, 1): -1}]
