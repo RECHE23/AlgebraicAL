@@ -10,15 +10,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 ### Breaking
 
 - **Three refusals published in December under Fixed, named here because they can break code.** Each turns an input
-  that used to return into an exception; the answers they replaced were wrong or would not have ended:
+  that used to return into an exception, where the answer could be wrong or take very long; inputs whose answers
+  were right are refused as well:
   - 2026.12.21: `gcd` and `groebner_basis` in several variables over `Z/nZ` throw `std::domain_error` (Python:
-    `ValueError`) unless `n` is prime or 1, where a composite `n` gave wrong GCDs silently;
+    `ValueError`) unless `n` is prime or 1. A composite `n` could give wrong GCDs silently (1 for 2 and 4 modulo 6),
+    and calls that were right before (the GCD of `x + 1` and `x + 1` modulo 6) are refused too;
   - 2026.12.21: in Python, `ComplexAlgebraic.from_index` raises `ValueError` for a reducible polynomial, where
     `x^2 - 1` gave a number that printed `-1` and was unequal to `-1` (C++'s `complex_algebraic::from_index` still
     takes the polynomial as irreducible, unchecked);
   - 2026.12.22: `mpoly.factor` over a field too small for any point to serve throws `std::length_error` (Python:
     `OverflowError`) when Kronecker's substitution would pass degree `2^20`, where it factored a univariate
-    polynomial of that degree, deaf to Ctrl-C.
+    polynomial of that degree, which could take very long, deaf to Ctrl-C.
 
 ### Added
 
