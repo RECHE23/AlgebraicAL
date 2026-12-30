@@ -51,6 +51,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions for arguments past
   2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut it. 64-bit builds
   answer as before.
+- **Ctrl-C stops `mpoly.divide`.** It released the GIL but did not poll: the division of `(1 + w + x + y + z)^40` by
+  its 20th power ran 25 s after the keystroke. Past 16 terms or a total degree of 64, it runs on a thread of its own
+  that polls a stop flag at each term, and stops within half a second. In C++, `divide_if_exact`, `content` and
+  `primitive_part` in several variables take a `stop_flag`, which the GCDs and the factorisations pass on.
 - **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
   denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
   normal result came out 0. `real::interval::enclosing` relies on them.

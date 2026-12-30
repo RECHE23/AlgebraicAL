@@ -895,14 +895,17 @@ namespace algebraical {
      *        unique, so the division is exact only when no current term is left over: it stops at the first that
      *        `b`'s leading monomial or coefficient does not divide.
      * \param[in] a The dividend. \param[in] b The divisor, of the same ring, variables and order.
+     * \param[in] stop Polled at each term of the dividend or of the pending products.
      * \return `a / b` when `b` divides `a`, nothing otherwise.
      * \throws algebraical::division_by_zero when `b` is zero. \throws std::domain_error when they differ, or over
      *         `Z/nZ` when `b`'s leading coefficient is not a unit. \throws std::overflow_error over `Z/nZ` only, when
      *         a pending product's exponent passes `2^63 − 1` (over an integral domain, a quotient term too high in a
      *         variable shows first that `b` does not divide).
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] friend constexpr std::optional<mpolynomial> divide_if_exact(const mpolynomial& a,
-                                                                              const mpolynomial& b)
+                                                                              const mpolynomial& b,
+                                                                              stop_flag          stop = nullptr)
     requires std::same_as<R, integer> || field<R>
     {
       a.same_shape(b);
@@ -946,6 +949,7 @@ namespace algebraical {
       std::vector<std::uint64_t> current(n, 0);
       std::size_t                next {0}; // the dividend's next term
       while (next < a.term_count() || !heap.empty()) {
+        detail::throw_if_stopped(stop);
         // The current monomial: the greater of the dividend's next and the heap's top.
         bool from_a {heap.empty()};
         if (!from_a && next < a.term_count()) {

@@ -1,9 +1,8 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots, the GCDs in several variables, each engine of the Gröbner bases, the matrices' eliminations, the
-// functions of the reals and their balls, and the arithmetic of algebraic numbers (A-01); a null flag never stops
-// anything;
-// division by zero has its own exception type.
+// complex roots, the GCDs, exact divisions and primitive parts in several variables, each engine of the Gröbner bases,
+// the matrices' eliminations, the functions of the reals and their balls, and the arithmetic of algebraic numbers; a
+// null flag never stops anything; division by zero has its own exception type.
 #include <atomic>
 #include <memory>
 #include <cstddef>
@@ -124,6 +123,18 @@ TEST(core_stop_polynomials_and_lattices)
   const P a                                          {(x + one) * (y + one)};
   const P b                                          {(x + one) * (y - one)};
   EXPECT_THROWS(static_cast<void>(gcd(a, b, &stop)), stopped);
+  // Exact division at each term, the content at each coefficient, the primitive part through both; a clear flag
+  // changes nothing.
+  EXPECT_THROWS(static_cast<void>(divide_if_exact(a, x + one, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::detail::exact_quotient(a, x + one, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::content(a + a, &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(algebraical::primitive_part(a + a, &stop)), stopped);
+  {
+    const std::atomic<bool> clear {false};
+    EXPECT(divide_if_exact(a, x + one, &clear) == divide_if_exact(a, x + one));
+    EXPECT(algebraical::content(a + a, &clear) == integer {2});
+    EXPECT(algebraical::primitive_part(a + a, &clear) == a);
+  }
   const algebraical::detail::gcd_strategy heuristic  {.first_prime = 0, .tries = 6, .stop = &stop};
   EXPECT_THROWS(static_cast<void>(algebraical::detail::heuristic_gcd(a, b, heuristic)), stopped);
   const algebraical::detail::gcd_strategy remainders {.first_prime = 0, .tries = 0, .stop = &stop};
@@ -136,6 +147,7 @@ TEST(core_stop_polynomials_and_lattices)
   const F fx {F::variable(0, 2, integer {7})};
   const F fy {F::variable(1, 2, integer {7})};
   EXPECT_THROWS(static_cast<void>(gcd((fx + fy) * (fx + fy + fy), (fx + fy) * (fx - fy), &stop)), stopped);
+  EXPECT_THROWS(static_cast<void>(divide_if_exact((fx + fy) * (fx - fy), fx + fy, &stop)), stopped);
   // Newton's interpolation of the modular GCD, at each column.
   const algebraical::ntheory::detail::modulus64 seven {7};
   const std::vector<algebraical::limb>          xs    {1, 2, 3};

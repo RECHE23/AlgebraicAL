@@ -305,11 +305,11 @@ namespace algebraical {
     [[nodiscard]] constexpr mpolynomial_factorization<integer> factor_integer(const mpolynomial<integer>& p,
                                                                               stop_flag                   stop)
     {
-      mpolynomial_factorization<integer> out {.unit = content(p), .factors = {}};
+      mpolynomial_factorization<integer> out {.unit = content(p, stop), .factors = {}};
       if (p.leading_coefficient().is_negative()) {
         out.unit = -out.unit;
       }
-      factor_primitive(exact_quotient(p, mpolynomial<integer>::constant(out.unit, p.variables(), p.order())), 1,
+      factor_primitive(exact_quotient(p, mpolynomial<integer>::constant(out.unit, p.variables(), p.order()), stop), 1,
                        out.factors, stop);
       return out;
     }
@@ -982,9 +982,9 @@ namespace algebraical {
             candidate = truncated(candidate * left[i], v, d);
           }
           const mpolynomial<R> c {read(shifted<zmod>(candidate, back, v))};
-          if (divide_if_exact(scaled, c)) {
+          if (divide_if_exact(scaled, c, stop)) {
             const mpolynomial<R> h {primitive(c)};
-            rest = exact_quotient(rest, h);
+            rest = exact_quotient(rest, h, stop);
             out.push_back(h);
             for (std::size_t k {subset.size()}; k > 0; --k) {
               left.erase(left.begin() + static_cast<std::ptrdiff_t>(subset[k - 1]));
@@ -1036,7 +1036,9 @@ namespace algebraical {
                                            std::vector<mpolynomial<integer>>&        out,
                                            stop_flag                                 stop)
     {
-      std::vector<zmod> point;
+      const gcd_strategy strategy {.first_prime = default_gcd_strategy.first_prime, .tries = default_gcd_strategy.tries,
+                                   .stop        = stop};
+      std::vector<zmod>  point;
       point.reserve(chosen.point.size());
       for (const integer& a : chosen.point) {
         point.emplace_back(a, prime);
@@ -1050,7 +1052,7 @@ namespace algebraical {
                             mpolynomial<integer>              product {mpolynomial<integer>::constant(integer {1}, f.variables(), f.order())};
                             for (const zpoly& g : *lifted) {
                               const mpolynomial<integer> multiple {symmetric(g)};
-                              found.push_back(gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, default_gcd_strategy))));
+                              found.push_back(gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, strategy), stop)));
                               product = product * found.back();
                             }
                             if (product != f) {
@@ -1098,9 +1100,12 @@ namespace algebraical {
         point.emplace_back(a, prime);
         back.emplace_back(-a, prime);
       }
-      const auto primitive_part = [v](const mpolynomial<integer>& multiple) {
-                                    return gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, default_gcd_strategy)));
-                                  };
+      const gcd_strategy strategy       {.first_prime = default_gcd_strategy.first_prime, .tries = default_gcd_strategy.tries,
+                                         .stop        = stop};
+      const auto         primitive_part = [v, &strategy](const mpolynomial<integer>& multiple) {
+                                            return gcd_normal(exact_quotient(multiple, integer_content_in(multiple, v, strategy),
+                                                                             strategy.stop));
+                                          };
       const mpolynomial<integer> lead   {leading_in(f, v)};
       const std::uint64_t        d      {other_degree(lead, v) + other_degree(f, v)};
       const zpoly                F      {shifted<zmod>(reduced(f, prime), point, v)};
@@ -1219,20 +1224,20 @@ namespace algebraical {
       const mpolynomial<integer> content {integer_content_in(q, v, strategy)};
       if (!content.is_constant()) {
         factor_primitive(content, multiplicity, out, stop);
-        q = exact_quotient(q, content);
+        q = exact_quotient(q, content, stop);
       }
       // Yun: a_i = gcd(b_i, d_i), b_(i+1) = b_i / a_i, d_(i+1) = d_i / a_i − b_(i+1)'.
       const mpolynomial<integer> slope {q.derivative(v)};
       const mpolynomial<integer> first {gcd(q, slope, stop)};
-      mpolynomial<integer>       b     {exact_quotient(q, first)};
-      mpolynomial<integer>       d     {exact_quotient(slope, first) - b.derivative(v)};
+      mpolynomial<integer>       b     {exact_quotient(q, first, stop)};
+      mpolynomial<integer>       d     {exact_quotient(slope, first, stop) - b.derivative(v)};
       for (std::size_t i {1}; !b.is_constant(); ++i) {
         const mpolynomial<integer> a {gcd(b, d, stop)};
         if (!a.is_constant()) {
           factor_square_free(a, v, i * multiplicity, out, stop);
         }
-        b = exact_quotient(b, a);
-        d = exact_quotient(d, a) - b.derivative(v);
+        b = exact_quotient(b, a, stop);
+        d = exact_quotient(d, a, stop) - b.derivative(v);
       }
     }
 
@@ -1319,7 +1324,7 @@ namespace algebraical {
                                                   std::size_t  v,
                                                   stop_flag    stop)
     {
-      return gcd_normal(exact_quotient(p, field_content(p, v, stop)));
+      return gcd_normal(exact_quotient(p, field_content(p, v, stop), stop));
     }
 
     //! \brief A point of a prime field for the variables other than the main one, and the image's factors there.
@@ -1499,7 +1504,7 @@ namespace algebraical {
             }
           }
           const zpoly h {back(product)};
-          if (std::optional<zpoly> quotient {divide_if_exact(rest, h)}) {
+          if (std::optional<zpoly> quotient {divide_if_exact(rest, h, stop)}) {
             out.push_back(h);
             rest   = std::move(*quotient);
             total -= size;
@@ -1731,21 +1736,21 @@ namespace algebraical {
       const zpoly content {field_content(q, v, stop)};
       if (!content.is_constant()) {
         field_factor_primitive(content, multiplicity, out, stop);
-        q = exact_quotient(q, content);
+        q = exact_quotient(q, content, stop);
       }
       // Yun in characteristic p: c = gcd(q, q'), w = q / c; then y = gcd(w, c), z = w / y holds the factors of
       // multiplicity i; what c keeps at the end has a vanishing derivative: the factors of multiplicity a multiple
       // of p, whole (one of multiplicity m with p ∤ m comes out whole at i = m), and those free of x_v but for x_v^p.
       zpoly c {gcd(q, q.derivative(v), stop)};
-      zpoly w {exact_quotient(q, c)};
+      zpoly w {exact_quotient(q, c, stop)};
       for (std::size_t i {1}; !w.is_constant(); ++i) {
         const zpoly y {gcd(w, c, stop)};
-        const zpoly z {exact_quotient(w, y)};
+        const zpoly z {exact_quotient(w, y, stop)};
         if (!z.is_constant()) {
           field_factor_separable(z, v, i * multiplicity, out, stop);
         }
         w = y;
-        c = exact_quotient(c, y);
+        c = exact_quotient(c, y, stop);
       }
       if (!c.is_constant()) {
         field_factor_primitive(c, multiplicity, out, stop);

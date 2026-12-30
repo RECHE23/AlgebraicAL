@@ -46,12 +46,15 @@ namespace algebraical {
 
   /*!
    * \brief The content of a polynomial over the integers: the GCD of its coefficients, positive (0 for zero).
-   * \param[in] p The polynomial. \return The content.
+   * \param[in] p The polynomial. \param[in] stop Polled at each coefficient. \return The content.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr integer content(const mpolynomial<integer>& p)
+  [[nodiscard]] constexpr integer content(const mpolynomial<integer>& p,
+                                          stop_flag                   stop = nullptr)
   {
     integer out {};
     for (std::size_t k {0}; k < p.term_count(); ++k) {
+      detail::throw_if_stopped(stop);
       out = gcd(out, p.coefficient(k));
     }
     return out;
@@ -61,31 +64,34 @@ namespace algebraical {
 
     /*!
      * \brief The quotient of a division known to be exact. \param[in] a The dividend. \param[in] b A divisor of it.
-     * \return `a / b`.
+     * \param[in] stop Polled by the division. \return `a / b`. \throws algebraical::stopped when `stop` is set.
      */
     template <class R>
     [[nodiscard]] constexpr mpolynomial<R> exact_quotient(const mpolynomial<R>& a,
-                                                          const mpolynomial<R>& b)
+                                                          const mpolynomial<R>& b,
+                                                          stop_flag             stop = nullptr)
     {
-      return divide_if_exact(a, b).value_or(mpolynomial<R> {a.variables(), a.context(), a.order()});
+      return divide_if_exact(a, b, stop).value_or(mpolynomial<R> {a.variables(), a.context(), a.order()});
     }
   } // namespace detail
 
   /*!
    * \brief The primitive part of a polynomial over the integers: divided by its content, its leading coefficient
    *        positive (zero for zero).
-   * \param[in] p The polynomial. \return The primitive part.
+   * \param[in] p The polynomial. \param[in] stop Polled by the content and the division. \return The primitive part.
+   * \throws algebraical::stopped when `stop` is set.
    */
-  [[nodiscard]] constexpr mpolynomial<integer> primitive_part(const mpolynomial<integer>& p)
+  [[nodiscard]] constexpr mpolynomial<integer> primitive_part(const mpolynomial<integer>& p,
+                                                              stop_flag                   stop = nullptr)
   {
     if (p.is_zero()) {
       return p;
     }
-    integer c {content(p)};
+    integer c {content(p, stop)};
     if (p.leading_coefficient().is_negative()) {
       c = -c;
     }
-    return detail::exact_quotient(p, mpolynomial<integer>::constant(c, p.variables(), p.order()));
+    return detail::exact_quotient(p, mpolynomial<integer>::constant(c, p.variables(), p.order()), stop);
   }
 
   namespace detail {
@@ -295,8 +301,8 @@ namespace algebraical {
       const mpolynomial<R> ca {content_in(a, v, stop)};
       const mpolynomial<R> cb {content_in(b, v, stop)};
       const mpolynomial<R> c  {prs_gcd(ca, cb, stop)};
-      mpolynomial<R>       x  {exact_quotient(a, ca)};
-      mpolynomial<R>       y  {exact_quotient(b, cb)};
+      mpolynomial<R>       x  {exact_quotient(a, ca, stop)};
+      mpolynomial<R>       y  {exact_quotient(b, cb, stop)};
       if (x.degree(v) < y.degree(v)) {
         std::swap(x, y);
       }
@@ -310,12 +316,12 @@ namespace algebraical {
       while (y.degree(v) > 0) {
         const mpolynomial<R> r {strict_pseudo_remainder(x, y, v, stop)};
         if (r.is_zero()) {
-          return gcd_normal(c * exact_quotient(y, content_in(y, v, stop)));
+          return gcd_normal(c * exact_quotient(y, content_in(y, v, stop), stop));
         }
-        const mpolynomial<R> next {exact_quotient(r, beta)};
+        const mpolynomial<R> next {exact_quotient(r, beta, stop)};
         const mpolynomial<R> lead {-nonzero_coefficients_in(y, v).back()};
         if (d > 0) {
-          psi = exact_quotient(pow(lead, static_cast<std::uint64_t>(d)), pow(psi, static_cast<std::uint64_t>(d - 1)));
+          psi = exact_quotient(pow(lead, static_cast<std::uint64_t>(d)), pow(psi, static_cast<std::uint64_t>(d - 1)), stop);
         }
         d    = y.degree(v) - next.degree(v);
         beta = lead * pow(psi, static_cast<std::uint64_t>(d));
@@ -411,9 +417,9 @@ namespace algebraical {
       while (a.degree(v) == 0 && b.degree(v) == 0) {
         --v;
       }
-      const integer              common {gcd(content(a), content(b))};
-      const mpolynomial<integer> f      {primitive_part(a)};
-      const mpolynomial<integer> g      {primitive_part(b)};
+      const integer              common {gcd(content(a, strategy.stop), content(b, strategy.stop))};
+      const mpolynomial<integer> f      {primitive_part(a, strategy.stop)};
+      const mpolynomial<integer> g      {primitive_part(b, strategy.stop)};
       const integer              fn     {max_norm(f)};
       const integer              gn     {max_norm(g)};
       const integer              bound  {(std::min(fn, gn) << 1U) + integer {29}};
@@ -430,8 +436,8 @@ namespace algebraical {
         const mpolynomial<integer> fx {f.substitute(v, xi)};
         const mpolynomial<integer> gx {g.substitute(v, xi)};
         if (!fx.is_zero() && !gx.is_zero()) {
-          const mpolynomial<integer> h {primitive_part(interpolate(integer_gcd(fx, gx, strategy), xi, v))};
-          if (divide_if_exact(f, h).has_value() && divide_if_exact(g, h).has_value()) {
+          const mpolynomial<integer> h {primitive_part(interpolate(integer_gcd(fx, gx, strategy), xi, v), strategy.stop)};
+          if (divide_if_exact(f, h, strategy.stop).has_value() && divide_if_exact(g, h, strategy.stop).has_value()) {
             return h * common;
           }
         }
@@ -1142,8 +1148,8 @@ namespace algebraical {
                              .coefficient = balanced[t]});
           }
           const mpolynomial<integer> scaled {mpolynomial<integer>::from_terms(n, terms, {}, f.order())};
-          const mpolynomial<integer> h      {exact_quotient(scaled, integer_content_in(scaled, v, strategy))};
-          if (divide_if_exact(f, h).has_value() && divide_if_exact(g, h).has_value()) {
+          const mpolynomial<integer> h      {exact_quotient(scaled, integer_content_in(scaled, v, strategy), strategy.stop)};
+          if (divide_if_exact(f, h, strategy.stop).has_value() && divide_if_exact(g, h, strategy.stop).has_value()) {
             return gcd_normal(h);
           }
         }
@@ -1188,8 +1194,8 @@ namespace algebraical {
       const mpolynomial<integer> ca {integer_content_in(a, v, strategy)};
       const mpolynomial<integer> cb {integer_content_in(b, v, strategy)};
       mpolynomial<integer>       c  {integer_gcd(ca, cb, strategy)};
-      const mpolynomial<integer> f  {exact_quotient(a, ca)};
-      const mpolynomial<integer> g  {exact_quotient(b, cb)};
+      const mpolynomial<integer> f  {exact_quotient(a, ca, strategy.stop)};
+      const mpolynomial<integer> g  {exact_quotient(b, cb, strategy.stop)};
       if (f.degree(v) == 0 || g.degree(v) == 0) {
         return c; // the primitive part free of x_v is ±1
       }
@@ -1536,8 +1542,8 @@ namespace algebraical {
       const mpolynomial<zmod> ca {field_content_in(a, v, tries, stop)};
       const mpolynomial<zmod> cb {field_content_in(b, v, tries, stop)};
       mpolynomial<zmod>       c  {prime_field_gcd(ca, cb, tries, stop)};
-      const mpolynomial<zmod> f  {exact_quotient(a, ca)};
-      const mpolynomial<zmod> g  {exact_quotient(b, cb)};
+      const mpolynomial<zmod> f  {exact_quotient(a, ca, stop)};
+      const mpolynomial<zmod> g  {exact_quotient(b, cb, stop)};
       if (f.degree(v) == 0 || g.degree(v) == 0) {
         return c; // the primitive part free of x_v is a unit
       }
@@ -1566,9 +1572,9 @@ namespace algebraical {
                               if (scaled.degree(v) == 0) {
                                 return c;
                               }
-                              const mpolynomial<zmod>                       h    {exact_quotient(scaled, field_content_in(scaled, v, tries, stop))};
+                              const mpolynomial<zmod>                       h    {exact_quotient(scaled, field_content_in(scaled, v, tries, stop), stop)};
                               const std::array<const mpolynomial<zmod>*, 2> both {&f, &g};
-                              if (std::ranges::all_of(both, [&h](const mpolynomial<zmod>* q) { return divide_if_exact(*q, h).has_value(); })) {
+                              if (std::ranges::all_of(both, [&h, stop](const mpolynomial<zmod>* q) { return divide_if_exact(*q, h, stop).has_value(); })) {
                                 return gcd_normal(c * h);
                               }
                               return std::nullopt;

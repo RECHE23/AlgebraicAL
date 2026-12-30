@@ -1844,8 +1844,13 @@ namespace {
                         return on_ring(ring, [&]<class Ring>(Ring) {
                                          const auto x {read_mpoly<Ring>(a, variables, modulus)};
                                          const auto y {read_mpoly<Ring>(b, variables, modulus)};
-                                         // Always without the GIL: two terms may still be a long division.
-                                         const auto q {computed(true, [&] { return divide_if_exact(x, y); })};
+                                         // Always without the GIL; past 16 terms or a total degree of 64 (two terms
+                                         // may still be a long division), on a thread of its own, which Ctrl-C stops.
+                                         constexpr std::int64_t degree {64};
+                                         const bool             slow   {heavy(x) || heavy(y) || x.total_degree() > degree};
+                                         const auto             q      {interruptible(slow, [&](algebraical::stop_flag stop) {
+                                                                                        return divide_if_exact(x, y, stop);
+                                                                                      })};
                                          return q ? terms_of_mpoly<Ring>(*q) : Py_NewRef(Py_None);
                                        });
                       });

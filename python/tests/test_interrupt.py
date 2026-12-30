@@ -38,14 +38,14 @@ def swinnerton_dyer(primes):
 
 
 class TestInterrupt(unittest.TestCase):
-    def interrupted(self, call, delay=0.3):
+    def interrupted(self, call, delay=0.3, limit=30):
         timer = threading.Timer(delay, _thread.interrupt_main)
         start = time.monotonic()
         timer.start()
         with self.assertRaises(KeyboardInterrupt):
             call()
         timer.join()
-        self.assertLess(time.monotonic() - start, 30)
+        self.assertLess(time.monotonic() - start, limit)
 
     def test_lattice(self):
         # 40 vectors with 1500-bit entries: seconds of reduction.
@@ -193,6 +193,13 @@ class TestInterrupt(unittest.TestCase):
             lambda: ComplexAlgebraic.roots(sd),
         ):
             self.interrupted(call)
+
+    def test_mpoly_divide(self):
+        # (1 + w + x + y + z)^40 by its 20th power: 135 751 terms by 10 626, some 25 s, polled at each term; the
+        # call stops long before it would end.
+        linear = {(0, 0, 0, 0): 1, (1, 0, 0, 0): 1, (0, 1, 0, 0): 1, (0, 0, 1, 0): 1, (0, 0, 0, 1): 1}
+        a, b = mpoly.power(linear, 40), mpoly.power(linear, 20)
+        self.interrupted(lambda: mpoly.divide(a, b), limit=5)
 
     def test_mpoly_reduce(self):
         # x^3000000 by x − y: three million steps, each of one term; the GIL released, so another thread advances.
