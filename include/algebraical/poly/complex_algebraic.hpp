@@ -28,6 +28,73 @@
 #include "polynomial.hpp"
 
 namespace algebraical {
+  namespace detail {
+    //! \brief `f(z) / f'(z)` in complex balls, `z` exact. \param[in] f The polynomial, of degree at least 1.
+    //! \param[in] re,im The point's parts. \param[in] bits The precision. \return It (not finite when `f'(z)`'s
+    //! ball holds 0).
+    [[nodiscard]] constexpr real::complex_ball newton_quotient(const polynomial<integer>& f,
+                                                               const real::bigfloat&      re,
+                                                               const real::bigfloat&      im,
+                                                               std::size_t                bits)
+    {
+      const real::complex_ball z     {real::ball {re}, real::ball {im}};
+      const std::size_t        n     {f.coefficients().size()};
+      real::complex_ball       value {real::ball {f.coefficient(n - 1), bits}, real::ball {}};
+      real::complex_ball       slope {real::ball {}, real::ball {}};
+      for (std::size_t k {n - 1}; k > 0; --k) {
+        slope = add(mul(slope, z, bits), value, bits);
+        value = add(mul(value, z, bits), real::complex_ball {real::ball {f.coefficient(k - 1), bits}, real::ball {}}, bits);
+      }
+      return div(value, slope, bits);
+    }
+
+    /*!
+     * \brief A ball of `target` bits of the one root of `f` in `isolating`, by Newton's iteration from its midpoint,
+     *        the bits doubled at each step from `from`, so that the whole costs about two steps at `target` bits;
+     *        proven: a polynomial of degree `n` has a root within `n |f(z) / f'(z)|` of any `z`, and a disk inside
+     *        `isolating`, which holds one root, holds that one.
+     * \param[in] f The polynomial, of degree at least 1. \param[in] isolating A ball that holds one root of `f` and no
+     *            other. \param[in] from The bits `isolating`'s midpoint is good to. \param[in] target The bits, past
+     *            `from`. \param[in] stop Polled at each step.
+     * \return The ball, within `2^(−target − 1)` of its larger part; nothing when `f'` vanishes on the way or the
+     *         disk is wider than that or not inside `isolating`. \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] constexpr std::optional<real::complex_ball> newton_ball(const polynomial<integer>& f,
+                                                                          const real::complex_ball&  isolating,
+                                                                          std::size_t                from,
+                                                                          std::size_t                target,
+                                                                          stop_flag                  stop = nullptr)
+    {
+      constexpr std::size_t guard {32};
+      const std::size_t     w     {real::detail::checked_precision(target + guard)};
+      real::bigfloat        re    {isolating.real().midpoint()};
+      real::bigfloat        im    {isolating.imaginary().midpoint()};
+      std::size_t           bits  {from};
+      while (bits < w) {
+        throw_if_stopped(stop);
+        bits = std::min(2 * bits, w);
+        const real::complex_ball step {newton_quotient(f, re, im, bits)};
+        if (!step.is_finite()) {
+          return std::nullopt;
+        }
+        re = sub(re, step.real().midpoint(), bits);
+        im = sub(im, step.imaginary().midpoint(), bits);
+      }
+      const real::complex_ball q      {newton_quotient(f, re, im, w)};
+      const real::bigfloat     degree {integer {f.degree()}};
+      const real::bigfloat     r      {real::detail::up_mul(degree, real::detail::largest_modulus(q))};
+      real::complex_ball       disk   {real::ball {re, r}, real::ball {im, r}};
+      real::bigfloat           size   {real::detail::magnitude(re)};
+      if (size < real::detail::magnitude(im)) {
+        size = real::detail::magnitude(im);
+      }
+      if (real::detail::times_power_of_two(size, -real::detail::signed_bits(target) - 1) < r || !isolating.contains(disk)) {
+        return std::nullopt;
+      }
+      return disk;
+    }
+  } // namespace detail
+
 
   /*!
    * \brief A complex algebraic number, exact: a root of an irreducible, primitive integer polynomial (its leading
@@ -273,6 +340,9 @@ namespace algebraical {
       const std::optional<rational> exact {rational_part(imaginary)};
       if (exact.has_value()) {
         return exact->to_string();
+      }
+      if (!imaginary && is_real()) { // a real number's digits by its real isolation, refined in one variable
+        return to_real().to_string(digits);
       }
       std::size_t precision {(digits * 4) + 16};
       real::ball  part      {part_ball(imaginary, precision)};
@@ -534,6 +604,16 @@ namespace algebraical {
     {
       static_cast<void>(real::detail::checked_precision(precision));
       complex_algebraic z {*this};
+      // A number not real by Newton's iteration first, the bits doubled at each step; the roots isolated again only
+      // when that cannot prove its ball (a real number's ball keeps its imaginary part exactly 0 by isolation).
+      std::optional<real::complex_ball> narrow;
+      if (z.precision_ < precision && !z.ball_.is_real()) {
+        narrow = detail::newton_ball(z.minimal_polynomial(), z.ball_, z.precision_, precision);
+      }
+      if (narrow.has_value()) {
+        z.ball_      = std::move(*narrow);
+        z.precision_ = precision;
+      }
       while (z.precision_ < precision) {
         z.refine();
       }

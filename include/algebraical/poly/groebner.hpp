@@ -497,17 +497,19 @@ namespace algebraical {
       return holds;
     }
 
-    //! \brief The growth, as a fraction `1/8` of the agreeing primes, between two reconstructions of
-    //!        \ref multimodular_basis, at most an eighth more primes than needed.
+    //! \brief The growth, as a fraction `1/8` of the agreeing primes, between two failed reconstructions of
+    //!        \ref multimodular_basis; at most an eighth more primes than needed, and one more to confirm.
     inline constexpr std::size_t reconstruction_step {8};
 
     /*!
      * \brief A reduced basis over the rationals by the multimodular method: its images modulo the primes below
      *        `2^62`, combined while their leading monomials agree (on a change, the majority wins: unlucky primes are
      *        finitely many), reconstructed, and returned once a reconstruction repeats and is proven. A
-     *        reconstruction costs the square of the product's size per coefficient, so it is tried only once the
-     *        primes have grown by an eighth (\ref reconstruction_step), and first on the coefficient that failed
-     *        last: Katsura-7 in lex needs 1150 primes, and reconstructing at each took 125 s.
+     *        reconstruction costs the square of the product's size per coefficient, so that after a failure it is
+     *        tried again only once the primes have grown by an eighth (\ref reconstruction_step), and first on the
+     *        coefficient that failed last: Katsura-7 in lex needs 1150 primes, and reconstructing at each took 125
+     *        s. After a success, the next prime confirms or refutes the candidate; after a repeat that its proof
+     *        refutes, the growth resumes.
      * \param[in] like A polynomial of the basis's variables and order. \param[in] image_of The image modulo a prime,
      *            nonempty, its elements sorted alike, or nothing when the prime does not serve. \param[in] proven
      *            Whether a candidate is the basis. \param[in] stop A flag that stops it, polled at each prime.
@@ -584,11 +586,12 @@ namespace algebraical {
         if (!whole) {
           last.reset();
         }
-        else if (last == candidate && proven(candidate)) {
-          found = std::move(candidate);
-        }
-        else {
+        else if (last != candidate) {
+          next = agree + 1; // a new candidate: the next prime tells whether it repeats
           last = std::move(candidate);
+        }
+        else if (proven(candidate)) {
+          found = std::move(candidate);
         }
       }
       return std::move(found).value();

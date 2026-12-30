@@ -34,9 +34,26 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
   `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
   it takes 0.05 s.
+- The 2026.12.23 entry of the series lifting (A-17) gave "before" times that were not those of 2026.12.22 (A-45).
+  Measured on the wheels of both releases, through `mpoly.factor`, best of three: `x² − y^1000`, 1.5 s to 0.5 s;
+  `x² − y^2000`, 10 s to 1.95 s (not 8 s to 0.44 s, nor past 120 s to 1.75 s).
 
 ### Changed
 
+- **`ComplexAlgebraic` writes thousands of digits in milliseconds** (A-43): `str`, `to_string` and `complex()`
+  narrowed the number's ball by isolating every root again at each doubling of the bits, for each part, which cost
+  the square of the digits (a root of `x³ + x + 3` to 6000 digits: 1.9 s, 0.04 s in 2026.12.22). A number not real
+  now takes Newton's iteration from its ball, the bits doubled at each step, proven by the disk of radius
+  `n |f(z) / f'(z)|` that holds a root and lies inside the ball; a real one, its real isolation. 6000 digits take
+  0.01 to 0.02 s for each root of `x³ + x + 3`, `x⁴ − 2` and `x⁵ − x − 1`, the text unchanged.
+- **The multimodular Gröbner basis over Q confirms a candidate at the next prime** (A-38): after a reconstruction
+  that succeeded it waited, like after one that failed, for an eighth more primes before the repeat that confirms it,
+  so that it used up to about a quarter more primes than needed. A basis of 42 primes took 49; it takes 43.
+- **`mpoly.power` computes small powers on the calling thread** (A-35): every power of two terms or more past the
+  square ran on a thread of its own, so that Ctrl-C could stop it, and the thread cost some 40 µs, most of `(x + y)³`.
+  The thread now waits for a power whose last squaring may pass 4096 products, the result holding at most
+  `C(t − 1 + e, t − 1)` terms, or for a coefficient past 256 bits. `(x + y)³` takes 8 µs, 51 µs in 2026.12.23;
+  `(x + y)^63`, the largest power of two terms on the calling thread, 0.11 ms.
 - The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
   weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
   campaign without its having compared anything.

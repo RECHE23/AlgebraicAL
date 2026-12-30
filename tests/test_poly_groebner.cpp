@@ -256,6 +256,39 @@ TEST(poly_groebner_modular)
   EXPECT(d::certified(d::buchberger_basis<rational>(not_groebner), not_groebner));
 }
 
+TEST(poly_groebner_modular_primes)
+{
+  namespace d = algebraical::detail;
+  using Z     = mpolynomial<zmod>;
+  // A candidate reconstructed is confirmed by the next prime (A-38), not after an eighth more: the basis {x − 3^820/7}
+  // needs the fewest primes whose product P has P/2 ≥ (3^820)², and takes at most an eighth more, and one to confirm.
+  const monomial_order g         {monomial_order::grevlex};
+  const Q              x         {Q::variable(0, opaque(1), {}, g)};
+  integer              numerator {1};
+  for (std::size_t k {0}; k < 820; ++k) {
+    numerator *= integer {3};
+  }
+  std::size_t calls {0};
+  const auto  image_of = [&](algebraical::limb prime) -> std::optional<std::vector<Z>> {
+                           ++calls;
+                           const integer m {prime};
+                           const zmod    c {zmod {numerator, m} / zmod {integer {7}, m}};
+                           return std::vector<Z> {Z::variable(0, 1, m, g) - Z::constant(c, 1, g)};
+                         };
+  const std::vector<Q> basis {d::multimodular_basis(x, image_of, [](std::span<const Q>) { return true; })};
+  EXPECT(basis == (std::vector<Q> {x - Q::constant(rational {numerator, integer {7}}, 1, g)}));
+  std::size_t       needed   {0};
+  integer           product  {1};
+  algebraical::limb prime    {d::word_prime_start + 1};
+  while ((product >> 1U) < numerator * numerator) {
+    prime    = d::word_prime_below(prime);
+    product *= integer {prime};
+    ++needed;
+  }
+  EXPECT(calls > needed);
+  EXPECT(calls <= needed + (needed / 8) + 1); // 43 of 42 here; 49 before
+}
+
 TEST(poly_groebner_fglm)
 {
   namespace d = algebraical::detail;
