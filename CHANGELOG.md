@@ -53,6 +53,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
+- **`mpoly.factor` over Z tries primes of growing size before the proven bound**: after the prime of 64 bits failed,
+  Wang's lifting went straight to a prime above the proven bound, thousands of bits for high degrees. It now starts
+  past twice the largest coefficient and doubles the size at each failure, each lifting certified by the product of
+  its factors as before. `x² − 2^200·y^4000`, whose factors need 101 bits, took 142 s with a prime of about 4200 bits;
+  it takes 13 s with one of 202 bits. A lifting that has just failed is no longer repeated with `lc` on every factor
+  when `lc` is constant and the image's content ±1, where the two are the same lifting.
 - **The GCD of two polynomials in one variable modulo a word prime answers at once**: Euclid's algorithm modulo the
   prime is the GCD there, but the result was still checked by dividing both operands, and the polynomial of higher
   degree was written with a word per degree. The check is gone, and a polynomial of few terms is first reduced

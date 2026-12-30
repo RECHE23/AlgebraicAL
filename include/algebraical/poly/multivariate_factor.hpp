@@ -913,9 +913,28 @@ namespace algebraical {
       return prime;
     }
 
-    //! \brief The bits of the prime tried first by \ref factor_lifted, whose Wang's lifting the product of its factors
-    //!        certifies; the proven bound (thousands of bits for high degrees) serves only after.
+    //! \brief The least bits of the prime tried first by \ref factor_lifted, whose Wang's lifting the product of its
+    //!        factors certifies; the proven bound (thousands of bits for high degrees) serves only after.
     inline constexpr std::size_t first_prime_bits {64};
+
+    /*!
+     * \brief The bits of the primes \ref factor_lifted tries before the proven bound: from past `2^64` and twice the
+     *        largest coefficient of `f`, each twice the last, while below the bound's (the first always).
+     * \param[in] f The polynomial. \param[in] bound The bits of the proven bound. \return The bits, increasing.
+     */
+    [[nodiscard]] constexpr std::vector<std::size_t> trial_prime_bits(const mpolynomial<integer>& f,
+                                                                      std::size_t                 bound)
+    {
+      std::size_t height {0};
+      for (std::size_t k {0}; k < f.term_count(); ++k) {
+        height = std::max(height, f.coefficient(k).bit_length());
+      }
+      std::vector<std::size_t> out {std::max(first_prime_bits, height + 1)};
+      while (2 * out.back() < bound) {
+        out.push_back(2 * out.back());
+      }
+      return out;
+    }
 
     /*!
      * \brief Zassenhaus's recombination of factors lifted as power series in the shifted variables: their subsets by
@@ -981,10 +1000,25 @@ namespace algebraical {
     }
 
     /*!
+     * \brief Whether the lifting with `lc` on every factor may succeed where the precomputed one has failed: not when
+     *        `lc` is constant and the image's content is ±1, for the precomputation has then imposed the true
+     *        factors' leading coefficients (up to sign), and the other lifting is the same, each factor times
+     *        `lc / lc(h_i)`, coefficients that a prime too small for the first cannot hold either.
+     * \param[in] f The polynomial. \param[in] v The main variable. \param[in] chosen The point. \return Whether.
+     */
+    [[nodiscard]] constexpr bool common_lifting_differs(const mpolynomial<integer>& f,
+                                                        std::size_t                 v,
+                                                        const evaluation&           chosen)
+    {
+      return !leading_in(f, v).is_constant() || abs(chosen.content) != integer {1};
+    }
+
+    /*!
      * \brief Wang's lifting modulo a prime, kept when its factors, read over the integers, multiply back to `f`: with
-     *        the leading coefficients precomputed, else with `lc` imposed on every factor. The product certifies them
-     *        whatever the prime: `r` factors of `f`, each of positive degree in `x_v` (`lc` does not vanish at the
-     *        point), whose images make up the `r` irreducible factors of the image, so each is irreducible.
+     *        the leading coefficients precomputed, else (\ref common_lifting_differs) with `lc` imposed on every
+     *        factor. The product certifies them whatever the prime: `r` factors of `f`, each of positive degree in
+     *        `x_v` (`lc` does not vanish at the point), whose images make up the `r` irreducible factors of the image,
+     *        so each is irreducible.
      * \param[in] f The polynomial, its leading coefficient positive. \param[in] v The main variable.
      * \param[in] chosen The point, its image factored into at least two. \param[in] leads The factorisation of
      *            `lc`. \param[in] prime The prime, dividing neither the image's `lc` nor its discriminant.
@@ -1023,7 +1057,15 @@ namespace algebraical {
                             return true;
                           };
       const std::optional<lifting> precomputed {wang_lifting(f, chosen, leads, prime)};
-      return (precomputed && accept(*precomputed)) || accept(common_lifting(f, v, chosen, prime, point));
+      if (precomputed) {
+        if (accept(*precomputed)) {
+          return true;
+        }
+        if (!common_lifting_differs(f, v, chosen)) {
+          return false;
+        }
+      }
+      return accept(common_lifting(f, v, chosen, prime, point));
     }
 
     /*!
@@ -1088,19 +1130,23 @@ namespace algebraical {
         out.push_back(f);
         return;
       }
-      // First Wang's lifting modulo a prime of 64 bits dividing neither lc nor disc of the image (so that the images
-      // stay coprime), certified by the product. Then the proven bound: a factor h of lc(f)·f has
-      // |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure), P above twice that (x² − y^4000: about 4000 bits).
-      const integer avoid {chosen.image.leading() * chosen.discriminant};
-      if (lifted_at(f, v, chosen, leads, prime_above(integer {1} << first_prime_bits, avoid, stop), out, stop)) {
-        return;
-      }
-      const mpolynomial<integer> lead {leading_in(f, v)};
-      std::uint64_t              bits {0};
+      // The proven bound: a factor h of lc(f)·f has |h|_∞ ≤ 2^(Σ deg_w) · |lc(f)·f|_1 (Mahler's measure), P above
+      // twice that (x² − y^4000: about 4000 bits). Before it, Wang's lifting modulo smaller primes dividing neither lc
+      // nor disc of the image (so that the images stay coprime), each certified by the product: from 64 bits and
+      // past twice f's coefficients (x² − 2^200·y^4000: 202 bits), doubled at each failure.
+      const integer              avoid {chosen.image.leading() * chosen.discriminant};
+      const mpolynomial<integer> lead  {leading_in(f, v)};
+      std::uint64_t              bits  {0};
       for (std::size_t w {0}; w < f.variables(); ++w) {
         bits += static_cast<std::uint64_t>(lead.degree(w) + f.degree(w));
       }
-      factor_at(f, v, chosen, leads, prime_above((norm1(lead) * norm1(f)) << (bits + 1), avoid, stop), out, stop);
+      const integer bound {(norm1(lead) * norm1(f)) << (bits + 1)};
+      for (const std::size_t size : trial_prime_bits(f, bound.bit_length())) {
+        if (lifted_at(f, v, chosen, leads, prime_above(integer {1} << size, avoid, stop), out, stop)) {
+          return;
+        }
+      }
+      factor_at(f, v, chosen, leads, prime_above(bound, avoid, stop), out, stop);
     }
 
     /*!
