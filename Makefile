@@ -73,7 +73,7 @@ help:
 	@echo "  make compete         The integer layer against GMP, Boost and FLINT where installed (informational)"
 	@echo "  make check-pins      One SciForge version pinned everywhere"
 	@echo "  make check-layers    Headers include only their layer or lower ones, without a cycle"
-	@echo "  make fast-math-check -ffast-math and -ffinite-math-only refused"
+	@echo "  make fast-math-check Each header alone refuses -ffast-math and the parts of it a macro reveals"
 	@echo "  make cxx17-check     Each header alone refuses C++17 with the library's message"
 	@echo "  make version-check   pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit    Before each commit: format, headers, doc, coverage at 100 %"
@@ -167,19 +167,31 @@ constexpr-check:
 	 [ $$status -eq 0 ] && echo "constexpr-check: $(words $(wildcard tests/$(TESTS))) test files under $(CONSTEXPR_CXX)"; \
 	 exit $$status
 
-# The modes the library refuses (core/config.hpp): algebraical.hpp must fail to compile under -ffast-math and under
-# -ffinite-math-only, with the library's own message, under each compiler; a refusal that stopped firing fails here.
+# The modes the library refuses (core/config.hpp): each public header included alone must fail to compile under each
+# flag, under each compiler, with the library's message as its first error; a refusal that stopped firing, or a header
+# that no longer reaches it, fails here. The preprocessor alone (-E) decides it, under the same predefined macros, and
+# GCC would parse a whole header after an #error. Clang reveals none of GCC's parts of -ffast-math (no macro), so that
+# they are tried under GCC alone; commas stand for spaces within one set of flags.
+comma               := ,
+FAST_MATH_FLAGS     := -ffast-math -ffinite-math-only -Ofast
+FAST_MATH_GCC_FLAGS := -funsafe-math-optimizations -ffast-math,-fno-finite-math-only -freciprocal-math -fno-signed-zeros \
+                       -fassociative-math,-fno-signed-zeros,-fno-trapping-math
 fast-math-check:
 	@status=0; for c in $(HEADERS_ALONE_CXX); do \
-	   for flag in -ffast-math -ffinite-math-only; do \
-	     if out=$$(printf '#include <algebraical/algebraical.hpp>\n' | $$c $(CXXSTD) $$flag -fsyntax-only $(INCLUDES) -x c++ - 2>&1); \
-	     then echo "fast-math-check: $$c $$flag compiles algebraical.hpp"; status=1; \
-	     else case "$$out" in *"AlgebraicAL needs IEEE 754 arithmetic"*) ;; \
-	       *) echo "fast-math-check: $$c $$flag fails, but not on the library's refusal:"; echo "$$out" | head -5; status=1 ;; esac; \
-	     fi; \
+	   case $$c in *clang*) sets="$(FAST_MATH_FLAGS)";; *) sets="$(FAST_MATH_FLAGS) $(FAST_MATH_GCC_FLAGS)";; esac; \
+	   for set in $$sets; do flags=$$(echo "$$set" | tr ',' ' '); \
+	     for h in $(ALONE_HEADERS); do \
+	       if out=$$(printf '#include <%s>\n' "$$h" | $$c $(CXXSTD) $$flags -E -o /dev/null $(INCLUDES) -x c++ - 2>&1); \
+	       then echo "fast-math-check: $$c $$flags compiles $$h"; status=1; \
+	       else case "$$(echo "$$out" | grep -m1 'error:')" in *"AlgebraicAL needs IEEE 754 arithmetic"*) ;; \
+	         *) echo "fast-math-check: $$h under $$c $$flags fails first on another error:"; \
+	            echo "$$out" | grep -m1 'error:'; status=1 ;; esac; \
+	       fi; \
+	     done; \
 	   done; \
 	 done; \
-	 [ $$status -eq 0 ] && echo "fast-math-check: -ffast-math and -ffinite-math-only refused under $(HEADERS_ALONE_CXX)"; \
+	 [ $$status -eq 0 ] && echo "fast-math-check: each of the $(words $(ALONE_HEADERS)) headers refuses" \
+	   "$(FAST_MATH_FLAGS) under $(HEADERS_ALONE_CXX), and $(subst $(comma), ,$(FAST_MATH_GCC_FLAGS)) under GCC"; \
 	 exit $$status
 
 # A standard older than C++20 (version.hpp, which core/config.hpp includes): each public header included alone under

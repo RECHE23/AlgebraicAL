@@ -293,17 +293,18 @@ static_assert(lll(imatrix {{1, 0, 0, 1345}, {0, 1, 0, 35}, {0, 0, 1, 154}}) ==
   holds the image of every point of their operands' balls (the midpoint's rounding error plus the radii propagated
   by a bound of the derivative), so an error bound travels with a computation; a ball that meets a pole or leaves a
   domain gives an indeterminate one. `contains` and `overlaps` are decided exactly.
-- **Intervals** (`real/interval.hpp`, included on its own): `interval`, two `double`s `[lower, upper]`, a fast
-  enclosure for bounds within the `double` range: `+ − × ÷`, `sqrt` (a lower bound left slightly negative taken as
-  0), `square`, `abs` and `hull`, each bound moved one ulp outward after the hardware's operation, so that the result
-  holds in every rounding mode; a divisor holding 0 gives the whole line, an overflow an infinite bound, and no bound
-  is ever NaN or subnormal, which keeps them right when a library built with `-ffast-math` flushes subnormals to zero
+- **Intervals** (`real/interval.hpp`, included on its own): `interval`, two `double`s `[lower, upper]`, a fast enclosure
+  for bounds within the `double` range: `+ − × ÷`, `sqrt` (a lower bound left slightly negative taken as 0), `square`,
+  `abs` and `hull`, each bound moved one ulp outward after the hardware's operation, so that the result holds in every
+  rounding mode; a divisor holding 0 gives the whole line, an overflow an infinite bound, and no bound is ever NaN or
+  subnormal, which keeps them right when a library built with `-ffast-math` flushes subnormals to zero
   (`subnormals_flushed()` tells). Conversions from `double` (exact), `rational` and `ball`, and to `ball`; the
-  operations `constexpr`. The header refuses `-ffast-math`, `/fp:fast` and the x87's wider evaluation; GCC's
-  `-funsafe-math-optimizations` and `-freciprocal-math`, which no macro reveals, are not supported. Per operation (GCC
-  15 -O2, x86-64): 4.0 ns for a sum, 14 ns for a product, 25 ns for a quotient and 40 ns for a square root, against
-  0.25, 0.74, 1.9 and 4.4 µs for balls of 128 bits (`make bench`, `bench_real`). Where cancellation widens the
-  bounds too far, the caller turns to a ball: an interval is never wrong, only wide.
+  operations `constexpr`. The header refuses the x87's wider evaluation and, as the whole library does, `-ffast-math`,
+  `/fp:fast` and GCC's `-funsafe-math-optimizations` and `-freciprocal-math`; under Clang, where no macro reveals the
+  last two, they are not supported. Per operation (GCC 15 -O2, x86-64): 4.0 ns for a sum, 14 ns for a product, 25 ns for
+  a quotient and 40 ns for a square root, against 0.25, 0.74, 1.9 and 4.4 µs for balls of 128 bits (`make bench`,
+  `bench_real`). Where cancellation widens the bounds too far, the caller turns to a ball: an interval is never wrong,
+  only wide.
 
 ```cpp
 using algebraical::real::bigfloat;
