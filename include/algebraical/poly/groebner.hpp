@@ -498,7 +498,7 @@ namespace algebraical {
     }
 
     //! \brief The growth, as a fraction `1/8` of the agreeing primes, between two failed reconstructions of
-    //!        \ref multimodular_basis: at most an eighth more primes than needed, and one more to confirm.
+    //!        \ref multimodular_basis; at most an eighth more primes than needed, and one more to confirm.
     inline constexpr std::size_t reconstruction_step {8};
 
     /*!

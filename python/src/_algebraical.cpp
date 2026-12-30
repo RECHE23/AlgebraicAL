@@ -1955,8 +1955,9 @@ namespace {
     const double  k     {std::min(terms - 1, power)}; // C(t − 1 + e, k), k the lesser of t − 1 and e
     const double  n     {(terms - 1) + power};
     double        bound {1};
-    for (double i {1}; i <= k && bound * bound <= products; ++i) {
-      bound = bound * (n - k + i) / i;
+    for (std::uint64_t i {1}; static_cast<double>(i) <= k && bound * bound <= products; ++i) {
+      const double step {static_cast<double>(i)};
+      bound = bound * (n - k + step) / step;
     }
     bool wide {false};
     for (std::size_t j {0}; j < t && !wide; ++j) {

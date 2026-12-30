@@ -37,8 +37,8 @@ namespace algebraical {
                                                                const real::bigfloat&      im,
                                                                std::size_t                bits)
     {
-      const real::complex_ball z {real::ball {re}, real::ball {im}};
-      const std::size_t        n {f.coefficients().size()};
+      const real::complex_ball z     {real::ball {re}, real::ball {im}};
+      const std::size_t        n     {f.coefficients().size()};
       real::complex_ball       value {real::ball {f.coefficient(n - 1), bits}, real::ball {}};
       real::complex_ball       slope {real::ball {}, real::ball {}};
       for (std::size_t k {n - 1}; k > 0; --k) {
@@ -83,7 +83,7 @@ namespace algebraical {
       const real::complex_ball q      {newton_quotient(f, re, im, w)};
       const real::bigfloat     degree {integer {f.degree()}};
       const real::bigfloat     r      {real::detail::up_mul(degree, real::detail::largest_modulus(q))};
-      const real::complex_ball disk   {real::ball {re, r}, real::ball {im, r}};
+      real::complex_ball       disk   {real::ball {re, r}, real::ball {im, r}};
       real::bigfloat           size   {real::detail::magnitude(re)};
       if (size < real::detail::magnitude(im)) {
         size = real::detail::magnitude(im);

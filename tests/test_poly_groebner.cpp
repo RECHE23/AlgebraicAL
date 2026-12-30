@@ -277,9 +277,9 @@ TEST(poly_groebner_modular_primes)
                          };
   const std::vector<Q> basis {d::multimodular_basis(x, image_of, [](std::span<const Q>) { return true; })};
   EXPECT(basis == (std::vector<Q> {x - Q::constant(rational {numerator, integer {7}}, 1, g)}));
-  std::size_t      needed  {0};
-  integer          product {1};
-  algebraical::limb prime  {d::word_prime_start + 1};
+  std::size_t       needed   {0};
+  integer           product  {1};
+  algebraical::limb prime    {d::word_prime_start + 1};
   while ((product >> 1U) < numerator * numerator) {
     prime    = d::word_prime_below(prime);
     product *= integer {prime};
