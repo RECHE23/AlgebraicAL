@@ -12,6 +12,8 @@
 #ifndef ALGEBRAICAL_CORE_RANDOM_HPP
 #define ALGEBRAICAL_CORE_RANDOM_HPP
 
+#include "config.hpp"
+
 #include <cstdint>
 
 namespace algebraical {

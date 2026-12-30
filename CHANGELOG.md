@@ -18,8 +18,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 ### Added
 
 - **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can
-  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`), and an `#error` under a
-  standard older than C++20. `make release-bump` writes it and `make version-check` compares it with
+  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`). Under a standard older than
+  C++20 every header, even included alone (`<algebraical/poly/poly.hpp>`, say), stops first on one message, "AlgebraicAL
+  needs C++20 or later", where a layer's header gave only the compiler's errors on the C++20 code; `make cxx17-check`
+  proves it for each header under each compiler. `make release-bump` writes it and `make version-check` compares it with
   pyproject.toml. The README names the compilers CI tests (GCC 14, Clang 18 and 21, MSVC of Visual Studio 2022), not
   older ones it never built with.
 - **`real::interval`, an enclosure of two `double`s** (`real/interval.hpp`), for error bounds that fit the `double`
