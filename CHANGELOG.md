@@ -7,6 +7,19 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ## Unreleased
 
+### Breaking
+
+- **Three refusals published in December under Fixed, named here because they can break code.** Each turns an input
+  that used to return into an exception; the answers they replaced were wrong or would not have ended:
+  - 2026.12.21: `gcd` and `groebner_basis` in several variables over `Z/nZ` throw `std::domain_error` (Python:
+    `ValueError`) unless `n` is prime or 1, where a composite `n` gave wrong GCDs silently;
+  - 2026.12.21: in Python, `ComplexAlgebraic.from_index` raises `ValueError` for a reducible polynomial, where
+    `x^2 - 1` gave a number that printed `-1` and was unequal to `-1` (C++'s `complex_algebraic::from_index` still
+    takes the polynomial as irreducible, unchecked);
+  - 2026.12.22: `mpoly.factor` over a field too small for any point to serve throws `std::length_error` (Python:
+    `OverflowError`) when Kronecker's substitution would pass degree `2^20`, where it factored a univariate
+    polynomial of that degree, deaf to Ctrl-C.
+
 ### Added
 
 - **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can

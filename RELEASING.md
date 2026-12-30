@@ -63,4 +63,5 @@ comparative fuzzing of every push.
 
 | Last finding | What | Fixed in |
 | --- | --- | --- |
+| 2026-12-29 | `rational::to_double` and `bigfloat::to_double` returned 0 for normal values below about 2^-970 under the processor's flush-to-zero or denormals-are-zero mode | 2027.1.0 |
 | 2026-12-27 | The multivariate GCD modulo a composite gave wrong answers, silently (1 for 2 and 4 modulo 6); a moved-from `fq_field` or `fq` wrote past its storage | 2026.12.21 |
