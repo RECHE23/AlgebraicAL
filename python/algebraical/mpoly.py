@@ -133,6 +133,11 @@ def factor(a: Mapping[tuple[int, ...], Coefficient],
     power series when the image splits further). Over a field too small for any point to serve, Kronecker's
     substitution.
 
+    Time: a recombination tries products of subsets of the image's factors, so that the number of products tried can
+    grow exponentially with the number of those factors, even far below Kronecker's limit of degree 2^20. Over GF(2)
+    and the other small fields, where an image splits into many factors, a product in four variables can take
+    minutes. Ctrl-C stops the call.
+
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime.
         OverflowError: over a field too small for any point to serve, Kronecker's substitution would pass degree

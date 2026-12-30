@@ -1389,6 +1389,9 @@ namespace algebraical {
      * \brief The irreducible factors over a prime field too small for any point to serve, by Kronecker's
      *        substitution: `f(t^(b_0), …, t^(b_(n−1)))` factored in one variable, and the products of subsets of its
      *        factors, by increasing size, read back digit by digit and kept when they divide.
+     * \details The number of products tried can grow exponentially with the number of factors of the image, so that
+     *          the call can take minutes well below \ref kronecker_bound (a product in four variables over GF(2) past
+     *          90 s); only \p stop bounds it.
      * \param[in] f The polynomial, square-free, monic. \param[out] out The factors, appended, monic.
      * \param[in] stop Polled at each subset and by the univariate factorisation.
      * \throws std::length_error when the substitution's degree passes \ref kronecker_bound.
