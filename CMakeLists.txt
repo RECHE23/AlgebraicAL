@@ -136,7 +136,7 @@ if(ALGEBRAICAL_BUILD_TESTS OR ALGEBRAICAL_BUILD_BENCHMARKS OR ALGEBRAICAL_BUILD_
         CACHE PATH "Path to SciForge's include directory (the sibling checkout by default)")
     set(SCIFORGE_REPO "https://github.com/RECHE23/sciforge"
         CACHE STRING "SciForge git repository (path or URL) when fetching")
-    set(SCIFORGE_TAG "v2026.12.0" CACHE STRING "SciForge git tag when fetching")
+    set(SCIFORGE_TAG "v2026.12.1" CACHE STRING "SciForge git tag when fetching")
     if(ALGEBRAICAL_FETCH_SCIFORGE)
         algebraical_fetch_source(sciforge "${SCIFORGE_REPO}" "${SCIFORGE_TAG}")
         set(SCIFORGE_INCLUDE_DIR "${sciforge_SOURCE_DIR}/include")
