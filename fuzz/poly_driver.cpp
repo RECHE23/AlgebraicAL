@@ -33,6 +33,9 @@
 //   mgcd R O n a b                              their GCD so (Z, Q or a prime)
 //   mgb R O n f1;f2;…                           the reduced Gröbner basis of the polynomials (Q or a prime), its
 //                                               elements so, separated by ` ; ` (`none` for the zero ideal)
+//   mgbcmp R O n f1;f2;…                        `agree` when groebner_basis (F4, the multimodular method, FGLM)
+//                                               and Buchberger's algorithm alone give the same reduced basis, else
+//                                               `differ: ` and both, separated by ` | `
 //   mfactor R O n a                             the factorisation over R (Z, Q or a prime): the unit, then each irreducible
 //                                               factor so with ^multiplicity, separated by ` ; `
 //   alg O a i b j                               real algebraic numbers: α the i-th distinct real root of the integer
@@ -484,11 +487,19 @@ namespace {
     for (const std::string& text : split(f.at(4), ';')) {
       generators.push_back(parse_mpoly(ring, variables, order, text));
     }
-    std::string out;
-    for (const auto& g : algebraical::groebner_basis<typename Ring::type>(generators)) {
-      out += (out.empty() ? "" : " ; ") + mpoly_text<typename Ring::type, Ring>(g);
+    const auto written = [](const std::vector<algebraical::mpolynomial<typename Ring::type>>& basis) {
+                           std::string out;
+                           for (const auto& g : basis) {
+                             out += (out.empty() ? "" : " ; ") + mpoly_text<typename Ring::type, Ring>(g);
+                           }
+                           return out.empty() ? std::string {"none"} : out;
+                         };
+    const std::string basis {written(algebraical::groebner_basis<typename Ring::type>(generators))};
+    if (f.at(0) == "mgb") {
+      return basis;
     }
-    return out.empty() ? std::string {"none"} : out;
+    const std::string reference {written(algebraical::detail::buchberger_basis<typename Ring::type>(generators))};
+    return basis == reference ? std::string {"agree"} : "differ: " + basis + " | " + reference;
   }
 
   std::string answer(const std::vector<std::string>& f)
@@ -508,7 +519,7 @@ namespace {
       }
       return mfactor_op(residues {integer {f.at(1)}}, f);
     }
-    if (f.at(0) == "mgb") {
+    if (f.at(0) == "mgb" || f.at(0) == "mgbcmp") {
       if (f.at(1) == "Q") {
         return groebner_op(rationals {}, f);
       }
