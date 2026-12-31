@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../core/limb.hpp"
+#include "../core/stop.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../ntheory/multimodular.hpp"
@@ -98,15 +99,19 @@ namespace algebraical::detail {
    * \brief The remainder of a polynomial by another modulo a prime, in place.
    * \param[in,out] a The dividend's coefficients, from the constant up, trimmed; the remainder's on return.
    * \param[in] b The divisor's, trimmed, nonzero. \param[in] modulus The prime, below `2^63`.
+   * \param[in] stop Polled at each step, which removes the leading term.
+   * \throws algebraical::stopped when `stop` is set.
    */
   constexpr void word_rem(std::vector<limb>&                a,
                           const std::vector<limb>&          b,
-                          const ntheory::detail::modulus64& modulus)
+                          const ntheory::detail::modulus64& modulus,
+                          stop_flag                         stop = nullptr)
   {
     const limb        p       {modulus.value};
     const std::size_t n       {b.size()};
     const limb        inverse {word_inverse(b.back(), p)};
     while (a.size() >= n) {
+      detail::throw_if_stopped(stop);
       // a ← a − (lc(a) / lc(b)) · x^shift · b, its leading coefficient then zero.
       const shoup_factor factor {shoup(modulus.mul(a.back(), inverse), modulus)};
       limb*              top    {a.data() + (a.size() - n)};
@@ -121,14 +126,16 @@ namespace algebraical::detail {
   /*!
    * \brief The monic GCD of two polynomials modulo a prime, by Euclid's algorithm.
    * \param[in] a,b Their coefficients, from the constant up, trimmed, nonzero. \param[in] modulus The prime.
-   * \return The GCD's coefficients, monic.
+   * \param[in] stop Polled at each step of each remainder. \return The GCD's coefficients, monic.
+   * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr std::vector<limb> word_gcd(std::vector<limb>                 a,
                                                      std::vector<limb>                 b,
-                                                     const ntheory::detail::modulus64& modulus)
+                                                     const ntheory::detail::modulus64& modulus,
+                                                     stop_flag                         stop = nullptr)
   {
     while (!b.empty()) {
-      word_rem(a, b, modulus);
+      word_rem(a, b, modulus, stop);
       std::swap(a, b);
     }
     const limb p       {modulus.value};

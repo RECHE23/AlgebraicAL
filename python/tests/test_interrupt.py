@@ -84,6 +84,13 @@ class TestInterrupt(unittest.TestCase):
         x, y = mpoly.mul(g, a), mpoly.mul(g, b)
         self.interrupted(lambda: mpoly.gcd(x, y))
 
+    def test_mpoly_gcd_word_prime(self):
+        # Modulo 65537, x^(2^62) - 1 and x^20000 + 3x - 1: x^(2^62) by 62 squarings modulo a polynomial of degree
+        # 20 000, each some 4·10^8 products (a minute in all), polled at each row of each product.
+        f = {(2**62,): 1, (0,): -1}
+        g = {(20000,): 1, (1,): 3, (0,): -1}
+        self.interrupted(lambda: mpoly.gcd(f, g, 65537), limit=5)
+
     def test_small_field_factor(self):
         # Over GF(2), x^2 + x·y^1000 + x·y + 1: no point in x, two in y, whose images split into dozens of factors;
         # and a univariate factorisation over GF(2) of degree 1000 (15 s).

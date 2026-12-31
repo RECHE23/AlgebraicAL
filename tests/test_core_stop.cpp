@@ -1,8 +1,9 @@
 // Stopping long computations: a stop flag set beforehand stops factor, ECM, the quadratic sieve and the discrete
 // logarithm at their first poll, and so the lattice reductions, the factorisation of integer polynomials, the real and
-// complex roots, the GCDs, exact divisions and primitive parts in several variables, each engine of the Gröbner bases,
-// the matrices' eliminations, the functions of the reals and their balls, and the arithmetic of algebraic numbers; a
-// null flag never stops anything; division by zero has its own exception type.
+// complex roots, the GCDs (in one variable modulo a word prime too), exact divisions and primitive parts in several
+// variables, each engine of the Gröbner bases, the matrices' eliminations, the functions of the reals and their balls,
+// and the arithmetic of algebraic numbers; a null flag never stops anything; division by zero has its own exception
+// type.
 #include <atomic>
 #include <memory>
 #include <cstddef>
@@ -153,6 +154,29 @@ TEST(core_stop_polynomials_and_lattices)
   const std::vector<algebraical::limb>          xs    {1, 2, 3};
   EXPECT((algebraical::detail::newton_interpolation(xs, {1, 4, 2}, seven) == std::vector<algebraical::limb> {0, 0, 1}));
   EXPECT_THROWS(static_cast<void>(algebraical::detail::newton_interpolation(xs, {1, 4, 2}, seven, &stop)), stopped);
+  // The GCD in one variable modulo a word prime, at each step of each remainder and each row of each product of the
+  // repeated squaring; a null flag gives the same GCD.
+  {
+    namespace d = algebraical::detail;
+    const F                                       gx    {F::variable(0, 1, integer {65537})};
+    const F                                       gone  {F::constant(algebraical::zmod {integer {1}, integer {65537}}, 1)};
+    const F                                       high  {F::from_integers(1, {{.exponents = {999999}, .coefficient = integer {1}}}, integer {65537}) - gone};
+    const F                                       low   {(gx * gx * gx) - gone};
+    const algebraical::ntheory::detail::modulus64 m     {65537};
+    const d::word_mpoly                           wh    {d::word_image(high, 65537)};
+    const d::word_mpoly                           wl    {d::word_image(low, 65537)};
+    const d::word_mpoly                           unit  {d::word_image(gone, 65537)};
+    const std::vector<algebraical::limb>          cubic {d::word_dense(wl, 0)};
+    std::vector<algebraical::limb>                rest  {d::word_dense(wh, 0)};
+    EXPECT_THROWS(d::word_rem(rest, cubic, m, &stop), stopped);
+    EXPECT_THROWS(static_cast<void>(d::word_gcd(d::word_dense(wh, 0), cubic, m, &stop)), stopped);
+    EXPECT_THROWS(static_cast<void>(d::word_power_of_x(1000000, cubic, m, &stop)), stopped);
+    EXPECT_THROWS(static_cast<void>(d::word_univariate_gcd(wh, wl, 0, m, &stop)), stopped);
+    EXPECT_THROWS(static_cast<void>(d::univariate_image(wh, wl, unit, 0, m, &stop)), stopped);
+    EXPECT_THROWS(static_cast<void>(gcd(high, low, &stop)), stopped);
+    EXPECT(d::word_univariate_gcd(wh, wl, 0, m, nullptr) == d::word_univariate_gcd(wh, wl, 0, m));
+    EXPECT(gcd(high, low, nullptr) == low); // x^3 − 1 divides x^999999 − 1
+  }
 }
 
 TEST(core_division_by_zero)

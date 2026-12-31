@@ -51,10 +51,12 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions for arguments past
   2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut it. 64-bit builds
   answer as before.
-- **Ctrl-C stops `mpoly.divide`, and the balls, texts, floats and comparisons of algebraic numbers.** They released
-  the GIL but did not poll: `mpoly.divide` of `(1 + w + x + y + z)^40` by its 20th power ran 25 s after the keystroke,
-  `RealAlgebraic.to_ball(4000000)` of a root of `x^7 - x - 3` 38 s, its `to_string(600000)` 25 s, the comparison of
-  `sqrt(2)` with `sqrt(2) + 2^-1000000` 13 s. Past 16 terms or a total degree of 64 for a division, past degree 16 or
+- **Ctrl-C stops `mpoly.divide`, `mpoly.gcd` in one variable modulo a word prime, and the balls, texts, floats and
+  comparisons of algebraic numbers.** They released the GIL but did not poll: `mpoly.divide` of `(1 + w + x + y + z)^40`
+  by its 20th power ran 25 s after the keystroke, `mpoly.gcd` of `x^(2^62) - 1` and `x^20000 + 3x - 1` modulo 65537
+  77 s, `RealAlgebraic.to_ball(4000000)` of a root of `x^7 - x - 3` 38 s, its `to_string(600000)` 25 s, the
+  comparison of `sqrt(2)` with `sqrt(2) + 2^-1000000` 13 s. The GCD now polls at each step of its remainders and each
+  row of the products of its repeated squaring, and stops at once. Past 16 terms or a total degree of 64 for a division, past degree 16 or
   1024 bits (of a coefficient of its minimal polynomial or of the precision) for an algebraic number, and for a
   comparison whose intervals do not already part, the call runs on a thread of its own that polls a stop flag at each
   term or refinement, and stops within half a second; other calls stay on the calling thread. A comparison of two

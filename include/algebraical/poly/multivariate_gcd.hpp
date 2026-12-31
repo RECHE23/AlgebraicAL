@@ -747,22 +747,26 @@ namespace algebraical {
     /*!
      * \brief `x^e` modulo a polynomial modulo a prime, by repeated squaring.
      * \param[in] e The exponent. \param[in] g The polynomial's coefficients, trimmed, of degree at least 1.
-     * \param[in] modulus The prime. \return The remainder's coefficients, trimmed.
+     * \param[in] modulus The prime. \param[in] stop Polled at each row of each product and each step of each
+     *            remainder. \return The remainder's coefficients, trimmed.
+     * \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::vector<limb> word_power_of_x(std::uint64_t                     e,
                                                               const std::vector<limb>&          g,
-                                                              const ntheory::detail::modulus64& modulus)
+                                                              const ntheory::detail::modulus64& modulus,
+                                                              stop_flag                         stop = nullptr)
     {
       const limb p     {modulus.value};
       const auto times = [&](const std::vector<limb>& a, const std::vector<limb>& b) {
                            std::vector<limb> out(a.size() + b.size(), 0);
                            for (std::size_t i {0}; i < a.size(); ++i) {
+                             detail::throw_if_stopped(stop);
                              for (std::size_t j {0}; j < b.size(); ++j) {
                                out[i + j] = add_mod(out[i + j], modulus.mul(a[i], b[j]), p);
                              }
                            }
                            word_trim(out);
-                           word_rem(out, g, modulus);
+                           word_rem(out, g, modulus, stop);
                            return out;
                          };
       std::vector<limb> result {1};
@@ -782,12 +786,14 @@ namespace algebraical {
      *        other term by term, each `x^e` by repeated squaring: `x^3000000 − 1` and `x − 1` need no word per
      *        degree.
      * \param[in] f,g The polynomials, of positive degree in `x_v`. \param[in] v The variable. \param[in] modulus
-     *            The prime. \return The GCD's coefficients, monic.
+     *            The prime. \param[in] stop Polled at each step of the powers and of Euclid's algorithm.
+     * \return The GCD's coefficients, monic. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr std::vector<limb> word_univariate_gcd(const word_mpoly&                 f,
                                                                   const word_mpoly&                 g,
                                                                   std::size_t                       v,
-                                                                  const ntheory::detail::modulus64& modulus)
+                                                                  const ntheory::detail::modulus64& modulus,
+                                                                  stop_flag                         stop = nullptr)
     {
       const bool          swapped {f.degree(v) < g.degree(v)};
       const word_mpoly&   high    {swapped ? g : f};
@@ -799,19 +805,19 @@ namespace algebraical {
       // vector (on a 32-bit build, from 2^32 on) cannot have.
       const std::uint64_t terms   {static_cast<std::uint64_t>(high.size()) * divisor.size()};
       if (d < divisor.max_size() && terms * static_cast<std::uint64_t>(std::bit_width(d)) >= d) {
-        return word_gcd(word_dense(high, v), std::move(divisor), modulus);
+        return word_gcd(word_dense(high, v), std::move(divisor), modulus, stop);
       }
       const limb        p {modulus.value};
       std::vector<limb> remainder;
       for (std::size_t k {0}; k < high.size(); ++k) {
-        const std::vector<limb> power {word_power_of_x(high.exponents[(k * high.n) + v], divisor, modulus)};
+        const std::vector<limb> power {word_power_of_x(high.exponents[(k * high.n) + v], divisor, modulus, stop)};
         remainder.resize(std::max(remainder.size(), power.size()), 0);
         for (std::size_t i {0}; i < power.size(); ++i) {
           remainder[i] = add_mod(remainder[i], modulus.mul(high.coefficients[k], power[i]), p);
         }
       }
       word_trim(remainder);
-      return word_gcd(std::move(divisor), std::move(remainder), modulus);
+      return word_gcd(std::move(divisor), std::move(remainder), modulus, stop);
     }
 
     /*!
@@ -905,15 +911,17 @@ namespace algebraical {
      * \brief The GCD modulo a prime of two polynomials in `x_v` alone (\ref word_univariate_gcd), scaled so that its
      *        leading coefficient is the constant `γ`: Euclid's algorithm there gives the GCD itself.
      * \param[in] f,g The polynomials, in `x_v` alone, their degrees positive. \param[in] gamma `γ`, a constant.
-     * \param[in] v The variable. \param[in] modulus The prime. \return The GCD, in lexicographic order.
+     * \param[in] v The variable. \param[in] modulus The prime. \param[in] stop Polled as by \ref word_univariate_gcd.
+     * \return The GCD, in lexicographic order. \throws algebraical::stopped when `stop` is set.
      */
     [[nodiscard]] constexpr word_mpoly univariate_image(const word_mpoly&                 f,
                                                         const word_mpoly&                 g,
                                                         const word_mpoly&                 gamma,
                                                         std::size_t                       v,
-                                                        const ntheory::detail::modulus64& modulus)
+                                                        const ntheory::detail::modulus64& modulus,
+                                                        stop_flag                         stop)
     {
-      const std::vector<limb>    u     {word_univariate_gcd(f, g, v, modulus)};
+      const std::vector<limb>    u     {word_univariate_gcd(f, g, v, modulus, stop)};
       const limb                 scale {gamma.coefficients.front()};
       word_mpoly                 out   {f.n};
       std::vector<std::uint64_t> e(f.n, 0);
@@ -950,7 +958,7 @@ namespace algebraical {
                                                                  bool                              dense = false)
     {
       if (params.empty()) {
-        return univariate_image(f, g, gamma, v, modulus);
+        return univariate_image(f, g, gamma, v, modulus, stop);
       }
       const std::size_t                  y     {params.back()};
       const std::span<const std::size_t> rest  {params.first(params.size() - 1)};
@@ -1565,7 +1573,7 @@ namespace algebraical {
       if (params.empty()) {
         // In x_v alone, Euclid's algorithm modulo p gives the GCD itself: no trial division (whose quotient, for
         // x^3000000 − 1 by x − 1, holds three million terms).
-        return gcd_normal(c * field_polynomial(univariate_image(fp, gp, lead, v, modulus), p, a.order()));
+        return gcd_normal(c * field_polynomial(univariate_image(fp, gp, lead, v, modulus, stop), p, a.order()));
       }
       // An image's primitive part in x_v, when it divides both; an image of degree 0, the primitive parts coprime.
       const auto accepted = [&](const mpolynomial<zmod>& scaled) -> std::optional<mpolynomial<zmod>> {
