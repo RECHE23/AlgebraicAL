@@ -84,6 +84,10 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 - The fuzz campaigns fail when their oracle is missing and `ALGEBRAICAL_REQUIRE_ORACLES` is set, as in CI and the
   weekly long run (`fuzz/oracles.py`); locally they still skip. A missing SymPy, python-flint or mpmath passed the
   campaign without its having compared anything.
+- `fuzz/poly.py` checks Gröbner bases past SymPy's reach: systems of up to five generators in up to four variables,
+  over Q and over primes from 2 to past 2^62, in each order, whose basis by `groebner_basis` (F4, the multimodular
+  method over Q, FGLM for lex) must equal that of Buchberger's algorithm alone. Only small systems, which do not
+  reach these paths, were compared with SymPy.
 
 ## 2026.12.23 — 2026-12-29
 

@@ -21,8 +21,11 @@ Real roots are checked against SymPy's count and multiplicities (Poly.intervals)
 ball, on products of nearby linear factors (dyadic roots among them, some repeated) and on Mignotte's polynomials
 besides those to factor. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
 (computed here), and division has a reference written here that fails exactly on a leading coefficient that is not a
-unit. Without SymPy or python-flint the campaign says so and skips. The campaign is a pure function of --seed. A
-disagreement prints the seed, the case number and the operation line, then exits with status 1:
+unit. Gröbner bases are SymPy's for small systems; larger ones (up to five generators of six terms, in three variables
+over Q or in lex and four otherwise, over primes on either side of 2^62, in each order) compare groebner_basis, whose
+F4, multimodular and FGLM paths SymPy does not share, with Buchberger's algorithm alone, in the driver. Without SymPy or
+python-flint the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the seed,
+the case number and the operation line, then exits with status 1:
 
     python3 fuzz/poly.py --driver build/fuzz/fuzz/poly_driver --seed S --iterations N
 """
@@ -1046,13 +1049,39 @@ def groebner_case(rng):
     return line, " ; ".join(mpoly_text(ring, t) for t in out)
 
 
+GROEBNER_PRIMES = [2, 7, 101, 32003, 65537, 2**61 - 1, 2**63 - 25]
+
+
+def groebner_compare_case(rng):
+    """Larger systems than SymPy answers quickly: two to five polynomials of up to six terms in two or three variables
+    over Q or in lex, up to four otherwise, over a prime (word primes, where F4 and FGLM serve, and one past 2**62), in
+    each order. The driver computes the basis both by groebner_basis (F4, the multimodular method over Q, FGLM for lex)
+    and by Buchberger's algorithm alone, and answers `agree` when the reduced bases are the same."""
+    kind = rng.choice(["Q", "P"])
+    ring = Ring(kind, rng.choice(GROEBNER_PRIMES) if kind == "P" else None)
+    order = rng.choice(["lex", "grlex", "grevlex"])
+    # Buchberger's algorithm grows fastest over Q (its coefficients swell) and in lex: fewer variables there.
+    n = rng.randint(2, 3 if kind == "Q" or order == "lex" else 4)
+    top = 3 if n == 2 else 2
+    generators = []
+    for _ in range(rng.randint(2, 5 if n <= 3 else 4)):
+        p = {}
+        for _ in range(rng.randint(1, 6 if n == 2 else 4)):
+            c = ring.reduce(coefficient(rng, ring, 4))
+            if c != 0:
+                p[tuple(rng.randint(0, top) for _ in range(n))] = c
+        generators.append(p)
+    line = f"mgbcmp {ring.name()} {order} {n} " + ";".join(mpoly_text(ring, p.items()) for p in generators)
+    return line, "agree"
+
+
 def make_case(rng):
     if rng.randrange(20) == 0:
         return algebraic_case(rng)
     if rng.randrange(30) == 0:
         return complex_algebraic_case(rng)
     if rng.randrange(10) == 0:
-        return rng.choice([mpoly_case, mpoly_exact_case, groebner_case, mfactor_case])(rng)
+        return rng.choice([mpoly_case, mpoly_exact_case, groebner_case, groebner_compare_case, mfactor_case])(rng)
     op = rng.choice(["add", "sub", "mul", "mul", "mul", "divrem", "divrem", "pdivrem", "gcd", "gcd", "gcdext", "res",
                      "res", "disc", "deriv", "compose", "eval", "content", "sqf", "factor", "factor", "irred",
                      "roots", "realroots", "realballs", "complexroots"])
