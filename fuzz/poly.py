@@ -22,8 +22,9 @@ ball, on products of nearby linear factors (dyadic roots among them, some repeat
 besides those to factor. Over a composite modulus, the ring operators and pseudo-division are images of the integers'
 (computed here), and division has a reference written here that fails exactly on a leading coefficient that is not a
 unit. Gröbner bases are SymPy's for small systems; larger ones (up to five generators of six terms, in three variables
-over Q or in lex and four otherwise, over primes on either side of 2^62, in each order) compare groebner_basis, whose
-F4, multimodular and FGLM paths SymPy does not share, with Buchberger's algorithm alone, in the driver. Without SymPy or
+over Q or in lex and four otherwise, over primes from 2 to just below 2^62, all of which F4 serves, in each order)
+compare groebner_basis, whose F4, multimodular and FGLM paths SymPy does not share, with Buchberger's algorithm alone,
+in the driver. Without SymPy or
 python-flint the campaign says so and skips. The campaign is a pure function of --seed. A disagreement prints the seed,
 the case number and the operation line, then exits with status 1:
 
@@ -1049,14 +1050,17 @@ def groebner_case(rng):
     return line, " ; ".join(mpoly_text(ring, t) for t in out)
 
 
-GROEBNER_PRIMES = [2, 7, 101, 32003, 65537, 2**61 - 1, 2**63 - 25]
+# Each below 2^62, where F4 serves: past it groebner_basis is Buchberger's algorithm itself, and the case compares
+# nothing. 2^62 - 57 is the largest prime below.
+GROEBNER_PRIMES = [2, 7, 101, 32003, 65537, 2**61 - 1, 2**62 - 57]
+assert all(p < 2**62 for p in GROEBNER_PRIMES), "F4 serves only primes below 2^62"
 
 
 def groebner_compare_case(rng):
     """Larger systems than SymPy answers quickly: two to five polynomials of up to six terms in two or three variables
-    over Q or in lex, up to four otherwise, over a prime (word primes, where F4 and FGLM serve, and one past 2**62), in
-    each order. The driver computes the basis both by groebner_basis (F4, the multimodular method over Q, FGLM for lex)
-    and by Buchberger's algorithm alone, and answers `agree` when the reduced bases are the same."""
+    over Q or in lex, up to four otherwise, over a prime below 2**62 (where F4 and FGLM serve), in each order. The
+    driver computes the basis both by groebner_basis (F4, the multimodular method over Q, FGLM for lex) and by
+    Buchberger's algorithm alone, and answers `agree` when the reduced bases are the same."""
     kind = rng.choice(["Q", "P"])
     ring = Ring(kind, rng.choice(GROEBNER_PRIMES) if kind == "P" else None)
     order = rng.choice(["lex", "grlex", "grevlex"])
