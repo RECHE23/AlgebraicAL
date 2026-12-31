@@ -2171,12 +2171,24 @@ namespace {
                         PyObject* y)
   {
     // Each read while the GIL is held; the comparison without it. Two numbers whose intervals already part compare at
-    // once; others refine both roots, on a thread of their own, which Ctrl-C stops.
+    // once. Others, when neither is slow to narrow, are first refined here at most 64 times, which decides `==` between
+    // equal numbers and most orders in microseconds; past that, or for a slow number, both roots are refined on a
+    // thread of their own, which Ctrl-C stops.
+    constexpr std::size_t refinements_here {64};
     return translated([&] {
                         const real_algebraic a     {algebraic_of(x)};
                         const real_algebraic b     {algebraic_of(y)};
                         const bool           apart {(a.is_rational() && b.is_rational()) || a.upper() < b.lower() ||
                                                     b.upper() < a.lower()};
+                        if (!apart && !algebraic_may_be_slow(a.minimal_polynomial(), 0) &&
+                            !algebraic_may_be_slow(b.minimal_polynomial(), 0)) {
+                          const std::optional<int> order {computed(true, [&] {
+                                                                     return algebraical::detail::compare_within(a, b, refinements_here);
+                                                                   })};
+                          if (order.has_value()) {
+                            return *order;
+                          }
+                        }
                         return interruptible(!apart, [&](algebraical::stop_flag stop) {
                                                return real_algebraic::compare(a, b, stop);
                                              });

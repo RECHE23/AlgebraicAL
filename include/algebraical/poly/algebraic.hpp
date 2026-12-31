@@ -12,6 +12,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -189,6 +190,14 @@ namespace algebraical {
     {
       return positive_leading(integer_part(compose(over_rationals(p), polynomial<rational> {b, a})));
     }
+  } // namespace detail
+
+  class real_algebraic;
+
+  namespace detail {
+    [[nodiscard]] constexpr std::optional<int> compare_within(const real_algebraic& a,
+                                                              const real_algebraic& b,
+                                                              std::size_t           refinements);
   } // namespace detail
 
   /*!
@@ -750,29 +759,19 @@ namespace algebraical {
                                                const real_algebraic& b,
                                                stop_flag             stop = nullptr)
     {
-      if (a.is_rational() && b.is_rational()) {
-        return static_cast<int>(b.value_ < a.value_) - static_cast<int>(a.value_ < b.value_);
+      if (const std::optional<int> told {order_now(a, b)}) {
+        return *told;
       }
-      real_algebraic x     {a};
-      real_algebraic y     {b};
-      int            order {2};
-      while (order == 2) {
-        if (x.upper() <= y.lower()) {
-          order = -1;
-        }
-        else if (y.upper() <= x.lower()) {
-          order = 1;
-        }
-        else if (x.minimal_ == y.minimal_) {
-          order = 0;
-        }
-        else {
-          detail::throw_if_stopped(stop);
-          x.refine();
-          y.refine();
-        }
+      real_algebraic     x {a};
+      real_algebraic     y {b};
+      std::optional<int> order;
+      while (!order.has_value()) {
+        detail::throw_if_stopped(stop);
+        x.refine();
+        y.refine();
+        order = order_now(x, y);
       }
-      return order;
+      return *order;
     }
 
     //! \brief Equality, exact. \param[in] a,b The numbers. \return Whether they are equal.
@@ -957,6 +956,33 @@ namespace algebraical {
 
   private:
 
+    friend constexpr std::optional<int> detail::compare_within(const real_algebraic& a,
+                                                               const real_algebraic& b,
+                                                               std::size_t           refinements);
+
+    /*!
+     * \brief The order of two numbers if their intervals tell it as they stand: apart, or two roots of one polynomial
+     *        whose intervals meet (\ref compare).
+     * \param[in] x,y The numbers. \return −1, 0 or 1; nothing when the intervals meet and the polynomials differ.
+     */
+    [[nodiscard]] static constexpr std::optional<int> order_now(const real_algebraic& x,
+                                                                const real_algebraic& y)
+    {
+      if (x.is_rational() && y.is_rational()) {
+        return static_cast<int>(y.value_ < x.value_) - static_cast<int>(x.value_ < y.value_);
+      }
+      if (x.upper() <= y.lower()) {
+        return -1;
+      }
+      if (y.upper() <= x.lower()) {
+        return 1;
+      }
+      if (x.minimal_ == y.minimal_) {
+        return 0;
+      }
+      return std::nullopt;
+    }
+
     //! \brief Halves (or better) an irrational number's interval. A rational is left as it is.
     constexpr void refine()
     {
@@ -969,6 +995,34 @@ namespace algebraical {
     rational              value_;    //!< The number, when rational.
     detail::isolated_root root_  {}; //!< The isolating interval, when irrational.
   };
+
+  namespace detail {
+
+    /*!
+     * \brief The order of two real algebraic numbers if at most `refinements` refinements of their intervals tell it
+     *        (\ref real_algebraic::compare without a bound): a caller that may wait no longer, or would start a thread
+     *        for a long comparison, tries this first.
+     * \param[in] a,b The numbers. \param[in] refinements The most refinements of each interval.
+     * \return −1, 0 or 1; nothing when they do not tell it.
+     */
+    [[nodiscard]] constexpr std::optional<int> compare_within(const real_algebraic& a,
+                                                              const real_algebraic& b,
+                                                              std::size_t           refinements)
+    {
+      std::optional<int> order {real_algebraic::order_now(a, b)};
+      if (order.has_value() || refinements == 0) {
+        return order;
+      }
+      real_algebraic x {a};
+      real_algebraic y {b};
+      for (std::size_t done {0}; done < refinements && !order.has_value(); ++done) {
+        x.refine();
+        y.refine();
+        order = real_algebraic::order_now(x, y);
+      }
+      return order;
+    }
+  } // namespace detail
 } // namespace algebraical
 
 #endif // ALGEBRAICAL_POLY_ALGEBRAIC_HPP

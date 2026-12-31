@@ -2,11 +2,12 @@
 // giving rationals), exact comparison (distinct roots of one polynomial, one root reached twice, roots of different
 // polynomials, rationals against irrationals), the sign, negation, the reciprocal, sums and products of irrationals
 // by resultants (results rational or irrational, of degree 4 and 6), with rationals by substitution, quotients, and
-// the conversions to a ball, a double and text.
+// the conversions to a ball, a double and text, and the comparison within a number of refinements.
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -108,6 +109,28 @@ TEST(poly_algebraic_order)
   EXPECT((-two).sign() == -1 && -two < real_algebraic {-1});
   const real_algebraic near {real_algebraic::roots(ipoly {-1000001, 0, 1000000}).back()}; // √(1 + 10^-6)
   EXPECT(real_algebraic {1} < near && near < real_algebraic {rational(1000001, 1000000)});
+}
+
+TEST(poly_algebraic_bounded_order)
+{
+  // The comparison within a number of refinements: the order when they tell it, nothing when they do not, and then
+  // the order of the comparison without a bound.
+  using algebraical::detail::compare_within;
+  const real_algebraic two  {root_of(2)};
+  const real_algebraic near {two + real_algebraic {rational {integer {1}, integer {1} << 100U}}}; // √2 + 2^-100
+  // One polynomial, intervals that meet: one root.
+  EXPECT(compare_within(two, root_of(2), 0) == 0);
+  EXPECT(compare_within(real_algebraic {rational(1, 3)}, real_algebraic {rational(1, 2)}, 0) == -1);
+  EXPECT(compare_within(two, real_algebraic {2}, 64) == -1 && compare_within(real_algebraic {2}, two, 64) == 1);
+  EXPECT(!compare_within(two, near, 0).has_value() && !compare_within(near, two, 1).has_value());
+  EXPECT(compare_within(two, near, 64) == -1 && compare_within(near, two, 64) == 1);
+  const auto four {real_algebraic::roots(ipoly {1, 0, -10, 0, 1})};
+  for (const real_algebraic& a : four) {
+    for (const real_algebraic& b : {four[0], four[1], four[2], four[3], two, near, -two}) {
+      const std::optional<int> order {compare_within(a, b, 64)};
+      EXPECT(order.has_value() && *order == real_algebraic::compare(a, b));
+    }
+  }
 }
 
 TEST(poly_algebraic_arithmetic)
