@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -736,6 +737,74 @@ namespace algebraical {
     }
 
     /*!
+     * \brief `x^e` modulo a polynomial modulo a prime, by repeated squaring.
+     * \param[in] e The exponent. \param[in] g The polynomial's coefficients, trimmed, of degree at least 1.
+     * \param[in] modulus The prime. \return The remainder's coefficients, trimmed.
+     */
+    [[nodiscard]] constexpr std::vector<limb> word_power_of_x(std::uint64_t                     e,
+                                                              const std::vector<limb>&          g,
+                                                              const ntheory::detail::modulus64& modulus)
+    {
+      const limb p     {modulus.value};
+      const auto times = [&](const std::vector<limb>& a, const std::vector<limb>& b) {
+                           std::vector<limb> out(a.size() + b.size(), 0);
+                           for (std::size_t i {0}; i < a.size(); ++i) {
+                             for (std::size_t j {0}; j < b.size(); ++j) {
+                               out[i + j] = add_mod(out[i + j], modulus.mul(a[i], b[j]), p);
+                             }
+                           }
+                           word_trim(out);
+                           word_rem(out, g, modulus);
+                           return out;
+                         };
+      std::vector<limb> result {1};
+      std::vector<limb> base   {times({0, 1}, result)};
+      for (; e != 0; e >>= 1U) {
+        if ((e & 1U) != 0) {
+          result = times(result, base);
+        }
+        base = times(base, base);
+      }
+      return result;
+    }
+
+    /*!
+     * \brief The monic GCD of two polynomials in `x_v` alone modulo a prime. Euclid's algorithm on the dense
+     *        coefficients, but that the one of higher degree, when it has few terms, is first reduced modulo the
+     *        other term by term, each `x^e` by repeated squaring: `x^3000000 − 1` and `x − 1` need no word per
+     *        degree.
+     * \param[in] f,g The polynomials, of positive degree in `x_v`. \param[in] v The variable. \param[in] modulus
+     *            The prime. \return The GCD's coefficients, monic.
+     */
+    [[nodiscard]] constexpr std::vector<limb> word_univariate_gcd(const word_mpoly&                 f,
+                                                                  const word_mpoly&                 g,
+                                                                  std::size_t                       v,
+                                                                  const ntheory::detail::modulus64& modulus)
+    {
+      const bool        swapped {f.degree(v) < g.degree(v)};
+      const word_mpoly& high    {swapped ? g : f};
+      const word_mpoly& low     {swapped ? f : g};
+      std::vector<limb> divisor {word_dense(low, v)};
+      const std::size_t d       {static_cast<std::size_t>(high.degree(v))};
+      // Term by term, each power costs about deg(low)² products per bit of its exponent; densely, the remainder
+      // costs deg(low) products per degree of high.
+      if (high.size() * divisor.size() * static_cast<std::size_t>(std::bit_width(d)) >= d) {
+        return word_gcd(word_dense(high, v), std::move(divisor), modulus);
+      }
+      const limb        p {modulus.value};
+      std::vector<limb> remainder;
+      for (std::size_t k {0}; k < high.size(); ++k) {
+        const std::vector<limb> power {word_power_of_x(high.exponents[(k * high.n) + v], divisor, modulus)};
+        remainder.resize(std::max(remainder.size(), power.size()), 0);
+        for (std::size_t i {0}; i < power.size(); ++i) {
+          remainder[i] = add_mod(remainder[i], modulus.mul(high.coefficients[k], power[i]), p);
+        }
+      }
+      word_trim(remainder);
+      return word_gcd(std::move(divisor), std::move(remainder), modulus);
+    }
+
+    /*!
      * \brief The image of the GCD at one more value of the last variable, from the skeleton (its monomials, known
      *        from the first value): its coefficients at `q + 1` powers of a point `β` for the other parameters, the
      *        univariate GCDs in `x_v` made monic and multiplied by `γ`, then one transposed Vandermonde system per
@@ -823,6 +892,31 @@ namespace algebraical {
     }
 
     /*!
+     * \brief The GCD modulo a prime of two polynomials in `x_v` alone (\ref word_univariate_gcd), scaled so that its
+     *        leading coefficient is the constant `γ`: Euclid's algorithm there gives the GCD itself.
+     * \param[in] f,g The polynomials, in `x_v` alone, their degrees positive. \param[in] gamma `γ`, a constant.
+     * \param[in] v The variable. \param[in] modulus The prime. \return The GCD, in lexicographic order.
+     */
+    [[nodiscard]] constexpr word_mpoly univariate_image(const word_mpoly&                 f,
+                                                        const word_mpoly&                 g,
+                                                        const word_mpoly&                 gamma,
+                                                        std::size_t                       v,
+                                                        const ntheory::detail::modulus64& modulus)
+    {
+      const std::vector<limb>    u     {word_univariate_gcd(f, g, v, modulus)};
+      const limb                 scale {gamma.coefficients.front()};
+      word_mpoly                 out   {f.n};
+      std::vector<std::uint64_t> e(f.n, 0);
+      for (std::size_t k {0}; k < u.size(); ++k) {
+        if (u[k] != 0) {
+          e[v] = k;
+          out.push(e, modulus.mul(u[k], scale));
+        }
+      }
+      return out;
+    }
+
+    /*!
      * \brief The GCD modulo a prime of two polynomials in `x_v` and the parameters, scaled so that its leading
      *        coefficient in `x_v` is `γ`, by Zippel's sparse interpolation: the last parameter put at a point, the
      *        image found recursively gives the skeleton; at as many more points as the bound on its degree in that
@@ -846,17 +940,7 @@ namespace algebraical {
                                                                  bool                              dense = false)
     {
       if (params.empty()) {
-        const std::vector<limb>    u     {word_gcd(word_dense(f, v), word_dense(g, v), modulus)};
-        const limb                 scale {gamma.coefficients.front()};
-        word_mpoly                 out   {f.n};
-        std::vector<std::uint64_t> e(f.n, 0);
-        for (std::size_t k {0}; k < u.size(); ++k) {
-          if (u[k] != 0) {
-            e[v] = k;
-            out.push(e, modulus.mul(u[k], scale));
-          }
-        }
-        return out;
+        return univariate_image(f, g, gamma, v, modulus);
       }
       const std::size_t                  y     {params.back()};
       const std::span<const std::size_t> rest  {params.first(params.size() - 1)};
@@ -1468,6 +1552,11 @@ namespace algebraical {
       const word_mpoly                 gp      {word_image(g, prime)};
       const word_mpoly                 lead    {word_image(gamma, prime)};
       point_source                     points  {};
+      if (params.empty()) {
+        // In x_v alone, Euclid's algorithm modulo p gives the GCD itself: no trial division (whose quotient, for
+        // x^3000000 − 1 by x − 1, holds three million terms).
+        return gcd_normal(c * field_polynomial(univariate_image(fp, gp, lead, v, modulus), p, a.order()));
+      }
       // An image's primitive part in x_v, when it divides both; an image of degree 0, the primitive parts coprime.
       const auto accepted = [&](const mpolynomial<zmod>& scaled) -> std::optional<mpolynomial<zmod>> {
                               if (scaled.degree(v) == 0) {

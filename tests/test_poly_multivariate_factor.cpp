@@ -144,7 +144,18 @@ TEST(poly_multivariate_factor_forced_paths)
                                                .separated    = true};
                       };
   const integer prime {algebraical::ntheory::next_prime(integer {1} << 80)};
-  // x² − y at y = 4 splits as (x − 2)(x + 2): Wang's lifting finds no factors, nor does the recombination.
+  // x² − y at y = 4 splits as (x − 2)(x + 2): Wang's lifting finds no factors, nor does the recombination. With lc
+  // constant and the image's content 1, the precomputed lifting is the only one tried: the other would be the same,
+  // scaled; a leading coefficient in y or another content leaves the other to try.
+  {
+    const P f             {x * x - y};
+    EXPECT(!mf::common_lifting_differs(f, 0, chosen(f, integer {4}, {polynomial<integer> {-2, 1}, polynomial<integer> {2, 1}})));
+    mf::evaluation scaled {chosen(f, integer {4}, {polynomial<integer> {-2, 1}, polynomial<integer> {2, 1}})};
+    scaled.content = integer {-2};
+    EXPECT(mf::common_lifting_differs(f, 0, scaled));
+    const P g {(y * x * x) - one};
+    EXPECT(mf::common_lifting_differs(g, 0, chosen(g, integer {1}, {polynomial<integer> {-1, 1}, polynomial<integer> {1, 1}})));
+  }
   {
     const P                  f {x * x - y};
     std::vector<P>           out;
@@ -176,6 +187,38 @@ TEST(poly_multivariate_factor_forced_paths)
     unseparated.separated = false;
     out.clear();
     mf::factor_at(f, 0, unseparated, leads(f), prime, out, nullptr);
+    EXPECT_EQ(out.size(), std::size_t {2});
+  }
+  // x² − 2^200·y^4000: the primes tried before the proven bound (some 4000 bits) start past twice the largest
+  // coefficient, and Wang's lifting modulo the first, of 202 bits, finds the factors x ∓ 2^100·y^2000.
+  {
+    const P big                          {P::from_integers(3, {{.exponents = {2, 0, 0}, .coefficient = integer {1}},
+                                                             {.exponents = {0, 4000, 0}, .coefficient = -(integer {1} << 200U)}})};
+    const std::vector<std::size_t> sizes {mf::trial_prime_bits(big, 4100)};
+    EXPECT((sizes == std::vector<std::size_t> {202, 404, 808, 1616, 3232}));
+    EXPECT((mf::trial_prime_bits(x * x - y, 10) == std::vector<std::size_t> {64}));
+    const mf::evaluation point {mf::choose_point(big, 0, leads(big), nullptr)};
+    std::vector<P>       out;
+    EXPECT(mf::lifted_at(big, 0, point, leads(big), algebraical::ntheory::next_prime(integer {1} << 202U), out, nullptr));
+    EXPECT(out.size() == 2);
+    EXPECT_EQ(factor(big).factors.size(), std::size_t {2});
+  }
+  // (yx + 2^40)(yx − 2^40 + 1) modulo a prime of 21 bits: the precomputed lifting fails, its coefficients past the
+  // prime, and lc = y², not constant, leaves the lifting with lc on every factor to try (it fails too); a prime past
+  // twice the coefficients finds both factors.
+  {
+    const integer        c     {integer {1} << 40U};
+    const P              plus  {P::from_integers(3, {{.exponents = {1, 1, 0}, .coefficient = integer {1}},
+                                                   {.exponents = {0, 0, 0}, .coefficient = c}})};
+    const P              minus {P::from_integers(3, {{.exponents = {1, 1, 0}, .coefficient = integer {1}},
+                                                   {.exponents = {0, 0, 0}, .coefficient = integer {1} - c}})};
+    const P              f     {plus * minus};
+    const mf::evaluation point {mf::choose_point(f, 0, leads(f), nullptr)};
+    EXPECT(mf::common_lifting_differs(f, 0, point));
+    std::vector<P> out;
+    EXPECT(!mf::lifted_at(f, 0, point, leads(f), algebraical::ntheory::next_prime(integer {1} << 20U), out, nullptr));
+    EXPECT(out.empty());
+    EXPECT(mf::lifted_at(f, 0, point, leads(f), algebraical::ntheory::next_prime(integer {1} << 64U), out, nullptr));
     EXPECT_EQ(out.size(), std::size_t {2});
   }
   // y²x² − z(y + 1)² + z − 4 at (y, z) = (1, 4), the image x² − 16: at z = 4 it is (yx − 2(y + 1))(yx + 2(y + 1)), so

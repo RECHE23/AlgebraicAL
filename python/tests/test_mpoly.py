@@ -74,6 +74,9 @@ class TestMpoly(unittest.TestCase):
         self.assertEqual(mpoly.gcd({(1, 0): Fraction(1, 2)}, {(1, 1): 3}), {(1, 0): 1})
         self.assertEqual(mpoly.gcd({(1, 0): 3, (0, 0): 1}, {(1, 0): 2, (0, 0): 4}, modulus=5), {(1, 0): 1, (0, 0): 2})
         self.assertEqual(mpoly.gcd({}, {}), {})
+        # In one variable modulo a word prime, the polynomial of high degree is reduced term by term: no word per
+        # degree (here a billion) and no trial division.
+        self.assertEqual(mpoly.gcd({(10**9,): 1, (0,): -1}, {(1,): 1, (0,): -1}, modulus=65537), {(1,): 1, (0,): 65536})
         rng = random.Random(9)
         for _ in range(20):
             g, a, b = ({(rng.randint(0, 2), rng.randint(0, 2), rng.randint(0, 2)): rng.randint(-5, 5)

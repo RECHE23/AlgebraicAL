@@ -267,6 +267,29 @@ TEST(poly_multivariate_gcd_high_degrees)
                                          3, {{.exponents = {billion, 0, 0}, .coefficient = rational {1, 2}}}, {}, order)};
     EXPECT(gcd(qhigh, q.x(0) * q.c(3)) == q.x(0));
   }
+  // Modulo a word prime, a polynomial of high degree and few terms is reduced modulo the other term by term, by
+  // repeated squaring, rather than written densely (a word per degree): either way round, and as the dense
+  // remainders give it.
+  {
+    namespace d = algebraical::detail;
+    using F     = mpolynomial<zmod>;
+    const integer             prime                     {65537};
+    const std::uint64_t       n                         {3000000};
+    const F                   x                         {F::variable(0, 1, prime)};
+    const F                   one                       {F::constant(zmod {integer {1}, prime}, 1)};
+    const F                   high                      {F::from_integers(1, {{.exponents = {n}, .coefficient = integer {1}}}, prime) - one};
+    EXPECT(gcd(high, x - one) == x - one && gcd(x - one, high) == x - one);
+    const algebraical::ntheory::detail::modulus64 m     {65537};
+    const F                                       f     {F::from_integers(1, {{.exponents = {5000}, .coefficient = integer {1}},
+                                                                            {.exponents = {77}, .coefficient = integer {3}},
+                                                                            {.exponents = {0}, .coefficient = integer {-4}}}, prime)};
+    const F                              g     {(x * x * x) + (x * x) - (one + one)};
+    const d::word_mpoly                  wf    {d::word_image(f, 65537)};
+    const d::word_mpoly                  wg    {d::word_image(g, 65537)};
+    const std::vector<algebraical::limb> dense {d::word_gcd(d::word_dense(wf, 0), d::word_dense(wg, 0), m)};
+    EXPECT(d::word_univariate_gcd(wf, wg, 0, m) == dense && d::word_univariate_gcd(wg, wf, 0, m) == dense);
+    EXPECT(dense.size() == 2); // x − 1
+  }
   // The dense coefficients cannot hold one entry per power up to 2^63 − 1.
   const P top {P::from_integers(1, {{.exponents = {(std::uint64_t {1} << 63U) - 1}, .coefficient = integer {1}}})};
   EXPECT_THROWS(static_cast<void>(top.coefficients_in(0)), std::length_error);
