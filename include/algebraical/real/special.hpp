@@ -39,6 +39,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/size.hpp"
 #include "../integer/integer.hpp"
 #include "ball.hpp"
 #include "functions.hpp"
@@ -416,7 +417,7 @@ namespace algebraical::real {
       }
       std::size_t extra {static_cast<std::size_t>(std::bit_width(shift)) + 16};
       if (absolute || shift > 0) {
-        const auto        lead {static_cast<std::size_t>(std::max<std::int64_t>(leading(a.upper), 0))};
+        const auto        lead {algebraical::detail::checked_size(std::max<std::int64_t>(leading(a.upper), 0))};
         const std::size_t bits {std::max<std::size_t>(lead, static_cast<std::size_t>(std::bit_width(least))) + 2};
         extra += bits + static_cast<std::size_t>(std::bit_width(bits));
       }

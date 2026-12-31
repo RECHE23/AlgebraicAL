@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "../core/size.hpp"
 #include "../core/stop.hpp"
 #include "../integer/integer.hpp"
 #include "value.hpp"
@@ -90,10 +91,10 @@ namespace algebraical::real {
       const integer      m     {x.mantissa()};
       const std::int64_t shift {x.exponent() + scale};
       if (shift >= 0) {
-        return m << static_cast<std::size_t>(shift);
+        return m << algebraical::detail::checked_size(shift);
       }
       // The mantissa is odd: a shift to the right drops a nonzero part, so the upper bound is one unit more.
-      integer kept {m >> static_cast<std::size_t>(-shift)};
+      integer kept {m >> algebraical::detail::checked_size(-shift)};
       if (upper) {
         ++kept;
       }
@@ -152,7 +153,7 @@ namespace algebraical::real {
         return z;
       }
       const std::int64_t scale  {signed_bits(working) + guard_bits(working) - leading(z)};
-      const auto         point  {static_cast<std::size_t>(scale)};
+      const auto         point  {algebraical::detail::checked_size(scale)};
       const integer      square {fixed_mul(to_fixed(z, scale, upper), to_fixed(z, scale, upper), point, upper)};
       integer            power  {to_fixed(z, scale, upper)};
       integer            sum    {};
@@ -348,7 +349,7 @@ namespace algebraical::real {
       const std::int64_t target   {small(isqrt(integer {working})) / 2};
       std::int64_t       halvings {std::max<std::int64_t>(0, target + leading(r) + 1)};
       const std::int64_t scale    {signed_bits(working) + (2 * halvings) + guard_bits(working)};
-      const auto         point    {static_cast<std::size_t>(scale)};
+      const auto         point    {algebraical::detail::checked_size(scale)};
       const integer      argument {to_fixed(r, scale - halvings, upper)};
       const integer      unit     {integer {1} << point};
       integer            sum      {unit};
@@ -436,7 +437,7 @@ namespace algebraical::real {
       if (halvings > 0) {
         const bigfloat    one        {integer {1}};
         const bigfloat    two        {integer {2}};
-        const std::size_t inner      {wide + static_cast<std::size_t>(halvings + target) + 16};
+        const std::size_t inner      {wide + algebraical::detail::checked_size(halvings + target) + 16};
         bigfloat          root_lower {sub(above.lower, one, above.lower.mantissa().bit_length() + 2)};
         bigfloat          root_upper {sub(above.upper, one, above.upper.mantissa().bit_length() + 2)};
         for (std::int64_t step {0}; step < halvings; ++step) {
@@ -563,7 +564,7 @@ namespace algebraical::real {
       const std::int64_t target       {small(isqrt(integer {working})) / 2};
       const std::int64_t halvings     {std::max<std::int64_t>(0, target + leading(a) + 1)};
       const std::int64_t scale        {signed_bits(working) + guard_bits(working) + (2 * halvings) + 2 - (2 * leading(a))};
-      const auto         point        {static_cast<std::size_t>(scale)};
+      const auto         point        {algebraical::detail::checked_size(scale)};
       const integer      lower        {to_fixed(a, scale - halvings, false)};
       const integer      upper        {to_fixed(a, scale - halvings, true)};
       const integer      square_lower {fixed_mul(lower, lower, point, false)};
@@ -715,7 +716,7 @@ namespace algebraical::real {
       const std::int64_t target   {small(isqrt(integer {working})) / 4};
       const std::int64_t halvings {std::max<std::int64_t>(0, target + leading(u) + 1)};
       const std::int64_t scale    {signed_bits(working) + guard_bits(working) + halvings + 2 - leading(u)};
-      const auto         point    {static_cast<std::size_t>(scale)};
+      const auto         point    {algebraical::detail::checked_size(scale)};
       const integer      unit     {integer {1} << point};
       integer            t        {to_fixed(u, scale, upper)};
       for (std::int64_t step {0}; step < halvings; ++step) {
@@ -909,7 +910,7 @@ namespace algebraical::real {
       if (x.is_negative()) {
         return negated(hyperbolic_bracket(function, -x, multiple, working, stop));
       }
-      const std::size_t wide {working + static_cast<std::size_t>(std::max<std::int64_t>(0, -leading(x))) + 8};
+      const std::size_t wide {working + algebraical::detail::checked_size(std::max<std::int64_t>(0, -leading(x))) + 8};
       const bracket     e    {exp_bracket(x, multiple, wide, stop)};
       const bigfloat    one  {integer {1}};
       if (function == elementary::tanh) {
@@ -1040,7 +1041,7 @@ namespace algebraical::real {
                          .upper = div(twice, sub(one, x, wide, rounding_mode::toward_negative), wide,
                                       rounding_mode::toward_positive)};
       }
-      const std::size_t fine {wide + static_cast<std::size_t>(std::max<std::int64_t>(0, -leading(below.lower)))};
+      const std::size_t fine {wide + algebraical::detail::checked_size(std::max<std::int64_t>(0, -leading(below.lower)))};
       const bracket     y    {.lower = add(one, below.lower, fine, rounding_mode::toward_negative),
                               .upper = add(one, below.upper, fine, rounding_mode::toward_positive)};
       if (function != elementary::atanh) {

@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "../core/limb.hpp"
+#include "../core/size.hpp"
 #include "../integer/value.hpp"
 
 namespace algebraical::detail {
@@ -162,7 +163,7 @@ namespace algebraical::detail {
     integer out {};
     if (a.exponent >= 0) {
       out   = integer {a.magnitude};
-      out <<= static_cast<std::size_t>(a.exponent);
+      out <<= checked_size(a.exponent);
     }
     else {
       const std::size_t shift {static_cast<std::size_t>(-a.exponent)};

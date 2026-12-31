@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../core/random.hpp"
+#include "../core/size.hpp"
 #include "../core/stop.hpp"
 #include "../field/fq.hpp"
 #include "../field/ring.hpp"
@@ -592,7 +593,7 @@ namespace algebraical {
                           std::span<const limb>             beta,
                           const ntheory::detail::modulus64& modulus) :
         value {f.coefficients},
-        length {static_cast<std::size_t>(f.degree(v)) + 1}
+        length {checked_sum(checked_size(f.degree(v)), 1)}
       {
         for (std::size_t k {0}; k < f.size(); ++k) {
           limb s {1};
@@ -613,7 +614,8 @@ namespace algebraical {
         std::vector<limb> out(length, 0);
         for (std::size_t k {0}; k < value.size(); ++k) {
           value[k]       = modulus.mul(value[k], step[k]);
-          out[power[k]]  = add_mod(out[power[k]], value[k], modulus.value);
+          const auto at {static_cast<std::size_t>(power[k])}; // below length, a size_t
+          out[at]        = add_mod(out[at], value[k], modulus.value);
         }
         return out;
       }
@@ -728,9 +730,9 @@ namespace algebraical {
     [[nodiscard]] constexpr std::vector<limb> word_dense(const word_mpoly& f,
                                                          std::size_t       v)
     {
-      std::vector<limb> out(static_cast<std::size_t>(f.degree(v)) + 1, 0);
+      std::vector<limb> out(checked_sum(checked_size(f.degree(v)), 1), 0);
       for (std::size_t k {0}; k < f.size(); ++k) {
-        out[f.exponents[(k * f.n) + v]] = f.coefficients[k];
+        out[static_cast<std::size_t>(f.exponents[(k * f.n) + v])] = f.coefficients[k]; // at most the degree
       }
       word_trim(out);
       return out;
@@ -781,14 +783,16 @@ namespace algebraical {
                                                                   std::size_t                       v,
                                                                   const ntheory::detail::modulus64& modulus)
     {
-      const bool        swapped {f.degree(v) < g.degree(v)};
-      const word_mpoly& high    {swapped ? g : f};
-      const word_mpoly& low     {swapped ? f : g};
-      std::vector<limb> divisor {word_dense(low, v)};
-      const std::size_t d       {static_cast<std::size_t>(high.degree(v))};
+      const bool          swapped {f.degree(v) < g.degree(v)};
+      const word_mpoly&   high    {swapped ? g : f};
+      const word_mpoly&   low     {swapped ? f : g};
+      std::vector<limb>   divisor {word_dense(low, v)};
+      const std::uint64_t d       {high.degree(v)};
       // Term by term, each power costs about deg(low)² products per bit of its exponent; densely, the remainder
-      // costs deg(low) products per degree of high.
-      if (high.size() * divisor.size() * static_cast<std::size_t>(std::bit_width(d)) >= d) {
+      // costs deg(low) products per degree of high, and needs a word per degree, which a degree past the largest
+      // vector (on a 32-bit build, from 2^32 on) cannot have.
+      const std::uint64_t terms   {static_cast<std::uint64_t>(high.size()) * divisor.size()};
+      if (d < divisor.max_size() && terms * static_cast<std::uint64_t>(std::bit_width(d)) >= d) {
         return word_gcd(word_dense(high, v), std::move(divisor), modulus);
       }
       const limb        p {modulus.value};
@@ -824,7 +828,7 @@ namespace algebraical {
                                                                           const ntheory::detail::modulus64& modulus)
     {
       const limb        p   {modulus.value};
-      const std::size_t top {static_cast<std::size_t>(skeleton.degree(v))};
+      const std::size_t top {checked_size(skeleton.degree(v))};
       std::vector<limb> beta;
       for (std::size_t i {0}; i < params.size(); ++i) {
         beta.push_back(points.draw(p));
@@ -837,7 +841,7 @@ namespace algebraical {
         for (std::size_t i {0}; i < params.size(); ++i) {
           r = modulus.mul(r, word_power(beta[i], skeleton.exponents[(t * skeleton.n) + params[i]], modulus));
         }
-        const std::size_t d {static_cast<std::size_t>(skeleton.exponents[(t * skeleton.n) + v])};
+        const auto        d {static_cast<std::size_t>(skeleton.exponents[(t * skeleton.n) + v])}; // at most top
         groups[d].push_back(t);
         roots[d].push_back(r);
       }
@@ -854,8 +858,8 @@ namespace algebraical {
       word_walk                      walk_g {g, v, params, beta, modulus};
       word_walk                      walk_c {gamma, v, params, beta, modulus};
       std::vector<std::vector<limb>> samples(top + 1);
-      const std::size_t              df     {static_cast<std::size_t>(f.degree(v))};
-      const std::size_t              dg     {static_cast<std::size_t>(g.degree(v))};
+      const std::size_t              df     {checked_size(f.degree(v))};
+      const std::size_t              dg     {checked_size(g.degree(v))};
       for (std::size_t s {0}; s <= width; ++s) {
         std::vector<limb> a     {walk_f.next(modulus)};
         std::vector<limb> b     {walk_g.next(modulus)};

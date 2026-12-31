@@ -1,8 +1,8 @@
 // Exact division and GCDs of sparse multivariate polynomials: quotients checked by products, inexact divisions by
 // a monomial or a coefficient, the content and primitive part, GCDs over the integers (heuristic, the heuristic's
 // failures, the primitive remainder sequence alone), the rationals and prime fields (small, by the remainder sequence;
-// of word size, by Zippel's method, its failed draws and its fallback), checked against known factors and by the
-// coprimality of the cofactors, and the errors.
+// of word size, by Zippel's method, its failed draws and its fallback; exponents past 2^32), checked against known
+// factors and by the coprimality of the cofactors, and the errors.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -294,6 +294,26 @@ TEST(poly_multivariate_gcd_high_degrees)
   const P top {P::from_integers(1, {{.exponents = {(std::uint64_t {1} << 63U) - 1}, .coefficient = integer {1}}})};
   EXPECT_THROWS(static_cast<void>(top.coefficients_in(0)), std::length_error);
   EXPECT(P {1}.coefficients_in(0).empty());
+}
+
+TEST(poly_multivariate_gcd_wide_degrees)
+{
+  // Exponents past 2^32, which a 32-bit size_t cannot hold, modulo a word prime: x^(2^32) − 1 and x − 1 (the GCD
+  // x − 1, which a degree cut to 32 bits loses), x^(2^32 + 1) − x^3 and x^2 − 1 (x^2 − 1, x^3 past such a cut
+  // degree's dense form), and x^(2^33) + 1 and x + 1 (coprime).
+  using F = mpolynomial<zmod>;
+  const integer       seven {7};
+  const std::uint64_t wide  {std::uint64_t {1} << 32U};
+  const F             x     {F::variable(0, 1, seven)};
+  const F             one   {F::constant(zmod {integer {1}, seven}, 1)};
+  const auto          power = [&](std::uint64_t e) {
+                                return F::from_integers(1, {{.exponents = {e}, .coefficient = integer {1}}}, seven);
+                              };
+  EXPECT(gcd(power(wide) - one, x - one) == x - one && gcd(x - one, power(wide) - one) == x - one);
+  EXPECT(gcd(power(wide + 1) - power(3), (x * x) - one) == (x * x) - one);
+  EXPECT(gcd(power(2 * wide) + one, x + one) == one);
+  // Past the largest vector even on a 64-bit build (2^61 words), term by term.
+  EXPECT(gcd(power(std::uint64_t {1} << 61U) - one, x - one) == x - one);
 }
 
 TEST(poly_multivariate_gcd_coprime_sparse)

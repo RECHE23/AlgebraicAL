@@ -89,6 +89,14 @@ class TestMpoly(unittest.TestCase):
             self.assertIsNotNone(mpoly.divide(h, g))
             self.assertEqual(mpoly.divide(ga, g), a)
 
+    def test_wide_degrees(self):
+        # Exponents past 2^32, which a 32-bit size_t cannot hold: modulo 7, x^(2^32) - 1 and x - 1 have the GCD x - 1,
+        # x^(2^32 + 1) - x^3 and x^2 - 1 the GCD x^2 - 1, x^(2^33) + 1 and x + 1 none.
+        wide = 2**32
+        self.assertEqual(mpoly.gcd({(wide,): 1, (0,): -1}, {(1,): 1, (0,): -1}, modulus=7), {(1,): 1, (0,): 6})
+        self.assertEqual(mpoly.gcd({(wide + 1,): 1, (3,): -1}, {(2,): 1, (0,): -1}, modulus=7), {(2,): 1, (0,): 6})
+        self.assertEqual(mpoly.gcd({(2 * wide,): 1, (0,): 1}, {(1,): 1, (0,): 1}, modulus=7), {(0,): 1})
+
     def test_groebner(self):
         circle = [{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}]
         self.assertEqual(mpoly.groebner(circle, order="lex"),

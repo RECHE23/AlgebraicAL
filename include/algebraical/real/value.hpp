@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "../core/size.hpp"
 #include "../integer/functions.hpp"
 #include "../integer/value.hpp"
 #include "../rational/value.hpp"
@@ -404,9 +405,9 @@ namespace algebraical::real {
         return rational {};
       }
       if (exponent_ >= 0) {
-        return rational {mantissa() << static_cast<std::size_t>(exponent_)};
+        return rational {mantissa() << algebraical::detail::checked_size(exponent_)};
       }
-      return rational {mantissa(), integer {1} << static_cast<std::size_t>(-exponent_)};
+      return rational {mantissa(), integer {1} << algebraical::detail::checked_size(-exponent_)};
     }
 
     /*!
@@ -422,7 +423,7 @@ namespace algebraical::real {
         return integer {};
       }
       const detail::scaled rounded {detail::round_at(scaled(), negative_, 0, mode)};
-      const integer        value   {rounded.magnitude << static_cast<std::size_t>(rounded.exponent)};
+      const integer        value   {rounded.magnitude << algebraical::detail::checked_size(rounded.exponent)};
       return negative_ ? -value : value;
     }
 
@@ -663,7 +664,7 @@ namespace algebraical::real {
         }
         const std::int64_t   wanted {(2 * detail::signed_bits(out.precision_)) + 2};
         const std::int64_t   j      {std::max<std::int64_t>(0, (wanted - detail::signed_bits(m.bit_length()) + 1) / 2)};
-        const root_remainder root   {isqrt_rem(m << static_cast<std::size_t>(2 * j))};
+        const root_remainder root   {isqrt_rem(m << algebraical::detail::checked_size(2 * j))};
         out.assign(false,
                    detail::scaled {.magnitude = (root.root << 1U) + integer {root.remainder.is_zero() ? 0 : 1},
                                    .exponent  = ((e / 2) - j) - 1},
@@ -761,8 +762,8 @@ namespace algebraical::real {
       }
       // Equal leading positions: the mantissas aligned at the lower exponent.
       const std::int64_t low {std::min(x.exponent_, y.exponent_)};
-      return (x.magnitude_ << static_cast<std::size_t>(x.exponent_ - low)) <=>
-             (y.magnitude_ << static_cast<std::size_t>(y.exponent_ - low));
+      return (x.magnitude_ << algebraical::detail::checked_size(x.exponent_ - low)) <=>
+             (y.magnitude_ << algebraical::detail::checked_size(y.exponent_ - low));
     }
 
     // NaN or ±∞ refused.
@@ -803,7 +804,7 @@ namespace algebraical::real {
       const std::int64_t k {std::max<std::int64_t>(0, detail::signed_bits(precision) + 1 +
                                                    detail::signed_bits(b.magnitude.bit_length()) -
                                                    detail::signed_bits(a.magnitude.bit_length()))};
-      const quotient_remainder parts {div_rem(a.magnitude << static_cast<std::size_t>(k), b.magnitude)};
+      const quotient_remainder parts {div_rem(a.magnitude << algebraical::detail::checked_size(k), b.magnitude)};
       return detail::scaled {.magnitude = (parts.quotient << 1U) + integer {parts.remainder.is_zero() ? 0 : 1},
                              .exponent  = ((a.exponent - b.exponent) - k) - 1};
     }
@@ -883,10 +884,10 @@ namespace algebraical::real {
           den = pow(integer {10}, static_cast<std::uint64_t>(-s));
         }
         if (exponent_ >= 0) {
-          num <<= static_cast<std::size_t>(exponent_);
+          num <<= algebraical::detail::checked_size(exponent_);
         }
         else {
-          den <<= static_cast<std::size_t>(-exponent_);
+          den <<= algebraical::detail::checked_size(-exponent_);
         }
         const quotient_remainder parts {div_rem(num, den)};
         const auto               order {(parts.remainder << 1U) <=> den};
@@ -926,7 +927,7 @@ namespace algebraical::real {
       integer            mb    {1};
       if (b.exponent_ >= cut || detail::top(b.scaled()) + 2 > detail::top(a.scaled())) {
         low = std::min(a.exponent_, b.exponent_);
-        mb  = b.magnitude_ << static_cast<std::size_t>(b.exponent_ - low);
+        mb  = b.magnitude_ << algebraical::detail::checked_size(b.exponent_ - low);
       }
       else {
         // b truncated at cut, its odd mantissa losing at least its last bit: plus half a unit there.
@@ -935,7 +936,7 @@ namespace algebraical::real {
           mb += (b.magnitude_ >> static_cast<std::size_t>(shift)) << 1U;
         }
       }
-      integer sum {a.magnitude_ << static_cast<std::size_t>(a.exponent_ - low)};
+      integer sum {a.magnitude_ << algebraical::detail::checked_size(a.exponent_ - low)};
       if (a.negative_ == b.negative_) {
         sum += mb;
       }
