@@ -53,18 +53,20 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   answer as before.
 - **Ctrl-C stops `mpoly.divide`, `mpoly.gcd` in one variable modulo a word prime, and the balls, texts, floats and
   comparisons of algebraic numbers.** They released the GIL but did not poll: `mpoly.divide` of `(1 + w + x + y + z)^40`
-  by its 20th power ran 25 s after the keystroke, `mpoly.gcd` of `x^(2^62) - 1` and `x^20000 + 3x - 1` modulo 65537
-  77 s, `RealAlgebraic.to_ball(4000000)` of a root of `x^7 - x - 3` 38 s, its `to_string(600000)` 25 s, the
-  comparison of `sqrt(2)` with `sqrt(2) + 2^-1000000` 13 s. The GCD now polls at each step of its remainders and each
-  row of the products of its repeated squaring, and stops at once. Past 16 terms or a total degree of 64 for a division, past degree 16 or
-  1024 bits (of a coefficient of its minimal polynomial or of the precision) for an algebraic number, and for a
-  comparison whose intervals do not already part, the call runs on a thread of its own that polls a stop flag at each
-  term or refinement, and stops within half a second; other calls stay on the calling thread. A comparison of two
-  numbers below those sizes first refines their intervals up to 64 times on the calling thread, which settles `==`
-  between equal numbers and most orders in microseconds, as before. In C++, `divide_if_exact`, `content` and
-  `primitive_part` in several variables take a `stop_flag`, which the GCDs and the factorisations pass on; so do
-  `real_algebraic::to_ball`, `to_double` and `to_string`, the new `real_algebraic::compare(a, b, stop)` (−1, 0 or 1),
-  and `complex_algebraic::to_ball`, `to_string` and `to_doubles`.
+  by its 20th power ran 25 s after the keystroke, `mpoly.gcd` of `x^(2^62) - 1` and `x^20000 + 3x - 1` modulo 65537 77
+  s, `RealAlgebraic.to_ball(4000000)` of a root of `x^7 - x - 3` 38 s, its `to_string(600000)` 25 s, the comparison of
+  `sqrt(2)` with `sqrt(2) + 2^-1000000` 13 s. The GCD now polls at each step of its remainders and each row of the
+  products of its repeated squaring, and stops at once. Past 16 terms or a total degree of 64 for a division, past
+  degree 16 or 1024 bits (of a coefficient of its minimal polynomial or of the precision) for an algebraic number, and
+  for a comparison whose intervals do not already part, the call runs on a thread of its own that polls a stop flag at
+  each term or refinement, and stops there: within half a second for most calls, but each refinement of a ball doubles
+  its bits, so that near the end of millions of digits one refinement takes seconds (`to_ball(4000000)` above, 29 s in
+  all, still ran up to 12 s after the keystroke); other calls stay on the calling thread. A comparison of two numbers
+  below those sizes first refines their intervals up to 64 times on the calling thread, which settles `==` between equal
+  numbers and most orders in microseconds, as before. In C++, `divide_if_exact`, `content` and `primitive_part` in
+  several variables take a `stop_flag`, which the GCDs and the factorisations pass on; so do `real_algebraic::to_ball`,
+  `to_double` and `to_string`, the new `real_algebraic::compare(a, b, stop)` (−1, 0 or 1), and
+  `complex_algebraic::to_ball`, `to_string` and `to_doubles`.
 - **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
   denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
   normal result came out 0. `real::interval::enclosing` relies on them.
