@@ -7,6 +7,8 @@
 #ifndef ALGEBRAICAL_CORE_SIZE_HPP
 #define ALGEBRAICAL_CORE_SIZE_HPP
 
+#include "config.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>

@@ -1,22 +1,16 @@
 /*!
  * \file algebraical/version.hpp
- * \brief AlgebraicAL's version, as macros a consumer can test with `#if`, and the C++20 guard.
+ * \brief AlgebraicAL's version, as macros a consumer can test with `#if`, and the C++20 guard (from
+ *        `core/config.hpp`, which every header reaches, so that each refuses an older standard alone).
  *
- *        Free of includes (only `#define` and `#error`), so that any header may include it. The version is a calendar
- *        one: the year, the month, the release's rank in the month. `make release-bump` rewrites the four lines that
- *        hold it from pyproject.toml's, and `make version-check` compares them with it.
+ *        It includes only `core/config.hpp`, itself free of includes. The version is a calendar one: the year, the
+ *        month, the release's rank in the month. `make release-bump` rewrites the four lines that hold it from
+ *        pyproject.toml's, and `make version-check` compares them with it.
  */
 #ifndef ALGEBRAICAL_VERSION_HPP
 #define ALGEBRAICAL_VERSION_HPP
 
-// _MSVC_LANG first: MSVC leaves __cplusplus at 199711L without /Zc:__cplusplus.
-#if defined(_MSVC_LANG)
-#if _MSVC_LANG < 202002L
-#error "AlgebraicAL needs C++20 or later (/std:c++20)"
-#endif
-#elif __cplusplus < 202002L
-#error "AlgebraicAL needs C++20 or later (-std=c++20)"
-#endif
+#include "core/config.hpp" // the C++20 guard, which every header reaches through the core
 
 // Macros, not constants: a consumer tests them with `#if`. `make release-bump` rewrites the four lines whole.
 // NOLINTBEGIN(cppcoreguidelines-macro-to-enum,modernize-macro-to-enum,cppcoreguidelines-macro-usage)

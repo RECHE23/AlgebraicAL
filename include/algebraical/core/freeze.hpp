@@ -14,6 +14,8 @@
 #ifndef ALGEBRAICAL_CORE_FREEZE_HPP
 #define ALGEBRAICAL_CORE_FREEZE_HPP
 
+#include "config.hpp"
+
 #include <array>
 #include <cstddef>
 

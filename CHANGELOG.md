@@ -21,12 +21,24 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   - 2026.12.22: `mpoly.factor` over a field too small for any point to serve throws `std::length_error` (Python:
     `OverflowError`) when Kronecker's substitution would pass degree `2^20`, where it factored a univariate
     polynomial of that degree, which could take very long, deaf to Ctrl-C.
+- **The library refuses `-ffast-math`, `-ffinite-math-only` and `/fp:fast`**, in every header, each included alone too
+  (`core/config.hpp`, which the core includes): they let the compiler reassociate and contract `double` operations and
+  assume no infinity or NaN, under which a bound, a conversion from a `double` or a test of NaN can come out wrong
+  unseen. A build that passes one of them now stops with `#error`; drop the flag, or confine it to translation units
+  that do not include AlgebraicAL. Under GCC the parts of `-ffast-math` that its macros reveal are refused too:
+  `-funsafe-math-optimizations`, `-fassociative-math`, `-freciprocal-math`, `-fno-signed-zeros`, and so `-ffast-math
+  -fno-finite-math-only`. Not caught, and not supported: those parts under Clang, which reveals none of them, and a
+  program linked with `-ffast-math`, which flushes subnormals to zero at start-up, around translation units compiled
+  without it. Intel's `icpx` defaults to fast arithmetic: pass it `-fp-model=precise`. `make fast-math-check` proves the
+  refusal for each header under each compiler.
 
 ### Added
 
 - **`<algebraical/version.hpp>`** (included by `<algebraical/algebraical.hpp>`): the version as macros a consumer can
-  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`), and an `#error` under a
-  standard older than C++20. `make release-bump` writes it and `make version-check` compares it with
+  test with `#if` (`ALGEBRAICAL_VERSION_MAJOR`, `_MINOR`, `_PATCH`, `_NUMBER`, `_STRING`). Under a standard older than
+  C++20 every header, even included alone (`<algebraical/poly/poly.hpp>`, say), stops first on one message, "AlgebraicAL
+  needs C++20 or later", where a layer's header gave only the compiler's errors on the C++20 code; `make cxx17-check`
+  proves it for each header under each compiler. `make release-bump` writes it and `make version-check` compares it with
   pyproject.toml. The README names the compilers CI tests (GCC 14, Clang 18 and 21, MSVC of Visual Studio 2022), not
   older ones it never built with.
 - **`real::interval`, an enclosure of two `double`s** (`real/interval.hpp`), for error bounds that fit the `double`

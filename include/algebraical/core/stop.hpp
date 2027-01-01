@@ -7,6 +7,8 @@
 #ifndef ALGEBRAICAL_CORE_STOP_HPP
 #define ALGEBRAICAL_CORE_STOP_HPP
 
+#include "config.hpp"
+
 #include <atomic>
 #include <stdexcept>
 
