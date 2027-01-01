@@ -189,6 +189,10 @@ namespace algebraical {
    *        into `GF(p)` (as \ref zmod), and the text, a polynomial in `a`. Made from an integer (its image in `GF(p)`),
    *        from coefficients, or from \ref generator. The default is zero in `GF(2)`, and so is an element moved from
    *        (its coefficients taken, without allocating: none read as zero).
+   *
+   *        Each element holds its field by value, so that making, copying or returning one allocates twice, its
+   *        coefficients and its field's modulus; where that matters, use `gfq<P, K>` (no allocation) or keep the
+   *        coefficients as words beside one \ref fq_field.
    */
   class fq
   {

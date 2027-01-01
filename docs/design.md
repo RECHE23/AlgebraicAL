@@ -177,9 +177,13 @@ elements of `GF(P)` are rejected by evaluation, the others by Rabin's test, `a^(
 `gcd(a^(P^(K/q)) − a, f) = 1` for each prime `q` dividing `K`. `fq` over `fq_field` is the same field chosen at run
 time, its element carrying the characteristic (ready for products) and the modulus as a `zmod` carries its modulus:
 an algorithm over a small prime field that needs more points than the field has moves to an extension large enough,
-the degree following the data. The powers `a^(P^j)` come from `a^P` raised to the
-`P` again for a small `P`, by composition for a large one (`(Σ c_i a^i)^P = Σ c_i (a^P)^i` over `GF(P)`: `K`
-products rather than `log P`), and `a^P` itself by four-bit windows past 16 bits of exponent. Constant evaluation
+the degree following the data. That copy of the modulus has a cost: each element made, copied or returned allocates
+twice, its coefficients and its field's modulus. In the GCD over GF(7) that moves to an extension (three variables,
+degree 9), the allocator, the frees and the copies take a quarter to 30 % of the time, the products in the extension
+43 % (perf, GCC 15, `-O2`, Linux x86-64). Elements as flat words beside one modulus, in the GCD alone, would save at
+most that share; the elements keep their field until a case needs more. The powers `a^(P^j)` come from `a^P`
+raised to the `P` again for a small `P`, by composition for a large one (`(Σ c_i a^i)^P = Σ c_i (a^P)^i` over `GF(P)`:
+`K` products rather than `log P`), and `a^P` itself by four-bit windows past 16 bits of exponent. Constant evaluation
 counts every call, so the inner loops index raw pointers and, below 2^32, take the product of two words with one
 remainder rather than the double-word division: GF(256)'s modulus costs Clang under 400 000 steps, GF((2^61 − 1)^3)'s
 under 700 000; a larger `P` with a larger `K` should pass its modulus, which then costs one Rabin test. An explicit
