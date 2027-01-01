@@ -40,14 +40,17 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Fixed
 
-- **Wrong answer, on 32-bit builds only: a GCD modulo a word prime with an exponent from 2^32 on.** The dense form of a
-  polynomial in one variable cut its degree and exponents to a 32-bit `std::size_t`, so that `mpoly.gcd` of
-  `x^(2^32) - 1` and `x - 1` modulo 7 gave 1 on the 32-bit Windows wheel, and a term of lower degree could be written
-  past the array. Such a polynomial now goes term by term, by repeated squaring, as on 64-bit builds. Where a 64-bit
-  exponent, degree or shift became a size elsewhere (a polynomial in one variable taken densely, the multiplicity of
-  `x^(2^32)` in a factorisation, `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions
-  for arguments past 2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut
-  it. 64-bit builds answer as before.
+- **Wrong answer, on 32-bit builds only: GCDs and factorisations with an exponent from 2^32 on.** A degree, exponent
+  or multiplicity from 2^32 on was cut to a 32-bit `std::size_t`. On the 32-bit Windows wheel, `mpoly.gcd` of
+  `x^(2^32) - 1` and `x - 1` modulo 7 gave 1; the GCD of `(x^(2^32) + 2)(x - 1)` and `(x^(2^32) + 2)(x + 1)`, over the
+  integers, the rationals or modulo a prime, in one variable or more, was wrong; `mpoly.factor` of `x^(2^32 + 1) - 1`
+  gave `x - 1` alone, and that of `x^(2^32)` the multiplicity 0; and the dense form of a polynomial in one variable
+  could be written past its end. A GCD modulo a word prime now goes term by term, by repeated squaring, where the dense
+  form of its larger operand does not fit, as on 64-bit builds. Where a dense form, a multiplicity or a shift does not
+  fit a `std::size_t` (a polynomial in one variable of degree 2^32 or more taken densely, a multiplicity of 2^32,
+  `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions for arguments past
+  2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut it. 64-bit builds
+  answer as before.
 - **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
   denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
   normal result came out 0. `real::interval::enclosing` relies on them.

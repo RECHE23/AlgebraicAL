@@ -1612,6 +1612,8 @@ namespace algebraical {
    * \return The GCD.
    * \throws std::domain_error when they differ, or over `Z/nZ` when `n` is neither prime nor 1 (a composite modulus
    *         once gave a GCD that was no common divisor: 1 for 2 and 4 modulo 6).
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector (from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   template <class R>

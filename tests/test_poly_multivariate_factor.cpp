@@ -4,7 +4,8 @@
 // the main variable's choice; the lifting's paths forced through a point (an image that splits further, so that
 // Wang's lifting fails and the series' recombination finds the factors) and through a prime too small (whose factors
 // do not multiply back); the stop flag. Over prime fields: characteristic p (p-th powers, parts merged), Kronecker's
-// substitution when no point serves, the recombination forced through a point.
+// substitution when no point serves, the recombination forced through a point. Exponents past 2^32: a multiplicity
+// of 2^32, and the refusal where a dense form cannot be made.
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -473,5 +474,67 @@ TEST(poly_multivariate_factor_prime_fields)
     EXPECT(factor((unit + unit + unit) * (a + b)).unit == zmod(integer {3}, integer {7}));
     std::atomic<bool> stop {true};
     EXPECT_THROWS(static_cast<void>(factor((a * b + c) * (a + b * c), &stop)), algebraical::stopped);
+  }
+}
+
+TEST(poly_multivariate_factor_wide_degrees)
+{
+  using algebraical::zmod;
+  const std::uint64_t wide  {std::uint64_t {1} << 32U};
+  const integer       seven {7};
+  // x^(2^32), alone and times y, over Z, Q and GF(7): x with multiplicity 2^32, which a 32-bit size_t cannot hold,
+  // so that there it is refused, never wrapped to 0.
+  const auto power = []<class R>(const typename mpolynomial<R>::context_type& context, std::uint64_t e) {
+                       bool right {true};
+                       for (const std::size_t variables : {std::size_t {1}, std::size_t {2}}) {
+                         std::vector<std::uint64_t> exponents(variables, 1);
+                         exponents[0] = e;
+                         const mpolynomial<R> p {
+                           mpolynomial<R>::from_integers(variables, {{.exponents = exponents, .coefficient = integer {1}}}, context)};
+                         if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t)) {
+                           try {
+                             static_cast<void>(factor(p));
+                             right = false;
+                           }
+                           catch (const std::length_error&) {}
+                         }
+                         else {
+                           const mpolynomial_factorization<R> f {factor(p)};
+                           right = right && f.factors.size() == variables && f.factors[0].multiplicity == e
+                                   && f.factors[0].factor == mpolynomial<R>::variable(0, variables, context);
+                         }
+                       }
+                       return right;
+                     };
+  EXPECT(power.operator()<integer>({}, wide));
+  EXPECT(power.operator()<rational>({}, wide));
+  EXPECT(power.operator()<zmod>(seven, wide));
+  // x^(n + 1) − 1, of which a cut degree kept x − 1 alone (the product of the factors no longer the polynomial), and
+  // x^(n + 2) + x^5000 − 2, whose dense form a cut degree had no room for: refused where the dense form cannot be made
+  // (everywhere past the largest vector, on a 32-bit build from 2^32 on).
+  const auto refused = []<class R>(const typename mpolynomial<R>::context_type& context, std::uint64_t n) {
+                         const auto refuses = [](const mpolynomial<R>& p) {
+                                                try {
+                                                  static_cast<void>(factor(p));
+                                                  return false;
+                                                }
+                                                catch (const std::length_error&) {
+                                                  return true;
+                                                }
+                                              };
+                         const mpolynomial<R> less {mpolynomial<R>::from_integers(
+                                                      1, {{.exponents = {n + 1}, .coefficient = integer {1}}, {.exponents = {0}, .coefficient = integer {-1}}},
+                                                      context)};
+                         const mpolynomial<R> more {mpolynomial<R>::from_integers(1, {{.exponents = {n + 2}, .coefficient = integer {1}},
+                                                                                    {.exponents = {5000}, .coefficient = integer {1}},
+                                                                                    {.exponents = {0}, .coefficient = integer {-2}}}, context)};
+                         return refuses(less) && refuses(more);
+                       };
+  const auto every_ring = [&](std::uint64_t n) {
+                            return refused.operator()<integer>({}, n) && refused.operator()<rational>({}, n) && refused.operator()<zmod>(seven, n);
+                          };
+  EXPECT(every_ring(std::uint64_t {1} << 62U));
+  if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t)) {
+    EXPECT(every_ring(wide));
   }
 }

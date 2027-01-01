@@ -114,6 +114,8 @@ def gcd(a: Mapping[tuple[int, ...], Coefficient], b: Mapping[tuple[int, ...], Co
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is neither prime
             nor 1.
+        OverflowError: the method needs the dense form of a polynomial in one variable whose degree passes the
+            largest array (from 2**32 on, on a 32-bit build).
     """
     ring = _Ring((a, b), modulus)
     return ring.polynomial(_algebraical.mpoly_gcd(ring.kind, ring.modulus, ring.variables, *ring.inputs))
@@ -141,7 +143,8 @@ def factor(a: Mapping[tuple[int, ...], Coefficient],
     Raises:
         ValueError: the exponent tuples differ in length, an exponent is negative, or the modulus is not prime.
         OverflowError: over a field too small for any point to serve, Kronecker's substitution would pass degree
-            2^20.
+            2^20; the method needs the dense form of a polynomial in one variable whose degree passes the largest
+            array, or a multiplicity passes the largest size (both from 2**32 on, on a 32-bit build).
     """
     ring = _Ring((a,), modulus)
     unit, factors = _algebraical.mpoly_factor(ring.kind, ring.modulus, ring.variables, *ring.inputs)

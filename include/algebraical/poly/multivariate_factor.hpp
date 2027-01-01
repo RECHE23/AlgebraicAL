@@ -1761,6 +1761,8 @@ namespace algebraical {
    * \return The unit (the content, with the leading coefficient's sign) and the irreducible factors, primitive with
    *         positive leading coefficients, with their multiplicities, by total degree then text; the unit zero and
    *         no factor for zero.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<integer> factor(const mpolynomial<integer>& p,
@@ -1781,6 +1783,8 @@ namespace algebraical {
    * \param[in] p The polynomial. \param[in] stop A flag that stops the factorisation, as for the integers.
    * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by
    *         total degree then text; the unit zero and no factor for zero.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<rational> factor(const mpolynomial<rational>& p,
@@ -1814,6 +1818,8 @@ namespace algebraical {
    * \throws std::domain_error when the modulus is not prime.
    * \throws std::length_error when the field is too small for any point to serve and the Kronecker substitution's
    *         degree passes `2^20`.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<zmod> factor(const mpolynomial<zmod>& p,
