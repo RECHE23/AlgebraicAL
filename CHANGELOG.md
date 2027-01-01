@@ -40,17 +40,18 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Fixed
 
-- **Wrong answer, on 32-bit builds only: GCDs and factorisations with an exponent from 2^32 on.** A degree, exponent
-  or multiplicity from 2^32 on was cut to a 32-bit `std::size_t`. On the 32-bit Windows wheel, `mpoly.gcd` of
-  `x^(2^32) - 1` and `x - 1` modulo 7 gave 1; the GCD of `(x^(2^32) + 2)(x - 1)` and `(x^(2^32) + 2)(x + 1)`, over the
-  integers, the rationals or modulo a prime, in one variable or more, was wrong; `mpoly.factor` of `x^(2^32 + 1) - 1`
-  gave `x - 1` alone, and that of `x^(2^32)` the multiplicity 0; and the dense form of a polynomial in one variable
-  could be written past its end. A GCD modulo a word prime now goes term by term, by repeated squaring, where the dense
-  form of its larger operand does not fit, as on 64-bit builds. Where a dense form, a multiplicity or a shift does not
-  fit a `std::size_t` (a polynomial in one variable of degree 2^32 or more taken densely, a multiplicity of 2^32,
-  `bigfloat::to_rational` and `to_integer`, the fixed-point scales of the real functions for arguments past
-  2^(±2^32)), a 32-bit build now throws `std::length_error` (Python: `OverflowError`) rather than cut it. 64-bit builds
-  answer as before.
+- **Wrong answer, on 32-bit builds only: GCDs, factorisations and a real function's enclosure with an exponent from 2^32
+  on.** A degree, exponent, multiplicity or shift from 2^32 on was cut to a 32-bit `std::size_t`. On the 32-bit Windows
+  wheel, `mpoly.gcd` of `x^(2^32) - 1` and `x - 1` modulo 7 gave 1; the GCD of `(x^(2^32) + 2)(x - 1)` and
+  `(x^(2^32) + 2)(x + 1)`, over the integers, the rationals or modulo a prime, in one variable or more, was wrong;
+  `mpoly.factor` of `x^(2^32 + 1) - 1` gave `x - 1` alone, and that of `x^(2^32)` the multiplicity 0; the dense form of a
+  polynomial in one variable could be written past its end; and `real.digamma` of `2^(2^33)` gave the ball
+  `5.95408894355580e9 +/- 2.4e-10`, which does not hold the value, `5.95408894363914e9`. A GCD modulo a word prime now
+  goes term by term, by repeated squaring, where the dense form of its larger operand does not fit, as on 64-bit builds.
+  Where a dense form, a multiplicity or a shift does not fit a `std::size_t` (a polynomial in one variable of degree
+  2^32 or more taken densely, a multiplicity of 2^32, `bigfloat::to_rational` and `to_integer`, the fixed-point scales
+  of the real functions for arguments past 2^(±2^32)), a 32-bit build now throws `std::length_error` (Python:
+  `OverflowError`) rather than cut it. 64-bit builds answer as before.
 - **Ctrl-C stops `mpoly.divide`, `mpoly.gcd` in one variable modulo a word prime, and the balls, texts, floats and
   comparisons of algebraic numbers.** They released the GIL but did not poll: `mpoly.divide` of `(1 + w + x + y + z)^40`
   by its 20th power ran 25 s after the keystroke, `mpoly.gcd` of `x^(2^62) - 1` and `x^20000 + 3x - 1` modulo 65537 77
@@ -68,15 +69,15 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   `to_double` and `to_string`, the new `real_algebraic::compare(a, b, stop)` (−1, 0 or 1), and
   `complex_algebraic::to_ball`, `to_string` and `to_doubles`.
 - **`rational::to_double` and `bigfloat::to_double` keep the values below 2^-970 under flush-to-zero and
-  denormals-are-zero** (A-46): they multiplied by a subnormal power of two, which those modes read as 0, so that a
+  denormals-are-zero**: they multiplied by a subnormal power of two, which those modes read as 0, so that a
   normal result came out 0. `real::interval::enclosing` relies on them.
-- **Over GF(2) and the smallest fields, `mpoly.factor` tries each product of equal factors once** (A-42): when no
+- **Over GF(2) and the smallest fields, `mpoly.factor` tries each product of equal factors once**: when no
   point serves, Kronecker's substitution factors `f(t, t^b_1, …)` in one variable and recombines its factors; a factor
   repeated `m` times (a power of `t` divides it as soon as `f` has no constant term) was taken as `m` distinct ones,
   each product of `k` of them tried `C(m, k)` times. They now form one group whose multiplicities are enumerated.
   `x·(xyz + x + 1)·(xz² + y²)·(xyz² + xy + z)` over GF(2), whose image holds `t` 13 times among 25 factors, took 5.2 s;
   it takes 0.05 s.
-- The 2026.12.23 entry of the series lifting (A-17) gave "before" times that were not those of 2026.12.22 (A-45).
+- The 2026.12.23 entry of the series lifting gave "before" times that were not those of 2026.12.22.
   Measured on the wheels of both releases, through `mpoly.factor`, best of three: `x² − y^1000`, 1.5 s to 0.5 s;
   `x² − y^2000`, 10 s to 1.95 s (not 8 s to 0.44 s, nor past 120 s to 1.75 s).
 
@@ -94,16 +95,16 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
   modulo the other term by term, by repeated squaring. `mpoly.gcd` of `x^3000000 - 1` and `x - 1` modulo 65537
   took 2.95 s, 0.14 s now; at `x^1000000000 - 1` it needed 8 GB, now nothing. On 80 random products in two to four
   variables, over Z and modulo 2, 7 and 101, the factors and the GCDs are those of before, in the same time.
-- **`ComplexAlgebraic` writes thousands of digits in milliseconds** (A-43): `str`, `to_string` and `complex()`
+- **`ComplexAlgebraic` writes thousands of digits in milliseconds**: `str`, `to_string` and `complex()`
   narrowed the number's ball by isolating every root again at each doubling of the bits, for each part, which cost
   the square of the digits (a root of `x³ + x + 3` to 6000 digits: 1.9 s, 0.04 s in 2026.12.22). A number not real
   now takes Newton's iteration from its ball, the bits doubled at each step, proven by the disk of radius
   `n |f(z) / f'(z)|` that holds a root and lies inside the ball; a real one, its real isolation. 6000 digits take
   0.01 to 0.02 s for each root of `x³ + x + 3`, `x⁴ − 2` and `x⁵ − x − 1`, the text unchanged.
-- **The multimodular Gröbner basis over Q confirms a candidate at the next prime** (A-38): after a reconstruction
+- **The multimodular Gröbner basis over Q confirms a candidate at the next prime**: after a reconstruction
   that succeeded it waited, like after one that failed, for an eighth more primes before the repeat that confirms it,
   so that it used up to about a quarter more primes than needed. A basis of 42 primes took 49; it takes 43.
-- **`mpoly.power` computes small powers on the calling thread** (A-35): every power of two terms or more past the
+- **`mpoly.power` computes small powers on the calling thread**: every power of two terms or more past the
   square ran on a thread of its own, so that Ctrl-C could stop it, and the thread cost some 40 µs, most of `(x + y)³`.
   The thread now waits for a power whose last squaring may pass 4096 products, the result holding at most
   `C(t − 1 + e, t − 1)` terms, or for a coefficient past 256 bits. `(x + y)³` takes 8 µs, 51 µs in 2026.12.23;

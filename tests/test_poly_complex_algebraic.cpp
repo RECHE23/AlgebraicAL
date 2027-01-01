@@ -120,7 +120,7 @@ TEST(poly_complex_algebraic_text)
   EXPECT((complex_algebraic {tie} + i).to_string(1) == "2e0 + 1i");
   const real_algebraic hair      {root2 * real_algebraic {rational {integer {1}, big}}};
   const rational       above_one {(integer {1} << 53U) + integer {1}, integer {1} << 53U};
-  EXPECT((complex_algebraic {hair + real_algebraic {above_one}} + i).to_doubles().first == 1.0000000000000002);
+  EXPECT((complex_algebraic {hair + real_algebraic {above_one}} + i).to_doubles().first == 0x1.0000000000001p+0);
   EXPECT_THROWS(static_cast<void>(i.to_string(0)), std::invalid_argument);
 }
 
