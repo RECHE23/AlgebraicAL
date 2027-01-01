@@ -190,13 +190,14 @@ TEST(poly_multivariate_factor_forced_paths)
     mf::factor_at(f, 0, unseparated, leads(f), prime, out, nullptr);
     EXPECT_EQ(out.size(), std::size_t {2});
   }
-  // x² − 2^200·y^4000: the primes tried before the proven bound (some 4000 bits) start past twice the largest
-  // coefficient, and Wang's lifting modulo the first, of 202 bits, finds the factors x ∓ 2^100·y^2000.
+  // x² − 2^200·y^400: the primes tried before the proven bound (604 bits) start past twice the largest coefficient,
+  // neither at 64 bits nor at the bound, and Wang's lifting modulo the first, of 202 bits, finds the factors
+  // x ∓ 2^100·y^200.
   {
     const P big                          {P::from_integers(3, {{.exponents = {2, 0, 0}, .coefficient = integer {1}},
-                                                             {.exponents = {0, 4000, 0}, .coefficient = -(integer {1} << 200U)}})};
-    const std::vector<std::size_t> sizes {mf::trial_prime_bits(big, 4100)};
-    EXPECT((sizes == std::vector<std::size_t> {202, 404, 808, 1616, 3232}));
+                                                             {.exponents = {0, 400, 0}, .coefficient = -(integer {1} << 200U)}})};
+    const std::vector<std::size_t> sizes {mf::trial_prime_bits(big, 604)};
+    EXPECT((sizes == std::vector<std::size_t> {202, 404}));
     EXPECT((mf::trial_prime_bits(x * x - y, 10) == std::vector<std::size_t> {64}));
     const mf::evaluation point {mf::choose_point(big, 0, leads(big), nullptr)};
     std::vector<P>       out;
