@@ -83,6 +83,13 @@ oracle per layer. A change that can break code is listed under **Breaking** and 
 
 ### Changed
 
+- **`mpoly.gcd` over Z and Q confirms a GCD of low degree in one variable from the remainder alone**: the candidate
+  was checked by dividing each operand by it, which built the whole quotient, as many terms as the operand's degree.
+  Where the candidate, in one variable, has degree 64 or less and leading coefficient 1 or -1, and the quotient would
+  be far longer than the operand, the remainder is computed alone, by repeated squaring modulo the candidate, in as
+  many coefficients as it has; once those coefficients grow far past the operands', the division decides as before.
+  In C++ (GCC 15, `-O2`, Linux x86-64), the GCD of `x^(10^7) - 1` and `x - 1` over Z took 4.9 s and 1 GB; it takes
+  under 10 ms and 8 MB, as at `10^8`, where the quotient needed some 8 GB.
 - **`mpoly.factor` over Z tries primes of growing size before the proven bound**: after the prime of 64 bits failed,
   Wang's lifting went straight to a prime above the proven bound, thousands of bits for high degrees. It now starts
   past twice the largest coefficient and doubles the size at each failure, each lifting certified by the product of

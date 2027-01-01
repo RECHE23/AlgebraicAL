@@ -351,6 +351,53 @@ TEST(poly_multivariate_gcd_wide_degrees)
   }
 }
 
+TEST(poly_multivariate_gcd_sparse_divisibility)
+{
+  // x^(10^8) − 1 and x − 1 over Z and Q: the candidate x − 1 is confirmed from the remainder alone, not from a quotient
+  // of 10^8 terms (8 GB and 15 s).
+  const std::uint64_t big {100000000};
+  const auto          power = [](std::uint64_t e, std::int64_t c) {
+                                return P::from_terms(1, {{.exponents = {e}, .coefficient = integer {c}}});
+                              };
+  const P x   {P::variable(0, 1)};
+  const P one {P::constant(integer {1}, 1)};
+  EXPECT(gcd(power(big, 1) - one, x - one) == x - one);
+  EXPECT(gcd(power(big, 1) - one, (x * x) - one) == (x * x) - one);
+  EXPECT(gcd(power(big + 1, 1) + one, x + one) == x + one);
+  EXPECT(gcd(power(big + 1, 1) - one, (x * x) - one) == x - one);
+  using Q = mpolynomial<rational>;
+  const Q qx   {Q::variable(0, 1)};
+  const Q qone {Q::constant(rational {1}, 1)};
+  const Q qbig {Q::from_terms(1, {{.exponents = {big}, .coefficient = rational {integer {1}, integer {3}}}})};
+  EXPECT(gcd(qbig - (qone * rational {integer {1}, integer {3}}), (qx * rational {2}) - (qone * rational {2})) == qx - qone);
+  // The remainder agrees with the exact division, for divisors of leading coefficient 1 or −1 whose remainders stay
+  // small (the fast case), and is left to the division where they grow (x − 2) or the divisor is not monic (3x + 1).
+  using algebraical::detail::divides;
+  using algebraical::detail::remainder_divides;
+  const std::vector<P> divisors {x - one, x + one, (x * x) + x + one, one - (x * x * x), (x * x * x * x) + one,
+                                 (x * x) - x - one, x - one - one, (x * integer {3}) + one};
+  const std::uint64_t  e        {6000};
+  bool                 agree    {true};
+  std::size_t          quick    {0};
+  for (const P& h : divisors) {
+    const std::vector<P> dividends {h * (power(e, 1) + power(e / 3, -5) + one), (h * (power(e, 1) + one)) + one,
+                                    power(e, 1) - one, power(e + 1, 1) + one, power(e, 7) - power(12, 7)};
+    for (const P& f : dividends) {
+      const bool exact               {divide_if_exact(f, h).has_value()};
+      agree = agree && divides(f, h, nullptr) == exact;
+      const std::optional<bool> fast {remainder_divides(f, h, nullptr)};
+      if (fast.has_value()) {
+        ++quick;
+        agree = agree && *fast == exact;
+      }
+    }
+  }
+  EXPECT(agree);
+  EXPECT(quick >= 25); // the five cyclotomic-like divisors, each on its five dividends
+  EXPECT(!remainder_divides(power(e, 1) - one, x - one - one, nullptr).has_value());
+  EXPECT(!remainder_divides(power(e, 1) - one, (x * integer {3}) + one, nullptr).has_value());
+}
+
 TEST(poly_multivariate_gcd_coprime_sparse)
 {
   // x·y^N + 1 and x + y^N are coprime: the first image, of degree 0 in x, settles it, where bound + 1 images and their

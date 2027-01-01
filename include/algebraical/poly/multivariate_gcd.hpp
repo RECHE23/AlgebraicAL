@@ -402,6 +402,158 @@ namespace algebraical {
                                                              const mpolynomial<integer>& b,
                                                              const gcd_strategy&         strategy);
 
+    //! \brief The largest degree of a divisor that \ref remainder_divides reduces by.
+    inline constexpr std::uint64_t remainder_degree_limit {64};
+
+    //! \brief The bits past the operands' largest coefficient that a coefficient of \ref remainder_divides's
+    //!        remainder may reach before it leaves the question to `divide_if_exact`.
+    inline constexpr std::size_t remainder_bit_margin {256};
+
+    /*!
+     * \brief Whether `h` divides `f`, from the remainder alone, where both are polynomials in one variable `x_v`, `h`
+     *        of degree 1 to \ref remainder_degree_limit with leading coefficient ±1, and the quotient would be far
+     *        longer than `f`: `f mod h` by Horner's rule over the gaps between `f`'s exponents, each `x^gap mod h` by
+     *        repeated squaring, in as many coefficients as `h` has. A division by `h` stays in the integers, its
+     *        leading coefficient being a unit, so the remainder is zero exactly when `h` divides `f`.
+     * \param[in] f,h The polynomials, nonzero, of the same shape. \param[in] stop Polled at each product.
+     * \return Whether `h` divides `f`; nothing where the case does not apply, or once a coefficient passes the
+     *         operands' largest by \ref remainder_bit_margin bits (a root of `h` off the unit circle makes them grow
+     *         with the degree), for `divide_if_exact` to decide.
+     * \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] constexpr std::optional<bool> remainder_divides(const mpolynomial<integer>& f,
+                                                                  const mpolynomial<integer>& h,
+                                                                  stop_flag                   stop)
+    {
+      const std::size_t n {f.variables()};
+      std::size_t       v {n};
+      for (std::size_t w {0}; w < n; ++w) {
+        if (f.degree(w) > 0 || h.degree(w) > 0) {
+          if (v != n) {
+            return std::nullopt; // several variables
+          }
+          v = w;
+        }
+      }
+      if (v == n || h.degree(v) <= 0 || f.degree(v) < h.degree(v)) {
+        return std::nullopt;
+      }
+      const auto d {static_cast<std::uint64_t>(h.degree(v))};
+      const auto e {static_cast<std::uint64_t>(f.degree(v))};
+      // About d² products per bit of each gap, against a quotient of up to e − d + 1 terms.
+      if (d > remainder_degree_limit ||
+          static_cast<std::uint64_t>(f.term_count()) * d * d * static_cast<std::uint64_t>(std::bit_width(e)) >= e - d + 1) {
+        return std::nullopt;
+      }
+      const integer& lead {h.coefficient(0)}; // x_v^d, in one variable the greatest monomial in every order
+      if (abs(lead) != integer {1}) {
+        return std::nullopt;
+      }
+      const auto           size {static_cast<std::size_t>(d)};
+      std::vector<integer> low(size); // h / lead = x^d + low: x^d is −low modulo h
+      std::size_t          bits {0};
+      for (std::size_t k {0}; k < h.term_count(); ++k) {
+        const std::uint64_t x {h.exponents(k)[v]};
+        if (x < d) {
+          low[static_cast<std::size_t>(x)] = lead.is_negative() ? -h.coefficient(k) : h.coefficient(k);
+        }
+        bits = std::max(bits, h.coefficient(k).bit_length());
+      }
+      for (std::size_t k {0}; k < f.term_count(); ++k) {
+        bits = std::max(bits, f.coefficient(k).bit_length());
+      }
+      const std::size_t limit {bits + remainder_bit_margin};
+      const auto        small = [limit](const std::vector<integer>& r) {
+                                  return std::ranges::all_of(r, [limit](const integer& c) { return c.bit_length() <= limit; });
+                                };
+      // a·b mod h, a and b of degree below d.
+      const auto times = [&](const std::vector<integer>& a, const std::vector<integer>& b) {
+                           algebraical::detail::throw_if_stopped(stop);
+                           std::vector<integer> p((2 * size) - 1);
+                           for (std::size_t i {0}; i < size; ++i) {
+                             if (!a[i].is_zero()) {
+                               for (std::size_t j {0}; j < size; ++j) {
+                                 if (!b[j].is_zero()) {
+                                   p[i + j] += a[i] * b[j];
+                                 }
+                               }
+                             }
+                           }
+                           for (std::size_t i {p.size() - 1}; i >= size; --i) {
+                             if (!p[i].is_zero()) {
+                               const integer top {p[i]};
+                               for (std::size_t j {0}; j < size; ++j) {
+                                 p[i - size + j] -= top * low[j];
+                               }
+                             }
+                           }
+                           p.resize(size);
+                           return p;
+                         };
+      std::vector<integer> x(size); // x mod h
+      if (size == 1) {
+        x[0] = -low[0];
+      }
+      else {
+        x[1] = integer {1};
+      }
+      // x^g mod h by repeated squaring; nothing once a coefficient is too large.
+      const auto power = [&](std::uint64_t g) -> std::optional<std::vector<integer>> {
+                           std::vector<integer> out(size);
+                           out[0] = integer {1};
+                           std::vector<integer> base {x};
+                           while (g != 0) {
+                             if ((g & 1U) != 0) {
+                               out = times(out, base);
+                               if (!small(out)) {
+                                 return std::nullopt;
+                               }
+                             }
+                             g >>= 1U;
+                             if (g != 0) {
+                               base = times(base, base);
+                               if (!small(base)) {
+                                 return std::nullopt;
+                               }
+                             }
+                           }
+                           return out;
+                         };
+      // Horner's rule: f = (…(c_0 x^(e_0 − e_1) + c_1) x^(e_1 − e_2) + …) x^(e_last), its terms from the highest.
+      std::vector<integer> r(size);
+      std::uint64_t        previous {f.exponents(0)[v]};
+      r[0] = f.coefficient(0);
+      for (std::size_t k {1}; k <= f.term_count(); ++k) {
+        const std::uint64_t                       next {k < f.term_count() ? f.exponents(k)[v] : 0};
+        const std::optional<std::vector<integer>> step {power(previous - next)};
+        if (!step.has_value()) {
+          return std::nullopt;
+        }
+        r = times(r, *step);
+        if (k < f.term_count()) {
+          r[0] += f.coefficient(k);
+        }
+        if (!small(r)) {
+          return std::nullopt;
+        }
+        previous = next;
+      }
+      return std::ranges::all_of(r, [](const integer& c) { return c.is_zero(); });
+    }
+
+    /*!
+     * \brief Whether `h` divides `f`: by \ref remainder_divides where it applies, otherwise by `divide_if_exact`.
+     * \param[in] f,h The polynomials, nonzero, of the same shape. \param[in] stop Polled as both do.
+     * \return It. \throws algebraical::stopped when `stop` is set.
+     */
+    [[nodiscard]] constexpr bool divides(const mpolynomial<integer>& f,
+                                         const mpolynomial<integer>& h,
+                                         stop_flag                   stop)
+    {
+      const std::optional<bool> quick {remainder_divides(f, h, stop)};
+      return quick.has_value() ? *quick : divide_if_exact(f, h, stop).has_value();
+    }
+
     /*!
      * \brief The heuristic GCD of Char, Geddes and Gonnet over the integers: the last variable that occurs evaluated
      *        at `ξ`, the GCD of the values (in one variable fewer), read back by \ref interpolate, its primitive part
@@ -437,7 +589,7 @@ namespace algebraical {
         const mpolynomial<integer> gx {g.substitute(v, xi)};
         if (!fx.is_zero() && !gx.is_zero()) {
           const mpolynomial<integer> h {primitive_part(interpolate(integer_gcd(fx, gx, strategy), xi, v), strategy.stop)};
-          if (divide_if_exact(f, h, strategy.stop).has_value() && divide_if_exact(g, h, strategy.stop).has_value()) {
+          if (divides(f, h, strategy.stop) && divides(g, h, strategy.stop)) {
             return h * common;
           }
         }
@@ -1157,7 +1309,7 @@ namespace algebraical {
           }
           const mpolynomial<integer> scaled {mpolynomial<integer>::from_terms(n, terms, {}, f.order())};
           const mpolynomial<integer> h      {exact_quotient(scaled, integer_content_in(scaled, v, strategy), strategy.stop)};
-          if (divide_if_exact(f, h, strategy.stop).has_value() && divide_if_exact(g, h, strategy.stop).has_value()) {
+          if (divides(f, h, strategy.stop) && divides(g, h, strategy.stop)) {
             return gcd_normal(h);
           }
         }

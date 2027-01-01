@@ -90,6 +90,15 @@ class TestMpoly(unittest.TestCase):
             self.assertIsNotNone(mpoly.divide(h, g))
             self.assertEqual(mpoly.divide(ga, g), a)
 
+    def test_sparse_divisibility(self):
+        # x^(10^8) - 1 and x - 1 over Z and Q: the candidate is confirmed from the remainder, in a few words, not from
+        # a quotient of 10^8 terms (8 GB).
+        big = 10**8
+        self.assertEqual(mpoly.gcd({(big,): 1, (0,): -1}, {(1,): 1, (0,): -1}), {(1,): 1, (0,): -1})
+        self.assertEqual(mpoly.gcd({(big + 1,): 1, (0,): -1}, {(2,): 1, (0,): -1}), {(1,): 1, (0,): -1})
+        self.assertEqual(mpoly.gcd({(big,): Fraction(1, 3), (0,): Fraction(-1, 3)}, {(1,): 2, (0,): -2}),
+                         {(1,): 1, (0,): -1})
+
     def test_wide_degrees(self):
         # Exponents past 2^32, which a 32-bit size_t cannot hold: modulo 7, x^(2^32) - 1 and x - 1 have the GCD x - 1,
         # x^(2^32 + 1) - x^3 and x^2 - 1 the GCD x^2 - 1, x^(2^33) + 1 and x + 1 none.
