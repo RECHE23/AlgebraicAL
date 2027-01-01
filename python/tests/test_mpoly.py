@@ -1,5 +1,6 @@
 """algebraical.mpoly: sparse multivariate polynomials as dicts, over the integers, the rationals and the residues."""
 import random
+import sys
 import time
 import unittest
 from fractions import Fraction
@@ -88,6 +89,43 @@ class TestMpoly(unittest.TestCase):
             self.assertIsNotNone(mpoly.divide(gb, h))
             self.assertIsNotNone(mpoly.divide(h, g))
             self.assertEqual(mpoly.divide(ga, g), a)
+
+    def test_wide_degrees(self):
+        # Exponents past 2^32, which a 32-bit size_t cannot hold: modulo 7, x^(2^32) - 1 and x - 1 have the GCD x - 1,
+        # x^(2^32 + 1) - x^3 and x^2 - 1 the GCD x^2 - 1, x^(2^33) + 1 and x + 1 none.
+        wide = 2**32
+        self.assertEqual(mpoly.gcd({(wide,): 1, (0,): -1}, {(1,): 1, (0,): -1}, modulus=7), {(1,): 1, (0,): 6})
+        self.assertEqual(mpoly.gcd({(wide + 1,): 1, (3,): -1}, {(2,): 1, (0,): -1}, modulus=7), {(2,): 1, (0,): 6})
+        self.assertEqual(mpoly.gcd({(2 * wide,): 1, (0,): 1}, {(1,): 1, (0,): 1}, modulus=7), {(0,): 1})
+        # x^(2^32 + 2) + x^5000 - 2 and x - 1: a cut degree's dense form had no room for x^5000.
+        self.assertEqual(mpoly.gcd({(wide + 2,): 1, (5000,): 1, (0,): -2}, {(1,): 1, (0,): -1}, modulus=7),
+                         {(1,): 1, (0,): 6})
+        # A multiplicity of 2^32, which a 32-bit size_t cannot hold: refused there, never wrapped to 0.
+        for modulus, one in ((None, 1), (None, Fraction(1, 2)), (7, 1)):
+            for y in ((), (1,)):
+                power = {(wide, *y): one}
+                if sys.maxsize >= wide:
+                    factors = [({(1, *(0 for _ in y)): 1}, wide)] + [({(0, 1): 1}, 1) for _ in y]
+                    self.assertEqual(mpoly.factor(power, modulus=modulus), (one, factors))
+                else:
+                    with self.assertRaises(OverflowError):
+                        mpoly.factor(power, modulus=modulus)
+        # Where the dense form of a polynomial in one variable cannot be made, the answer is refused, never taken
+        # from a cut degree: everywhere past the largest array (degree 2^62), on a 32-bit build from 2^32 on.
+        # (x^n + 2)(x - 1) and (x^n + 2)(x + 1), whose GCD is x^n + 2, in one variable and times y; x^(n + 1) - 1
+        # factored, of which a cut degree kept x - 1 alone; x^(n + 2) + x^5000 - 2 factored.
+        sizes = [2**62] if sys.maxsize >= wide else [2**62, wide]
+        for n in sizes:
+            for modulus, one in ((None, 1), (None, Fraction(1, 2)), (7, 1)):
+                for y in ((), (1,)):
+                    minus = {(n + 1, *y): one, (n, *y): -one, (1, *y): 2 * one, (0, *y): -2 * one}
+                    plus = {(n + 1, *y): one, (n, *y): one, (1, *y): 2 * one, (0, *y): 2 * one}
+                    with self.assertRaises(OverflowError):
+                        mpoly.gcd(minus, plus, modulus=modulus)
+                with self.assertRaises(OverflowError):
+                    mpoly.factor({(n + 1,): one, (0,): -one}, modulus=modulus)
+                with self.assertRaises(OverflowError):
+                    mpoly.factor({(n + 2,): one, (5000,): one, (0,): -2 * one}, modulus=modulus)
 
     def test_groebner(self):
         circle = [{(2, 0): 1, (0, 2): 1, (0, 0): -1}, {(1, 0): 1, (0, 1): -1}]

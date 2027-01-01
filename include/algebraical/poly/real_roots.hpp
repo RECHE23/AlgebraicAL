@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/size.hpp"
 #include "../core/stop.hpp"
 #include "../integer/value.hpp"
 #include "../rational/functions.hpp"
@@ -71,9 +72,9 @@ namespace algebraical {
                                             std::int64_t   e)
     {
       if (e >= 0) {
-        return rational {m << static_cast<std::size_t>(e)};
+        return rational {m << checked_size(e)};
       }
-      return rational {m, integer {1} << static_cast<std::size_t>(-e)};
+      return rational {m, integer {1} << checked_size(-e)};
     }
 
     //! \brief The lower end of an isolated root. \param[in] r The root. \return It.
@@ -148,9 +149,9 @@ namespace algebraical {
                                              std::int64_t                e)
     {
       if (e >= 0) {
-        return run_value(f, c << static_cast<std::size_t>(e), 0, 0, f.size(), false).value;
+        return run_value(f, c << checked_size(e), 0, 0, f.size(), false).value;
       }
-      return run_value(f, c, static_cast<std::size_t>(-e), 0, f.size(), false).value;
+      return run_value(f, c, checked_size(-e), 0, f.size(), false).value;
     }
 
     /*!
@@ -188,7 +189,7 @@ namespace algebraical {
                                         std::int64_t                e)
     {
       if (e < 0) {
-        const auto        shift {static_cast<std::size_t>(-e)};
+        const auto        shift {checked_size(-e)};
         const std::size_t exact {(f.size() - 1) * (shift + c.bit_length())};
         for (std::size_t precision {64}; precision < exact; precision *= 2) {
           const int sign {fixed_sign(f, c, shift, precision)};
@@ -448,7 +449,7 @@ namespace algebraical {
         // Every positive root above 2^k ≥ 1: move past it (no root there, the bound being strict) and count again.
         const std::int64_t bound {positive_root_bound(reversed(g))};
         if (bound <= 0) {
-          const auto k {static_cast<std::size_t>(-bound)};
+          const auto k {checked_size(-bound)};
           taylor_shift(g, k);
           m.b += m.a << k;
           m.d += m.c << k;

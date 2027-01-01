@@ -1,8 +1,8 @@
 // Exact division and GCDs of sparse multivariate polynomials: quotients checked by products, inexact divisions by
 // a monomial or a coefficient, the content and primitive part, GCDs over the integers (heuristic, the heuristic's
 // failures, the primitive remainder sequence alone), the rationals and prime fields (small, by the remainder sequence;
-// of word size, by Zippel's method, its failed draws and its fallback), checked against known factors and by the
-// coprimality of the cofactors, and the errors.
+// of word size, by Zippel's method, its failed draws and its fallback; exponents past 2^32, and the refusal where a
+// dense form cannot be made), checked against known factors and by the coprimality of the cofactors, and the errors.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -294,6 +294,61 @@ TEST(poly_multivariate_gcd_high_degrees)
   const P top {P::from_integers(1, {{.exponents = {(std::uint64_t {1} << 63U) - 1}, .coefficient = integer {1}}})};
   EXPECT_THROWS(static_cast<void>(top.coefficients_in(0)), std::length_error);
   EXPECT(P {1}.coefficients_in(0).empty());
+}
+
+TEST(poly_multivariate_gcd_wide_degrees)
+{
+  // Exponents past 2^32, which a 32-bit size_t cannot hold, modulo a word prime: x^(2^32) − 1 and x − 1 (the GCD
+  // x − 1, which a degree cut to 32 bits loses), x^(2^32 + 1) − x^3 and x^2 − 1 (x^2 − 1, x^3 past such a cut
+  // degree's dense form), and x^(2^33) + 1 and x + 1 (coprime).
+  using F = mpolynomial<zmod>;
+  const integer       seven {7};
+  const std::uint64_t wide  {std::uint64_t {1} << 32U};
+  const F             x     {F::variable(0, 1, seven)};
+  const F             one   {F::constant(zmod {integer {1}, seven}, 1)};
+  const auto          power = [&](std::uint64_t e) {
+                                return F::from_integers(1, {{.exponents = {e}, .coefficient = integer {1}}}, seven);
+                              };
+  EXPECT(gcd(power(wide) - one, x - one) == x - one && gcd(x - one, power(wide) - one) == x - one);
+  EXPECT(gcd(power(wide + 1) - power(3), (x * x) - one) == (x * x) - one);
+  EXPECT(gcd(power(2 * wide) + one, x + one) == one);
+  // Past the largest vector even on a 64-bit build (2^61 words), term by term.
+  EXPECT(gcd(power(std::uint64_t {1} << 61U) - one, x - one) == x - one);
+  // x^(2^32 + 2) + x^5000 − 2 and x − 1: a cut degree's dense form had no room for x^5000.
+  EXPECT(gcd(power(wide + 2) + power(5000) - one - one, x - one) == x - one);
+  // (x^n + 2)(x − 1) and (x^n + 2)(x + 1), whose GCD x^n + 2 only dense remainders reach, in one variable and times
+  // y, over Z, Q and a word prime: refused where the dense form cannot be made (everywhere past the largest vector, on
+  // a 32-bit build from 2^32 on), never taken from a cut degree, which gave 1.
+  const auto refused = []<class R>(std::uint64_t n, const typename mpolynomial<R>::context_type& context) {
+                         bool all {true};
+                         for (const std::size_t variables : {std::size_t {1}, std::size_t {2}}) {
+                           const auto at = [&](std::uint64_t e) {
+                                             std::vector<std::uint64_t> out(variables, 1);
+                                             out[0] = e;
+                                             return out;
+                                           };
+                           const auto ints = [&](std::int64_t a, std::int64_t b) {
+                                               return mpolynomial<R>::from_integers(
+                                                 variables, {{.exponents = at(n + 1), .coefficient = integer {1}},
+                                                   {.exponents           = at(n), .coefficient = integer {a}},
+                                                   {.exponents           = at(1), .coefficient = integer {2}},
+                                                   {.exponents           = at(0), .coefficient = integer {b}}}, context);
+                                             };
+                           try {
+                             static_cast<void>(gcd(ints(-1, -2), ints(1, 2)));
+                             all = false;
+                           }
+                           catch (const std::length_error&) {}
+                         }
+                         return all;
+                       };
+  const auto every_ring = [&](std::uint64_t n) {
+                            return refused.operator()<integer>(n, {}) && refused.operator()<rational>(n, {}) && refused.operator()<zmod>(n, seven);
+                          };
+  EXPECT(every_ring(std::uint64_t {1} << 62U));
+  if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t)) {
+    EXPECT(every_ring(wide));
+  }
 }
 
 TEST(poly_multivariate_gcd_coprime_sparse)

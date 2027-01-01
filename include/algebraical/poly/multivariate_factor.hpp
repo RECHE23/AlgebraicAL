@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/size.hpp"
 #include "../core/stop.hpp"
 #include "../field/zmod.hpp"
 #include "../integer/functions.hpp"
@@ -191,9 +192,10 @@ namespace algebraical {
     [[nodiscard]] constexpr polynomial<R> univariate(const mpolynomial<R>& p,
                                                      std::size_t           v)
     {
-      std::vector<R> c(static_cast<std::size_t>(p.degree(v) + 1), p.zero());
+      const std::int64_t degree {p.degree(v)}; // −1 for zero
+      std::vector<R>     c(degree < 0 ? 0 : detail::checked_sum(detail::checked_size(degree), 1), p.zero());
       for (std::size_t k {0}; k < p.term_count(); ++k) {
-        c[static_cast<std::size_t>(p.exponents(k)[v])] = p.coefficient(k);
+        c[static_cast<std::size_t>(p.exponents(k)[v])] = p.coefficient(k); // at most the degree
       }
       return polynomial<R> {std::move(c), p.context()};
     }
@@ -527,8 +529,9 @@ namespace algebraical {
       integer            choose {1}; // C(j, k)
       zmod               power  {e.one()};
       for (std::uint64_t j {k}; j < c.size(); ++j) {
-        c[j]   *= zmod {choose, e.context()} *power;
-        out     = out + c[j];
+        const auto at {static_cast<std::size_t>(j)}; // below c.size()
+        c[at]  *= zmod {choose, e.context()} *power;
+        out     = out + c[at];
         choose  = (choose * integer {j + 1}) / integer {j + 1 - k};
         power  *= a;
       }
@@ -1136,11 +1139,11 @@ namespace algebraical {
       // past twice f's coefficients (x² − 2^200·y^4000: 202 bits), doubled at each failure.
       const integer              avoid {chosen.image.leading() * chosen.discriminant};
       const mpolynomial<integer> lead  {leading_in(f, v)};
-      std::uint64_t              bits  {0};
+      std::uint64_t              bits  {1};
       for (std::size_t w {0}; w < f.variables(); ++w) {
-        bits += static_cast<std::uint64_t>(lead.degree(w) + f.degree(w));
+        bits = exponent_sum(bits, exponent_sum(static_cast<std::uint64_t>(lead.degree(w)), static_cast<std::uint64_t>(f.degree(w))));
       }
-      const integer bound {(norm1(lead) * norm1(f)) << (bits + 1)};
+      const integer bound {(norm1(lead) * norm1(f)) << checked_size(bits)};
       for (const std::size_t size : trial_prime_bits(f, bound.bit_length())) {
         if (lifted_at(f, v, chosen, leads, prime_above(integer {1} << size, avoid, stop), out, stop)) {
           return;
@@ -1192,7 +1195,7 @@ namespace algebraical {
       for (std::size_t w {0}; w < p.variables(); ++w) {
         if (m[w] > 0) {
           out.push_back({.factor       = mpolynomial<integer>::variable(w, p.variables(), {}, p.order()),
-                         .multiplicity = static_cast<std::size_t>(m[w]) * multiplicity});
+                         .multiplicity = checked_product(checked_size(m[w]), multiplicity)});
         }
       }
       mpolynomial<integer> q {without_monomial(p, m)};
@@ -1464,7 +1467,7 @@ namespace algebraical {
       std::vector<std::size_t>      limits;
       for (polynomial_factor<zmod>& g : factor(polynomial<zmod> {std::move(dense), f.context()}, stop).factors) {
         left.push_back(std::move(g.factor));
-        limits.push_back(g.multiplicity);
+        limits.push_back(static_cast<std::size_t>(g.multiplicity)); // at most the degree, below kronecker_bound
       }
       // The polynomial whose substitution is g, each exponent's digits in the weights' bases.
       const auto back = [&](const polynomial<zmod>& g) {
@@ -1692,7 +1695,7 @@ namespace algebraical {
       for (std::size_t w {0}; w < n; ++w) {
         if (m[w] > 0) {
           out.push_back({.factor       = zpoly::variable(w, n, p.context(), p.order()),
-                         .multiplicity = static_cast<std::size_t>(m[w]) * multiplicity});
+                         .multiplicity = checked_product(checked_size(m[w]), multiplicity)});
         }
       }
       zpoly                                 q    {without_monomial(p, m)};
@@ -1721,7 +1724,7 @@ namespace algebraical {
             terms.push_back({.exponents = std::move(e), .coefficient = q.coefficient(k)});
           }
           field_factor_primitive(zpoly::from_terms(n, terms, p.context(), p.order()),
-                                 multiplicity * static_cast<std::size_t>(prime), out, stop);
+                                 checked_product(multiplicity, checked_size(prime)), out, stop);
         }
         return;
       }
@@ -1758,6 +1761,8 @@ namespace algebraical {
    * \return The unit (the content, with the leading coefficient's sign) and the irreducible factors, primitive with
    *         positive leading coefficients, with their multiplicities, by total degree then text; the unit zero and
    *         no factor for zero.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<integer> factor(const mpolynomial<integer>& p,
@@ -1778,6 +1783,8 @@ namespace algebraical {
    * \param[in] p The polynomial. \param[in] stop A flag that stops the factorisation, as for the integers.
    * \return The unit (the leading coefficient) and the monic irreducible factors with their multiplicities, by
    *         total degree then text; the unit zero and no factor for zero.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<rational> factor(const mpolynomial<rational>& p,
@@ -1811,6 +1818,8 @@ namespace algebraical {
    * \throws std::domain_error when the modulus is not prime.
    * \throws std::length_error when the field is too small for any point to serve and the Kronecker substitution's
    *         degree passes `2^20`.
+   * \throws std::length_error when the dense form of a polynomial in one variable that the method needs passes the
+   *         largest vector, or a multiplicity passes `std::size_t` (both from 2^32 on, on a 32-bit build).
    * \throws algebraical::stopped when `stop` is set.
    */
   [[nodiscard]] constexpr mpolynomial_factorization<zmod> factor(const mpolynomial<zmod>& p,
